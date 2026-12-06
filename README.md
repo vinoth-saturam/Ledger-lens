@@ -48,12 +48,12 @@ make sample-data && make sample-demo && make sample-eval
 
 Our own commands:
 
-| Command | What it does | Works from |
+| Command | What it does | Must work once |
 |---|---|---|
 | `make check` | ruff format, ruff lint, mypy (strict), pytest incl. contract tests | first commit, always green on `main` |
-| `make data SEED=n OUT=dir` | runs `data/generate.py`; the answer key goes to `OUT/_key/` | Day 1 |
-| `make eval DATA_DIR=dir` | unattended run, writes `research/results.json` and `research/scorecard.md`, scores against the key if present | Day 3 |
-| `make demo DATA_DIR=dir` | dry run of `usecase/usecase.yaml`, prints the summary | Day 3 |
+| `make data SEED=n OUT=dir` | runs `data/generate.py`; the answer key goes to `OUT/_key/` | the generator exists |
+| `make eval DATA_DIR=dir` | unattended run, writes `research/results.json` and `research/scorecard.md`, scores against the key if present | the chain runs end to end |
+| `make demo DATA_DIR=dir` | dry run of `usecase/usecase.yaml`, prints the summary | the chain runs end to end |
 
 Model settings (Claude Sonnet 5.5 on Bedrock, GPT-6.2-Sol on Azure) go in `.env` only. Never commit keys.
 
@@ -234,17 +234,18 @@ git push -u origin <area>/<short-name>
 
 ## 9. Schedule and milestones
 
-Gradient runs Sat 5 to Fri 11 December 2026 (7 days). Handbook milestones:
+The task list is in [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md). It has no calendar: pick the next task whose dependencies are done. The only fixed date is the hand-in, the tag `final` before the cut-off on 11 Dec 2026.
 
-| Day | Date | Done by end of day |
-|---|---|---|
-| 1 | Sat 5 Dec | Everyone read the docs and ran the sample. `SCHEMA.md` agreed. `make data` works |
-| 2 | Sun 6 Dec | Contracts and notes generated, 100 notes hand-labelled, blocks designed, simplest version of every stage runs |
-| 3 | Mon 7 Dec | `make eval` writes first `results.json` and scorecard; `make demo` end to end; one block passes the contract test; **mid-point check** with the mentor; run on the other team's data folder |
-| 4 | Tue 8 Dec | Agent, limits and chosen techniques in place |
-| 5 | Wed 9 Dec | Each technique measured with and without; tagged cases handled |
-| 6 | Thu 10 Dec | Final evaluation on fresh seeds; decision note and `usecase.yaml` drafted |
-| 7 | Fri 11 Dec | Decision note finished; 5-minute video; fresh-copy run of every `make` command; tag `final` by the cut-off |
+| Stage | Done when |
+|---|---|
+| Foundation | Everyone ran the sample; shared field names in `docs/INTERFACES.md`; 14 block skeletons pass `make check` |
+| Data | `data/SCHEMA.md` agreed with the other team; `make data` produces every table, contracts, notes and the answer key with the planted counts |
+| Core chain | Rules-only chain runs end to end; `make eval` writes `results.json` and `scorecard.md`; one block (aim: all) passes the contract test |
+| Mentor check | Generator, answer key, hand-labelled set with disagreement rate, first scorecard, run on the other team's data folder |
+| Agent and techniques | Agent with caps and fallback; each chosen technique measured with and without |
+| Hardening | Six tagged cases handled; fresh seeds and the other team's data above target |
+| Application | The analyst workbench in `demo/`: run view, analyst queue and decisions, audit of auto lines, recovery dashboard |
+| Release | Decision note, `usecase.yaml`, manifests reviewed, 5-minute video, fresh-copy run, tag `final` |
 
 Order of work when time is short: a chain that runs end to end with honest numbers beats a broken agent. Rules first, agent second, techniques third.
 
