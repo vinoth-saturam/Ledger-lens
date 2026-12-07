@@ -392,7 +392,7 @@ Values are made up.
 
 ## 8. Open items for `data/SCHEMA.md` (task P3)
 
-These change values, not names.
+These change values, not names. `data/SCHEMA.md` version 1 (draft) proposes an answer for each; they bind once the other team agrees and the mentor signs.
 
 | Item | Affects |
 |---|---|
