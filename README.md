@@ -38,11 +38,17 @@ make sample-data && make sample-demo && make sample-eval   # the organisers' wor
 
 Code decides what it can and computes all money. A model only reads text. The agent only takes unclear cases, with a cap, and anything it cannot settle goes to the analyst.
 
-```text
-load tables → read agreements + amendments → build graph → read rep notes → compliance and sales KPIs
-→ match deductions → apply the 7 finding rules → agent on unclear cases → rules again
-→ verify evidence → limits → per-run cap → file disputes → rollback rows → outcomes ledger
-```
+The run follows the statement's six stages. Step numbers are those in `docs/INTERFACES.md` §5.
+
+| Statement stage | Steps (blocks) | Hands on |
+|---|---|---|
+| 1 Load | 1 `load_tables` | clean tables |
+| 2 Read agreements | 2 `parse_agreement_terms` · 3 `extract_agreement_terms` (model) · 4 `consolidate_amendments` · 5 `build_graph` | final terms per agreement; the graph |
+| 1 Load, KPI layer (runs after stage 2: compliance needs the agreed terms) | 6 `classify_rep_notes` · 7 `compute_compliance_kpis` | compliance per agreement and month; sales lift |
+| 3 Match | 8 `match_deductions` · 9 `read_deduction_references` (model) | `agreement_ids` |
+| 4 Check the proof | 10 `apply_finding_rules` · 11 `review_unclear_cases` (agent) · 10b rules again · 12 `verify_evidence` | finding, reason, amount, evidence |
+| 5 File within limits | 13 `route_by_limits` · 14 `cap_filings_per_run` · 15 `file_disputes` · 16 `record_dispute_rollback` | `auto_filed`, `analyst` or `none` |
+| 6 Track outcomes | 17 `record_dispute_outcomes` | ledger and summary |
 
 ### Finding rules, in the statement's order (first that applies decides)
 
