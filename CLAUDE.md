@@ -1,36 +1,96 @@
-# CLAUDE.md: Gradient 2026 workspace
+# CLAUDE.md: Ledger-lens (ShelfGuard), Gradient 2026, Statement 3
 
-Gradient 2026 hackathon (Sat 5 – Fri 11 Dec 2026). Our team builds **Statement 3, CPG: dispute promotion deductions that were not earned** ("ShelfGuard"), as tested blocks on the ROIzor block contract. The product and task plan is `docs/BUILD_PLAN.md`.
+Gradient 2026 hackathon (Sat 5 – Fri 11 Dec 2026). Our team builds **Statement 3, CPG: dispute promotion deductions that were not earned** ("ShelfGuard") as tested blocks on the ROIzor block contract.
+
+**Use case type: Process Automation.** Limits and an analyst (exception) queue; **no approval step**. Users: the deductions analyst in commercial finance and the key account manager.
 
 ## Context (loaded every session)
 
-@notes/CONTEXT.md
 @problem-statement/Gradient_Handbook.md
 @problem-statement/Statement_3_CPG.md
 @problem-statement/agentic-ai-15-challenges.md
 
-The handbook and statement are the source of truth. If notes/CONTEXT.md disagrees with them, follow the handbook and statement and point out the difference.
+Source of truth, in order: the statement, then the handbook, then the 15-challenge course for how a technique is built. If a doc in this repo disagrees with them, follow them and point out the difference.
 
 ## Workspace layout
 
-This folder is the git repository (`origin`: github.com/vinoth-saturam/Ledger-lens), made from the starter repo (handbook §3).
+This folder is the git repository (`origin`: github.com/vinoth-saturam/Ledger-lens), made from the starter repo (handbook §3). The full tree is in `docs/PROJECT_STRUCTURE.md`.
 
 | Path | What |
 |---|---|
-| `CLAUDE.md`, `notes/`, `problem-statement/` | Workspace notes and reading copies of the handbook, Statement 3 and the 15-challenge spec |
-| `README.md`, `docs/` | Team README, build plan, organisers' starter README |
+| `problem-statement/` | Reading copies of the handbook, Statement 3 and the 15-challenge course |
+| `README.md`, `docs/` | Team README and the planning docs (below) |
 | `contract/` | Block contract. Never change |
 | `blocks/`, `data/`, `graph/`, `usecase/`, `research/`, `demo/` | Our code, following the starter repo's folders |
 | `examples/sample_reviews/`, `tests/` | The worked sample and the contract tests |
 
+## Where to look
+
+| For | Read |
+|---|---|
+| Product, the 17 blocks, techniques, tasks in dependency order | `docs/BUILD_PLAN.md` |
+| Shared data shapes, value lists, store tables, how the 18 steps connect | `docs/INTERFACES.md` |
+| The data layout agreed with the other team (draft until signed) | `data/SCHEMA.md` |
+| Every statement rule → block, task and check | `docs/STATEMENT_ALIGNMENT.md` |
+| Every handbook requirement → task and status | `docs/HANDBOOK_ALIGNMENT.md` |
+| How the blocks map to the ROIzor platform | `docs/ROIZOR_ALIGNMENT.md` |
+| How to write a block; `ctx` | `blocks/README.md`, `docs/starter-readme.md`, `examples/sample_reviews/` |
+
+## Statement 3 rules that must never break
+
+These decide the pass test. Full wording is in the statement.
+
+| Rule | In code |
+|---|---|
+| File automatically only if the finding is `invalid` or `partial` **and** `disputable_amount ≤ auto_file_limit_inr` | `route_by_limits`; the limit comes from `ctx.store.meta["params"]["auto_file_limit_inr"]`, never a constant |
+| A `valid` deduction is never `auto_filed` | checked in `route_by_limits` and again in `file_disputes` |
+| Finding rules in the statement's order, the first that applies decides: no_agreement, duplicate, outside_dates, wrong_stores, insufficient_evidence, below_compliance, over_fee; else valid | `apply_finding_rules` |
+| Matching: every named agreement; fit by retailer, all cited stores and amended dates **only** when nothing is named; a name found in no agreement of the retailer = no agreement | `match_deductions`; only the formatting noise in `data/SCHEMA.md` §5 counts as the same name |
+| Amendments: the highest-numbered wins per term, for every period; keep the file that set each term | `consolidate_amendments` |
+| A store complies only if **more than half** its visits that month show the mechanic and **no more than half** are out of stock; exactly half is not more than half; empty never shows | `compute_compliance_kpis` |
+| Notes turn a true checkbox false, never the reverse; shelf share is never overridden | `classify_rep_notes` |
+| Two agreements: fees summed, stores combined; dates, evidence and compliance per agreement | `apply_finding_rules` |
+| Money in `decimal.Decimal`, stored as a float with 2 dp; no model ever computes an amount | `apply_finding_rules` |
+| For valid, no_agreement and insufficient_evidence: `reason` is `""` and `disputable_amount` is 0 | `apply_finding_rules` |
+| `results.json` holds all 600 deductions, each with `route` and `evidence`; evidence `source` is `deductions`, `visits`, `stores` or `agreements`; `id` is the row id or the agreement file name without `.md` | `results: deductions: $cap.records`; `verify_evidence` |
+| An auto filing cites every matched agreement plus the deciding item: the earlier deduction, the deciding agreement or amendment file, or a visit to a non-complying store | `verify_evidence` |
+| Sales lift is supporting evidence only; it never decides | – |
+
+## How we build it
+
+- **Rules first, agent second.** Code settles clear cases. The agent (`review_unclear_cases`) takes only unclear ones, capped (`max_agent_cases`, default 20, so `make eval` stays under 30 minutes), and only proposes corrected inputs; the rules re-run on them. Over the cap or on a model error the case goes to the analyst, keeping the rule finding, and is never auto-filed.
+- **Thin chain first.** Task B0: every block in its simplest version, wired end to end, so `make eval` writes a scorecard; then deepen one block at a time against its tests.
+- **Exception reasons are a closed list** (`docs/INTERFACES.md` §2). A guard holds a case and the run goes on.
+- `cap_filings_per_run` is off in `make eval` and `make demo`.
+- `dispute_history.csv` is an optional production input: never generated, never in judged data, and the system must behave exactly as scored without it.
+- Every technique we claim has a with-and-without number in the scorecard: injection guardrails (T1), permissions and hooks (T2), context management (T3), tracing (T4).
+
+## Block contract (handbook §4)
+
+- One job per block: `block.py`, `manifest.yaml`, `test_block.py`. Write the manifest for a ROIzor engineer who will not read the code.
+- Typed input, output and settings; every threshold, cap and phrase list is a setting.
+- Everything through `ctx` (store, model, outbox, settings). No database, HTTP or model clients, no agent frameworks, no environment variables, no imports between blocks.
+- Copy the shared models from `docs/INTERFACES.md` §3 into each block; never import them. Use `ConfigDict(extra="forbid")` on input models.
+- A field named `date` clashes with the type under mypy: `import datetime as dt`, then `date: dt.date`.
+- The graph reaches the agent as the `GraphFile` output of `build_graph`; nothing reads `ctx.graph` (the judges' data has no graph file).
+- Model calls only in the `model` and `agent` blocks (`extract_agreement_terms`, `read_deduction_references`, `review_unclear_cases`), each with a `prompt.md` and a fallback on `ModelError`.
+- Behaviour tests that pass with no model key, using `FakeModel`.
+- Create a block folder only when starting its task: the contract test checks every folder under `blocks/`, so an empty one fails `make check`.
+
+## Changing shared things
+
+- `docs/INTERFACES.md`: one pull request that changes the file and every block using the changed model; bump the version; every affected block owner approves.
+- `data/SCHEMA.md`: only by agreement with the other Statement 3 team; the mentor signs the open rules. Share only the layout, never data, answer keys or seeds.
+
 ## Rules for working here
 
-- Follow the handbook's block contract: one job per block, typed input/output/settings, manifest, dry run with a record, behaviour tests, no imports between blocks, no DB/HTTP/model clients or agent frameworks inside blocks, settings never hard-coded.
-- Rules and code settle clear cases; the agent only takes unclear ones, with a cap and a rule fallback.
+- Only made-up data. No block, test or tool reads `_key/`; only `research/eval.py` scores against it.
+- `make data` never calls a model; the same seed gives the same files.
+- Nothing leaves the machine: dispute packs go to the outbox. `make eval` and `make demo` are dry runs.
 - Tests never need a model key: use the repo's fake model.
-- Only made-up data. Never read or feed `_key/answer_key.json` to the system.
-- Secrets only in `.env`; never in code, data or notes.
-- Use `uv` and the `make` commands (`make check`, `make data`, `make eval`, `make demo`).
+- Secrets only in `.env`; never in code, data, notes or traces.
+- Never change `contract/`. Never push to the starter repo; take announced starter fixes with `git pull https://bitbucket.org/saturam/gradient_starter_repo.git main` on a branch.
+- Use `uv` and `make`: `make check`, `make data SEED=n OUT=dir`, `make eval DATA_DIR=dir`, `make demo DATA_DIR=dir`.
 - Every change ends with copy-paste manual test commands and the expected output.
 
 ## Git
@@ -42,4 +102,4 @@ This folder is the git repository (`origin`: github.com/vinoth-saturam/Ledger-le
 
 ## Style
 
-Simple, structured explanations: short sections, tables, and a mapping from handbook or statement rule to repo location.
+Simple, structured explanations: short sections, tables, and a mapping from statement or handbook rule to repo location.
