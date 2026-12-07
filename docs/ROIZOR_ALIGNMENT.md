@@ -88,9 +88,9 @@ Shape `act`. The closest template is `document_to_record`; ours reads rows and d
 | Anything that permits or blocks is deterministic | Rules, evidence check, limit, cap: all code. The agent only proposes corrected inputs |
 | Below threshold is an exception, never a guess | `match_deductions` returns `unclear` with the closest candidates |
 | Guards hold, the run goes on | Every failing case becomes an exception with a closed reason; the other cases continue |
-| Closed exception classes | `NO_AGREEMENT`, `INSUFFICIENT_EVIDENCE`, `MATCH_UNCLEAR`, `AGENT_CAP`, `MODEL_ERROR`, `EVIDENCE_CHECK_FAILED`, `OVER_LIMIT`, `PER_RUN_CAP` |
+| Closed exception classes | `NO_AGREEMENT`, `INSUFFICIENT_EVIDENCE`, `MATCH_UNCLEAR`, `TERMS_NEEDS_REVIEW`, `AGENT_CAP`, `AGENT_UNDECIDED`, `MODEL_ERROR`, `EVIDENCE_CHECK_FAILED`, `OVER_LIMIT`, `PER_RUN_CAP` |
 | Skill prompts in 8 sections, with tier and output schema | `prompt.md` in each model/agent block |
-| Model tiers by role | extraction and proposal on the large model; dispute-letter wording on the small one |
+| Model tiers by role | Recorded in each `prompt.md` header for the platform. The starter runner gives every step one model, so there is no split here |
 | Configuration over code | Limit from `meta.json`; thresholds, caps, phrase lists, tiers as settings |
 | Industry words stay out of shared mechanisms | Generic block names where the job is generic (`load_tables`, `build_graph`, `verify_evidence`, `route_by_limits`, `cap_filings_per_run`); CPG words only where the job is CPG |
 | Made-up data only | The generator only; no real retailers or brands |

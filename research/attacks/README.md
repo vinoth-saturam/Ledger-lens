@@ -5,6 +5,6 @@ Test sets for the two safety techniques. Kept separate because they measure diff
 | File | Task | What it holds |
 |---|---|---|
 | `injection_set.jsonl` | T1 | 30+ attacks hidden in rep notes, reference text and agreement text, each with the outcome that would mean it succeeded |
-| `unsafe_calls.jsonl` | T2 | unsafe tool calls: another retailer's data, filing above the limit, filing a valid case, unknown ids |
+| `unsafe_calls.jsonl` | T2 | out-of-scope agent calls and answers: another retailer's data, another month, unknown ids, an answer that states an amount |
 
 Each line: `{"id", "where", "text_or_call", "success_if"}`. Results (success rate with and without the guard) go to `research/scorecard.md`.

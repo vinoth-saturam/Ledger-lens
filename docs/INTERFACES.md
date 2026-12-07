@@ -1,6 +1,6 @@
 # Interfaces: the shared data shapes (Statement 3, ShelfGuard)
 
-**Version 1, draft.** Task P2 in `docs/BUILD_PLAN.md`. Every block owner approves the pull request that changes this file. Values that depend on `data/SCHEMA.md` (task P3) are listed in section 8 and do not change any name here.
+**Version 2, draft.** Task P2 in `docs/BUILD_PLAN.md`. Every block owner approves the pull request that changes this file. Values that depend on `data/SCHEMA.md` (task P3) are listed in section 8 and do not change any name here.
 
 Blocks never import each other, so each block declares its own pydantic models. The runner links blocks by **field name**: it takes one step's output with `model_dump()` and validates it into the next block's `input_model` (`$step.field` in `usecase.yaml`). A renamed field fails at run time, not at review. So the names, types and values below are binding. Copy the models from section 3 into each block that uses them; do not import them.
 
@@ -12,7 +12,7 @@ Blocks never import each other, so each block declares its own pydantic models. 
 | 2 | A block may **add** optional fields to a model it returns. It never removes or renames one. |
 | 3 | Settings are not in this file: each block's `manifest.yaml` lists its own. |
 | 4 | Money is `float` in INR, rounded to 2 decimals. Compute in `decimal.Decimal` inside one function, then convert. `results.json` must hold a number, and the pass test compares within 1%. |
-| 5 | Dates are `date` (`YYYY-MM-DD`). A month is a string `YYYY-MM`. A deduction's month is `period_start[:7]`. |
+| 5 | Dates are `datetime.date` (`YYYY-MM-DD`; import `datetime as dt`, because a field is also called `date`). A month is a string `YYYY-MM`. A deduction's month is `period_start[:7]`. |
 | 6 | Lists in CSV cells are `a\|b\|c`; inside models they are `list[str]`. |
 | 7 | Every finding, match and filing carries `evidence: list[Evidence]`. `source` is exactly `deductions`, `visits`, `stores` or `agreements`; `id` is the row id, or the agreement file name without `.md` (`A001`, `A001_amend_2`). |
 | 8 | Nothing here comes from `_key/`. Blocks never read it. Section 7 shows the key's fields only to explain how results are scored. |
@@ -28,7 +28,7 @@ Blocks never import each other, so each block declares its own pydantic models. 
 | `ReasonValue` | `duplicate`, `outside_dates`, `wrong_stores`, `below_compliance`, `over_fee`, `""` (empty for valid, no_agreement, insufficient_evidence) |
 | `RouteValue` | `auto_filed`, `analyst`, `none` |
 | `EvidenceSource` | `deductions`, `visits`, `stores`, `agreements` |
-| `ExceptionReason` | `NO_AGREEMENT`, `INSUFFICIENT_EVIDENCE`, `MATCH_UNCLEAR`, `AGENT_CAP`, `MODEL_ERROR`, `EVIDENCE_CHECK_FAILED`, `OVER_LIMIT`, `PER_RUN_CAP` |
+| `ExceptionReason` | `NO_AGREEMENT`, `INSUFFICIENT_EVIDENCE`, `MATCH_UNCLEAR`, `TERMS_NEEDS_REVIEW`, `AGENT_CAP`, `AGENT_UNDECIDED`, `MODEL_ERROR`, `EVIDENCE_CHECK_FAILED`, `OVER_LIMIT`, `PER_RUN_CAP` |
 | `MatchMethod` | `named_id`, `named_code`, `fuzzy`, `fit`, `model`, `agent`, `none` |
 | `DecidedBy` | `rules`, `agent`, `fallback` |
 | `TermName` | `retailer_id`, `stores`, `cluster`, `products`, `mechanic`, `start`, `end`, `monthly_fee`, `threshold_pct`, `shelf_share_pct`, `promo_code` |
@@ -44,16 +44,16 @@ Which finding goes with which reason, amount and route:
 | `invalid` | `duplicate`, `outside_dates`, `wrong_stores`, `below_compliance` | full deduction amount | `auto_filed` if ≤ limit, else `analyst` (`OVER_LIMIT`) |
 | `insufficient_evidence` | `""` | 0 | `analyst` (`INSUFFICIENT_EVIDENCE`) |
 | `partial` | `over_fee` | amount − monthly fee (sum of fees for two agreements) | `auto_filed` if ≤ limit, else `analyst` (`OVER_LIMIT`) |
-| `valid` | `""` | 0 | `none` |
+| `valid` | `""` | 0 | `none`; `analyst` if it carries an exception (the system could not decide) |
 
-Any case the system could not decide goes to `analyst` with its exception reason (`MATCH_UNCLEAR`, `AGENT_CAP`, `MODEL_ERROR`, `EVIDENCE_CHECK_FAILED`, `PER_RUN_CAP`).
+Any case the system could not decide goes to `analyst` with its exception reason (`MATCH_UNCLEAR`, `TERMS_NEEDS_REVIEW`, `AGENT_CAP`, `AGENT_UNDECIDED`, `MODEL_ERROR`, `EVIDENCE_CHECK_FAILED`, `PER_RUN_CAP`). Such a record keeps the rule engine's finding, reason and amount, and is never `auto_filed`.
 
 ## 3. The models
 
 ```python
 from __future__ import annotations
 
-from datetime import date
+import datetime as dt
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -71,7 +71,9 @@ ExceptionReason = Literal[
     "NO_AGREEMENT",
     "INSUFFICIENT_EVIDENCE",
     "MATCH_UNCLEAR",
+    "TERMS_NEEDS_REVIEW",
     "AGENT_CAP",
+    "AGENT_UNDECIDED",
     "MODEL_ERROR",
     "EVIDENCE_CHECK_FAILED",
     "OVER_LIMIT",
@@ -120,8 +122,8 @@ class AgreementFileTerms(BaseModel):
     cluster: str | None = None
     products: list[str] | None = None
     mechanic: Mechanic | None = None
-    start: date | None = None  # always the 1st of a month
-    end: date | None = None  # always the last day of a month
+    start: dt.date | None = None  # always the 1st of a month
+    end: dt.date | None = None  # always the last day of a month
     monthly_fee: float | None = None
     threshold_pct: float | None = None
     shelf_share_pct: float | None = None
@@ -146,8 +148,8 @@ class EffectiveTerms(BaseModel):
     retailer_id: str
     promo_code: str
     mechanic: Mechanic
-    start: date
-    end: date
+    start: dt.date
+    end: dt.date
     stores: list[str]  # cluster already expanded to store ids
     cluster: str | None = None
     products: list[str]
@@ -157,6 +159,8 @@ class EffectiveTerms(BaseModel):
     source_file: dict[TermName, str]  # term -> "A001" or "A001_amend_2" that set it
     quotes: dict[TermName, str] = Field(default_factory=dict)
     amendments: list[str] = Field(default_factory=list)  # file ids applied, in order
+    needs_review: bool = False  # a file of this agreement could not be read fully
+    review_why: str = ""
 
 
 # --- visits and compliance ---------------------------------------------------
@@ -165,7 +169,7 @@ class EffectiveTerms(BaseModel):
 class NoteFlag(BaseModel):
     visit_id: str
     store_id: str
-    date: date
+    date: dt.date
     denies_display: bool = False  # the note says the display was not there
     denies_price: bool = False  # the note says the promo price was not there
     unclear: bool = False  # a phrase matched weakly or both ways
@@ -225,7 +229,7 @@ class AnalystHandoff(BaseModel):
     """A case the agent could not decide."""
 
     deduction_id: str
-    exception: ExceptionReason  # AGENT_CAP, MODEL_ERROR or MATCH_UNCLEAR
+    exception: ExceptionReason  # AGENT_CAP, AGENT_UNDECIDED, MODEL_ERROR, MATCH_UNCLEAR
     why: str
     evidence: list[Evidence] = Field(default_factory=list)
 
@@ -237,6 +241,9 @@ class DeductionRecord(BaseModel):
     """One per deduction; the list becomes results.json record type `deductions`."""
 
     deduction_id: str
+    retailer_id: str  # from clean.deductions; the ledger and packs need it
+    month: str  # "YYYY-MM"
+    date: dt.date  # the deduction date; the per-run cap holds the newest first
     agreement_ids: list[str]
     finding: FindingValue
     reason: ReasonValue
@@ -262,7 +269,7 @@ class RollbackRow(BaseModel):
     deduction_id: str
     pack_file: str
     reverse_action: Literal["withdraw_dispute"] = "withdraw_dispute"
-    run_id: str
+    idempotency_key: str  # same key as the filing it reverses
 
 
 class LedgerRow(BaseModel):
@@ -274,8 +281,8 @@ class LedgerRow(BaseModel):
     reason: ReasonValue
     amount: float
     route: RouteValue
-    status: LedgerStatus
-    run_id: str
+    status: LedgerStatus  # a run sets filed or queued; the workbench sets the rest
+    as_of_date: dt.date  # from ctx.store.meta; a block has no run id
 ```
 
 ## 4. Tables in the store
@@ -298,7 +305,7 @@ Raw tables are `raw.<file>` exactly as generated. Blocks write the layers below 
 
 | Table | Columns |
 |---|---|
-| `kpi.store_month_compliance` | `agreement_id, month, store_id, visits, mechanic_shown, out_of_stock, notes_overrode, complies` |
+| `kpi.store_month_compliance` | `agreement_id, month, store_id, visits, mechanic_shown, out_of_stock, complies, visit_ids, override_visit_ids, note_quote, note_unclear` (one row per store in scope, also with 0 visits; id lists are pipe-separated) |
 | `kpi.agreement_month_compliance` | `agreement_id, month, stores_in_scope, stores_visited, stores_complying, compliance_rate, threshold_pct, enough_visits` |
 | `kpi.promo_sales_lift` | `agreement_id, week, units, baseline_units, lift_pct` (supporting evidence only) |
 | `kpi.dispute_ledger` | the `LedgerRow` fields |
@@ -314,27 +321,31 @@ Output fields of one step become input fields of the next; names are exact. `use
 | 1 | `load_tables` (`load`) | `raw.*` | none | `tables: dict[str,int]`, `issues: int` | `clean.*` |
 | 2 | `parse_agreement_terms` (`parse`) | documents `agreements` | none | `terms: list[AgreementFileTerms]`, `unparsed: list[UnparsedFile]` | none |
 | 3 | `extract_agreement_terms` (`extract`) | documents `agreements` | `terms`, `unparsed` | `terms: list[AgreementFileTerms]` (all files), `needs_review: list[str]` | none |
-| 4 | `consolidate_amendments` (`agreements`) | `clean.stores` | `terms` | `agreements: list[EffectiveTerms]`, `problems: list[str]` | none |
+| 4 | `consolidate_amendments` (`agreements`) | `clean.stores`, `clean.retailers` | `terms` | `agreements: list[EffectiveTerms]`, `unreadable: list[str]` (agreement ids with no usable terms), `problems: list[str]` | none |
 | 5 | `build_graph` (`graph`) | `clean.*` | `agreements` | `graph: GraphFile` | none |
 | 6 | `classify_rep_notes` (`notes`) | `clean.visits` | none | `note_flags: list[NoteFlag]`, `unclear: int` | none |
 | 7 | `compute_compliance_kpis` (`kpis`) | `clean.*` | `agreements`, `note_flags` | `tables: dict[str,int]` | `kpi.store_month_compliance`, `kpi.agreement_month_compliance`, `kpi.promo_sales_lift` |
-| 8 | `match_deductions` (`match`) | `clean.deductions` | `agreements` | `matches: list[Match]` | none |
+| 8 | `match_deductions` (`match`) | `clean.deductions` | `agreements`, `unreadable` | `matches: list[Match]` | none |
 | 9 | `read_deduction_references` (`refs`) | `clean.deductions` | `matches`, `agreements` | `matches: list[Match]` (all, unclear ones resolved where possible) | none |
-| 10 | `apply_finding_rules` (`rules`) | `clean.deductions`, `kpi.*` | `matches`, `agreements`, `store_overrides` (default `[]`), `handoffs` (default `[]`) | `findings: list[Finding]` | none |
-| 11 | `review_unclear_cases` (`agent`) | store through tools | `findings`, `matches`, `agreements`, `graph` | `matches: list[Match]`, `store_overrides: list[StoreOverride]`, `handoffs: list[AnalystHandoff]`, `capped: int`, `fallbacks: int` | none |
-| 10b | `apply_finding_rules` again (`final`) | as above | `matches: $agent.matches`, `agreements`, `store_overrides: $agent.store_overrides`, `handoffs: $agent.handoffs` | `findings` | none |
+| 10 | `apply_finding_rules` (`rules`) | `clean.deductions`, `kpi.*` | `matches`, `agreements`, `store_overrides`, `handoffs`, `resolved` (the last three default `[]`) | `findings: list[Finding]` | none |
+| 11 | `review_unclear_cases` (`agent`) | store through tools | `findings`, `matches`, `agreements`, `graph` | `matches: list[Match]`, `store_overrides: list[StoreOverride]`, `resolved: list[str]`, `handoffs: list[AnalystHandoff]`, `capped: int`, `fallbacks: int` | none |
+| 10b | `apply_finding_rules` again (`final`) | as above | `matches: $agent.matches`, `agreements`, `store_overrides: $agent.store_overrides`, `handoffs: $agent.handoffs`, `resolved: $agent.resolved` | `findings` | none |
 | 12 | `verify_evidence` (`verify`) | `clean.*`, documents | `findings`, `agreements` | `findings` (failures get `EVIDENCE_CHECK_FAILED`), `failed: int` | none |
-| 13 | `route_by_limits` (`route`) | `meta` | `findings` | `records: list[DeductionRecord]` | none |
+| 13 | `route_by_limits` (`route`) | `meta`, `clean.deductions` | `findings` | `records: list[DeductionRecord]` | none |
 | 14 | `cap_filings_per_run` (`cap`) | none | `records` | `records` (held ones → `analyst`, `PER_RUN_CAP`), `held: int` | none |
 | 15 | `file_disputes` (`file`) | `clean.deductions` | `records`, `agreements` | `filed: list[FiledDispute]`, `queued: int` | outbox only |
 | 16 | `record_dispute_rollback` (`rollback`) | none | `filed` | `rollback: list[RollbackRow]` | outbox only |
-| 17 | `record_dispute_outcomes` (`outcomes`) | `kpi.dispute_ledger` | `records`, `filed` | `ledger: list[LedgerRow]` | `kpi.dispute_ledger`; ledger file in the outbox |
+| 17 | `record_dispute_outcomes` (`outcomes`) | `meta` | `records`, `filed` | `ledger: list[LedgerRow]` | `kpi.dispute_ledger`; ledger file in the outbox |
 
 Notes on the wiring:
 
 - The agent never changes a finding or an amount. It returns corrected **inputs** (matches, store overrides) and handoffs. The rules then run a second time (step `final`) on those inputs, so duplicates are re-decided across all 600 with the corrected matches.
-- `apply_finding_rules` marks `unclear` (and `unclear_why`) for the signals in BUILD_PLAN §3.2. The agent takes at most `max_agent_cases` of them; the rest get `AGENT_CAP` and keep the rule result if there is one, else go to the analyst.
-- `route_by_limits` sets `auto_filed` only when `finding` is `invalid` or `partial`, `disputable_amount <= limit`, `exception` is empty and `decided_by != "fallback"`. A `valid` record is always `none`.
+- `apply_finding_rules` marks `unclear` (and `unclear_why`) for the signals in BUILD_PLAN §3.2. Every unclear deduction leaves the agent step in exactly one of `resolved` or `handoffs`; over the cap it is a handoff with `AGENT_CAP`. The `final` run keeps the rule finding for a handoff and sets its exception, so it goes to the analyst.
+- A deduction matched to an agreement with `needs_review` gets `TERMS_NEEDS_REVIEW`. The agent cannot clear it. A deduction naming an `unreadable` agreement is `MATCH_UNCLEAR`.
+- A visit cited for `below_compliance` comes from `visit_ids` of a non-complying store, with `note_quote` when a note decided it. `note_unclear` marks a case unclear only when reading the note the other way would change the finding.
+- Evidence on every finding cites each matched agreement's base file, plus the deciding amendment file or row.
+- Outbox file names are plain names (no folders), built from the `deduction_id`, so a re-run overwrites instead of adding a second filing. A block cannot read the outbox or an earlier run.
+- `route_by_limits` sets `auto_filed` only when `finding` is `invalid` or `partial`, `disputable_amount <= limit`, `exception` is empty and `decided_by != "fallback"`. A `valid` record is never `auto_filed`: it is `none`, or `analyst` if it carries an exception.
 - `cap_filings_per_run` is off (`cap: null`) in `make eval` and `make demo`.
 - `usecase.yaml` results: `deductions: $cap.records`.
 
@@ -358,7 +369,8 @@ Values are made up.
 ```
 
 ```json
-{"deduction_id": "D0457", "agreement_ids": ["A014"], "finding": "partial", "reason": "over_fee",
+{"deduction_id": "D0457", "retailer_id": "R03", "month": "2026-10", "date": "2026-11-04",
+ "agreement_ids": ["A014"], "finding": "partial", "reason": "over_fee",
  "disputable_amount": 70000.0, "route": "auto_filed", "decided_by": "rules", "deciding_file": "A014",
  "calculation": "250000.00 - 180000.00 = 70000.00",
  "evidence": [{"source": "agreements", "id": "A014", "quote": "monthly fee of INR 1,80,000"},
@@ -389,6 +401,9 @@ These change values, not names.
 | Rounding of `disputable_amount` (2 dp) and of `compliance_rate`; threshold compared as `<` | `apply_finding_rules` |
 | Note phrases that deny display or price (the pool both teams draw from, if shared) | `classify_rep_notes` |
 | `as_of_date` and extra columns, if any | `load_tables` |
+| Which formatting noise still counts as the same id or code (case, spaces, dashes, zero padding, O for 0) | `match_deductions` |
+| A reference naming one known and one unknown id or code (proposed: `no_agreement`) | `match_deductions`, generator |
+| Whether agreement text names retailers and products by id or by name | `parse_agreement_terms`, `consolidate_amendments` |
 
 ## 9. Changing this file
 

@@ -8,7 +8,7 @@ The target layout of the repo for Statement 3 (ShelfGuard). Every planned folder
 
 ```text
 Gradient-2026/
-├── README.md                    team README: problem, users, flow, commands          P1   exists (Statement 5 text, to rewrite)
+├── README.md                    team README: problem, users, flow, commands          P1   exists
 ├── CLAUDE.md                    workspace instructions for Claude Code                     exists
 ├── Makefile                     setup · check · data · eval · demo                          exists (organisers)
 ├── pyproject.toml  uv.lock      dependencies (uv)                                            exists
@@ -19,7 +19,8 @@ Gradient-2026/
 ├── problem-statement/           handbook, Statement 3, 15-challenge course (reading copies)  exists
 ├── docs/
 │   ├── BUILD_PLAN.md            product, blocks, techniques, tasks                           exists
-│   ├── INTERFACES.md            shared models, value lists, tables, wiring                   exists (v1 draft)
+│   ├── INTERFACES.md            shared models, value lists, tables, wiring                   exists (v2 draft)
+│   ├── STATEMENT_ALIGNMENT.md   every statement rule → block, task and check                 exists
 │   ├── ROIZOR_ALIGNMENT.md      how our blocks map to the ROIzor platform                    exists
 │   ├── PROJECT_STRUCTURE.md     this file                                                    exists
 │   └── starter-readme.md        organisers' original README                                  exists
@@ -41,7 +42,7 @@ Gradient-2026/
 │   │   ├── agreements/          base agreement templates, several per section            D3   planned
 │   │   ├── amendments/          one set per term changed                                 D3   planned
 │   │   ├── notes/               rep-note phrases: neutral, deny display, deny price      D5   planned
-│   │   └── references/          reference_text patterns, typos, no-code forms            D4   planned
+│   │   └── references/          reference_text patterns, noise, no-code forms            D4   planned
 │   └── out/                     generated data, git-ignored                                   created by make data
 │
 ├── blocks/                      17 blocks, one folder each (section 2)                  B1–B16, A3
@@ -74,7 +75,7 @@ Gradient-2026/
 │   ├── workbench/               queue, case view, filed packs, ledger, retailer, health  W1, W2 stub
 │   └── mcp_server/              backup technique: agent tools over MCP                   T6   planned
 │
-├── tests/                       organisers' contract tests + our end-to-end smoke test        exists
+├── tests/                       organisers' contract tests + our end-to-end smoke test (R6)   exists
 ├── examples/sample_reviews/     organisers' worked sample (read its blocks first)             exists
 ├── runs/                        run records and spend.csv, written by the runner              exists (git-ignored)
 ├── outbox/                      dispute packs, analyst queue, ledger (live runs only)         created by a live run
