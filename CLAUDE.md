@@ -1,12 +1,13 @@
 # CLAUDE.md: Gradient 2026 workspace
 
-Gradient 2026 hackathon (Sat 5 – Fri 11 Dec 2026). Our team builds **Statement 5, Logistics (3PL): bill the extra work the contract already allows**, as tested blocks on the ROIzor block contract.
+Gradient 2026 hackathon (Sat 5 – Fri 11 Dec 2026). Our team builds **Statement 3, CPG: dispute promotion deductions that were not earned** ("ShelfGuard"), as tested blocks on the ROIzor block contract. The product and task plan is `docs/BUILD_PLAN.md`.
 
 ## Context (loaded every session)
 
 @notes/CONTEXT.md
 @problem-statement/Gradient_Handbook.md
-@problem-statement/Statement_5_Logistics.md
+@problem-statement/Statement_3_CPG.md
+@problem-statement/agentic-ai-15-challenges.md
 
 The handbook and statement are the source of truth. If notes/CONTEXT.md disagrees with them, follow the handbook and statement and point out the difference.
 
@@ -16,7 +17,7 @@ This folder is the git repository (`origin`: github.com/vinoth-saturam/Ledger-le
 
 | Path | What |
 |---|---|
-| `CLAUDE.md`, `notes/`, `problem-statement/` | Workspace notes and reading copies of the handbook and Statement 5 |
+| `CLAUDE.md`, `notes/`, `problem-statement/` | Workspace notes and reading copies of the handbook, Statement 3 and the 15-challenge spec |
 | `README.md`, `docs/` | Team README, build plan, organisers' starter README |
 | `contract/` | Block contract. Never change |
 | `blocks/`, `data/`, `graph/`, `usecase/`, `research/`, `demo/` | Our code, following the starter repo's folders |

@@ -127,3 +127,7 @@ def test_finds_late_orders() -> None:
 ```
 
 Use `FakeModel([...scripted replies...])` to test the model path without a key.
+
+## ShelfGuard: the planned blocks
+
+The 17 blocks of our use case, their ROIzor kind and task are listed in `docs/PROJECT_STRUCTURE.md` §2, and their inputs and outputs in `docs/INTERFACES.md` §5. Create a block's folder only when you start its task: the contract test checks every folder here, so an empty folder fails `make check`.

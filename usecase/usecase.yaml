@@ -1,7 +1,9 @@
-# Your use case: a chain of blocks. Copy the shape of examples/sample_reviews/usecase.yaml.
-name: my_use_case
-statement: 0                     # your problem statement number
-description: One sentence on the question your use case answers.
+# ShelfGuard (Statement 3, CPG). Process Automation: limits and an analyst queue, no approval step.
+# The 18 steps and their wiring are in docs/INTERFACES.md section 5. Steps are added as
+# blocks are built (task B17). results: will be `deductions: $cap.records`.
+name: shelfguard
+statement: 3
+description: Which retailer promotion deductions were not earned, and what should be disputed?
 
 # Paths are relative to the repo root. --data-dir on the command line overrides data_dir.
 blocks_dir: blocks
