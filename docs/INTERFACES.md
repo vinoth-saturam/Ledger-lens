@@ -335,7 +335,7 @@ Output fields of one step become input fields of the next; names are exact. `use
 | 14 | `cap_filings_per_run` (`cap`) | none | `records` | `records` (held ones → `analyst`, `PER_RUN_CAP`), `held: int` | none |
 | 15 | `file_disputes` (`file`) | `clean.deductions` | `records`, `agreements` | `filed: list[FiledDispute]`, `queued: int` | outbox only |
 | 16 | `record_dispute_rollback` (`rollback`) | none | `filed` | `rollback: list[RollbackRow]` | outbox only |
-| 17 | `record_dispute_outcomes` (`outcomes`) | `meta` | `records`, `filed` | `ledger: list[LedgerRow]` | `kpi.dispute_ledger`; ledger file in the outbox |
+| 17 | `record_dispute_outcomes` (`outcomes`) | `meta` | `records`, `filed` | `ledger: list[LedgerRow]`, `summary: str` (the runner prints the last step's `summary` at the end of `make demo`) | `kpi.dispute_ledger`; ledger file in the outbox |
 
 Notes on the wiring:
 

@@ -21,6 +21,7 @@ Gradient-2026/
 │   ├── BUILD_PLAN.md            product, blocks, techniques, tasks                           exists
 │   ├── INTERFACES.md            shared models, value lists, tables, wiring                   exists (v2 draft)
 │   ├── STATEMENT_ALIGNMENT.md   every statement rule → block, task and check                 exists
+│   ├── HANDBOOK_ALIGNMENT.md    every handbook requirement → task and status                 exists
 │   ├── ROIZOR_ALIGNMENT.md      how our blocks map to the ROIzor platform                    exists
 │   ├── PROJECT_STRUCTURE.md     this file                                                    exists
 │   └── starter-readme.md        organisers' original README                                  exists

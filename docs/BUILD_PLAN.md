@@ -310,7 +310,7 @@ Gradient-2026/
 │   ├── attacks/                           injection attack set
 │   └── experiments/                       matching comparison, techniques with/without
 ├── demo/                                  workbench app (+ optional MCP server)
-├── docs/                                  BUILD_PLAN.md  INTERFACES.md  STATEMENT_ALIGNMENT.md  PROJECT_STRUCTURE.md  ROIZOR_ALIGNMENT.md
+├── docs/                                  BUILD_PLAN.md  INTERFACES.md  STATEMENT_ALIGNMENT.md  HANDBOOK_ALIGNMENT.md  PROJECT_STRUCTURE.md  ROIZOR_ALIGNMENT.md
 ├── problem-statement/                     handbook, Statement 3, 15-challenge spec
 ├── tests/                                 contract tests + end-to-end smoke test
 └── examples/sample_reviews/               organisers' worked sample
@@ -330,6 +330,9 @@ Pick any task whose dependencies are done. "Done when" is the acceptance check.
 | P2 | Agree `docs/INTERFACES.md` (v2 drafted): shared models (EffectiveTerms with per-term `source_file`, Match, Finding, DeductionRecord, Evidence), value lists, clean/KPI table columns, the wiring table for the 17 blocks | – | Models import and validate in a scratch script; every block owner signs off |
 | P3 | Draft `data/SCHEMA.md` and agree it with the other team; mentor sign-off | – | Same file in both repos; open rules listed and settled |
 | P4 | Make the repo private (or confirm with mentor that public is fine) | – | `gh repo view --json visibility` says PRIVATE |
+| P5 | Everyone reads the handbook and Statement 3 and runs the organisers' sample (handbook §2, §3) | – | Each member's `make sample-eval` passes |
+| P6 | CI: a GitHub Actions workflow runs `make check` offline on every pull request | – | A pull request shows the check; `main` stays green |
+| P7 | Add the libraries the blocks need to `pyproject.toml` (`rapidfuzz`; the workbench's in an optional `demo` group) | – | `make setup` and `make check` pass |
 
 ### D: data
 
@@ -364,6 +367,7 @@ Pick any task whose dependencies are done. "Done when" is the acceptance check.
 | B14 | `file_disputes` | B13 | Dry run writes nothing; live run writes one pack per filing and the queue |
 | B15 | `record_dispute_rollback` | B14 | One row per filed dispute with its withdraw action; nothing for a dry run |
 | B16 | `record_dispute_outcomes` | B14 | `kpi.dispute_ledger` every run; ledger file only with `--no-dry-run` |
+| B0 | **Thin chain:** every block folder created from the interfaces with its simplest version (rules only, no model, the agent step passing cases to the analyst), wired in `usecase.yaml` | P2, D7 | `make demo` runs end to end; every block passes the contract test |
 | B17 | `usecase/usecase.yaml` chain of 18 steps + `results:` mapping | B1–B16, A3, A4 | `make demo` and `make eval` run end to end with no model key |
 
 ### A: agent and judgement
@@ -380,11 +384,11 @@ Pick any task whose dependencies are done. "Done when" is the acceptance check.
 
 | ID | Task | Depends on | Done when |
 |---|---|---|---|
-| R1 | `research/eval.py`: pass-test lines exactly as the statement, per-tag table, `ID_FIELDS = ["deduction_id"]`; skips scoring when `_key/` is missing | B17 | First `results.json` + scorecard |
+| R1 | `research/eval.py`: pass-test lines exactly as the statement, per-tag table, `ID_FIELDS = ["deduction_id"]`; skips scoring when `_key/` is missing | B0 | First `results.json` + scorecard (then re-run as blocks deepen) |
 | R2 | Matching comparison (A, B, C, D) on 600 + hand set + error-flow table | B8, B9, D8, R1 | Table in scorecard |
 | R3 | Run on the other team's data folder (mid-point); fix what breaks | R1, mentor folder | Pass-test lines on their data reported |
 | R4 | Fresh-seed final evaluation (several seeds) | all B, A | Margin above each threshold |
-| R5 | Decision note (1–2 pages): question, methods, numbers, decision, what failed | R2, R3, R4 | `research/decision_note.md` |
+| R5 | Decision note (1–2 pages): question, methods, numbers, decision, what failed; hand-label disagreement rate, cost per run, cases that hit a cap | R2, R3, R4 | `research/decision_note.md`; every claim has a number from the scorecard |
 | R6 | End-to-end smoke test on a small generated seed | B17 | `tests/test_end_to_end.py` in `make check`: no valid deduction auto-filed, every cited id exists |
 
 ### T: optional techniques (with and without)
@@ -415,18 +419,19 @@ Pick any task whose dependencies are done. "Done when" is the acceptance check.
 | Generator meeting sizes and planted counts, non-planted rows need no action, documents change with the seed, runs < 10 min | D7 |
 | The answer key | D7 |
 | Hand-labelled set with its disagreement rate | D8 |
-| A first `results.json` and scorecard | B17, R1 |
+| A first `results.json` and scorecard | B0, R1 |
 | Result on the other team's data folder | R3 |
-| One block passing the contract test | any of B1–B16 |
+| One block passing the contract test | B0 (all of them) |
 
 ### Critical path
 
 ```text
-P2/P3 → D1 → D2 → D3/D4 → D5 → D7 → B1 → B2 → B3 → B4 → B6/B7/B8 → B9 → B10 → B11 → B12 → B13 → B14 → B15/B16 → B17 → R1
+P2/P3 → D1 → D2 → D3/D4 → D5 → D7 → B0 → R1   (thin chain and first scorecard: the mid-point items)
+B0 → B1 … B16 deepened in parallel, each against its tests → B17 → R4
                                           B10 → A1 → A3 → A4 → B17 ;  A3 → T1/T2 ;  A5 → T3/T4
 ```
 
-Everything else (D8, R2, T3, W1–W3) runs alongside once its dependency is done.
+Build thin first, then deepen: once B0 runs, every later change is measured by `make eval`, and a broken block never blocks the others. Everything else (D8, R2, T3, W1–W3) runs alongside once its dependency is done.
 
 ### Suggested split for 8 people (owners decide)
 
@@ -440,6 +445,18 @@ Everything else (D8, R2, T3, W1–W3) runs alongside once its dependency is done
 | Pipeline, eval, workbench (1) | B1, B12–B17, R1, W1–W4 |
 
 ---
+
+### When work has to be cut
+
+Cut from the top of this list, never from the bottom:
+
+1. X1 extension; backup techniques T5 and T6
+2. Workbench extras: retailer view, run health
+3. Third and fourth techniques (keep two proven: the gate needs two)
+4. The agent's polish (keep the loop, its tools, the cap and the fallback: they are in the gate)
+5. **Never cut:** the generator, the rules chain, `make eval` and the scorecard, the matching research and hand-labelled set, two proven techniques, the analyst queue, the contract tests, the decision note, the video
+
+A chain that runs end to end with honest numbers beats a broken agent (handbook §13).
 
 ## 12. Pass test and our targets
 
@@ -461,3 +478,35 @@ Everything else (D8, R2, T3, W1–W3) runs alongside once its dependency is done
 | Model unavailable during the judges' run | Every model step has a rule fallback; run never stops (`complete: false` only on real failure) |
 | Repo is public | P4 |
 | Secrets | Only in `.env`; never in code, data, notes or traces |
+
+## 14. Technologies
+
+| Need | Technology | Where | Why this |
+|---|---|---|---|
+| Environment, checks | Python 3.11+, `uv`, `make`, ruff, mypy (strict), pytest | repo (given) | Handbook §3, §8 |
+| Data store, layers | DuckDB through `ctx.store` (`raw.*`, `clean.*`, `kpi.*`) | blocks | Given by the contract; SQL is fast for 3,000+ visits |
+| Typed data | pydantic v2 | every block | Validates field names between steps |
+| Knowledge graph | `contract.graph` (networkx) from `build_graph` | agent tools | Given; built from the judges' files |
+| Generator | Python `random` with the seed, text from `data/templates/` (stdlib `string.Template`) | `data/` | No model at `make data`; same seed, same files |
+| Agreement reading | `re` patterns, then `ctx.model.complete(schema=...)` | B2, B3 | Rules first; model only for wording our patterns miss |
+| Fuzzy matching | `rapidfuzz` (task P7) | B8 | Fast, offline, allowed in blocks |
+| Money | `decimal.Decimal`, 2 dp | B10 | Exact; pass test checks within 1% |
+| Model | Claude Sonnet 5.5 on Bedrock (`MODEL_PROVIDER=bedrock`); GPT-6.2-Sol on Azure as a second; `FakeModel` in tests | `.env` | Issued by cloud ops; tests need no key |
+| Agent loop | `contract.agent.Agent` + our tool wrapper (repeat guard, time limit, hooks) | A3 | No frameworks in blocks |
+| Guardrails | Our code: delimiters with provenance, a pattern classifier, checks on the answer | A3, T1 | No external service in blocks |
+| Tracing | Run records (`runs/*.json`) and `runs/spend.csv`, read by a script | T4 | The runner already records cost, calls, decisions per step |
+| Workbench | Streamlit (optional `demo` dependency group) | `demo/` | Frameworks are allowed in `demo/`; fastest to build |
+| Backups | `rank-bm25` + a small local embedding model (T5); the `mcp` SDK (T6) | blocks, `demo/` | Only if the first four techniques are done |
+| CI | GitHub Actions running `make check` offline (P6) | `.github/` | Keeps `main` green, as the gate requires |
+
+## 15. After the pass test, and after the hackathon
+
+| When | What | Why |
+|---|---|---|
+| After our own eval meets the pass test | X1: propose extending a strong promotion and a fast reorder, as its own block | Statement's second extension; reuses compliance and sales lift |
+| Not planned | Photo checks with a vision model; distributor claims | No photo data in the statement; claims need a second document type |
+| After hand-in, in ROIzor | An adapter that wraps each block as a platform executor, and a template for this Act shape | Blocks were built to the same contract (`docs/ROIZOR_ALIGNMENT.md`) |
+| After hand-in | Durable runs and a small/large model split, on the platform's runtime | The starter cannot support them; the platform can |
+| After hand-in | Analyst decisions feed the labelled set; the per-run cap switched on | Learning from corrections; safer unattended filing |
+| After hand-in | Reuse for distributor claims and other deduction types | Same chain, different documents |
+

@@ -72,6 +72,7 @@ load tables → read agreements + amendments → build graph → read rep notes 
 | Read | For |
 |---|---|
 | [docs/STATEMENT_ALIGNMENT.md](docs/STATEMENT_ALIGNMENT.md) | every statement rule, and where we handle it |
+| [docs/HANDBOOK_ALIGNMENT.md](docs/HANDBOOK_ALIGNMENT.md) | every handbook requirement: gate, techniques, mid-point, hand-in, scoring |
 | [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md) | product, blocks, techniques, tasks |
 | [docs/INTERFACES.md](docs/INTERFACES.md) | shared data shapes and wiring |
 | [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) | what goes where |
