@@ -1,6 +1,6 @@
 # Project structure: what goes where
 
-The target layout of the repo for Statement 3 (ShelfGuard). Every planned folder and file, the task that creates it (`docs/BUILD_PLAN.md` §11), and its status today. Block names, kinds and wiring come from `docs/BUILD_PLAN.md` §3 and `docs/INTERFACES.md` §5; the ROIzor mapping is in `docs/ROIZOR_ALIGNMENT.md`.
+The target layout of the repo for Statement 3 (ShelfGuard). The architecture it serves is the six-stage flow in the README (§How it works) and the Flow Map artifact. Every planned folder and file, the task that creates it (`docs/BUILD_PLAN.md` §11), and its status today. Block names, kinds and wiring come from `docs/BUILD_PLAN.md` §3 and `docs/INTERFACES.md` §5; the ROIzor mapping is in `docs/ROIZOR_ALIGNMENT.md`.
 
 **Status:** `exists` = in the repo now · `stub` = folder with a README saying what goes there · `planned` = created by the task named.
 
@@ -20,7 +20,7 @@ Gradient-2026/
 ├── problem-statement/           handbook, Statement 3, 15-challenge course (reading copies)  exists
 ├── docs/
 │   ├── BUILD_PLAN.md            product, blocks, techniques, tasks                           exists
-│   ├── INTERFACES.md            shared models, value lists, tables, wiring                   exists (v2 draft)
+│   ├── INTERFACES.md            shared models, value lists, tables, wiring                   exists (v2)
 │   ├── STATEMENT_ALIGNMENT.md   every statement rule → block, task and check                 exists
 │   ├── HANDBOOK_ALIGNMENT.md    every handbook requirement → task and status                 exists
 │   ├── ROIZOR_ALIGNMENT.md      how our blocks map to the ROIzor platform                    exists
@@ -84,7 +84,7 @@ Gradient-2026/
 ├── examples/sample_reviews/     organisers' worked sample (read its blocks first)             exists
 ├── runs/                        run records and spend.csv, written by the runner              exists (git-ignored)
 ├── outbox/                      dispute packs, analyst queue, ledger (live runs only)         created by a live run
-└── notes/                       personal notes, git-ignored (CLAUDE.md reads CONTEXT.md)      optional, per person
+└── notes/                       personal notes, git-ignored                                   optional, per person
 ```
 
 ## 2. The 17 block folders
@@ -93,25 +93,25 @@ Every folder under `blocks/` is checked by the contract test (`find_block_dirs` 
 
 Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras listed.
 
-| # | Folder `blocks/<name>/` | ROIzor kind | Extra files | Task | Lane |
-|---|---|---|---|---|---|
-| 1 | `load_tables` | executor | none | B1 | PIPE |
-| 2 | `parse_agreement_terms` | branch | `patterns.py` | B2 | AGR |
-| 3 | `extract_agreement_terms` | model | `prompt.md`, `schema.py` | B3 | AGR |
-| 4 | `consolidate_amendments` | executor | none | B4 | AGR |
-| 5 | `build_graph` | executor | none | B5 | AGR |
-| 6 | `classify_rep_notes` | executor | none | B6 | PROOF |
-| 7 | `compute_compliance_kpis` | executor | none | B7 | PROOF |
-| 8 | `match_deductions` | branch | `normalise.py` | B8 | MATCH |
-| 9 | `read_deduction_references` | model | `prompt.md`, `schema.py` | B9 | MATCH |
-| 10 | `apply_finding_rules` | branch | `rules.py` | B10 | PROOF |
-| 11 | `review_unclear_cases` | agent | `prompt.md`, `tools.py`, `hooks.py`, `guardrails.py` | A3 | AGT |
-| 12 | `verify_evidence` | branch | none | B11 | PROOF |
-| 13 | `route_by_limits` | branch | none | B12 | PIPE |
-| 14 | `cap_filings_per_run` | branch | none | B13 | PIPE |
-| 15 | `file_disputes` | executor | `pack_template.md` | B14 | PIPE |
-| 16 | `record_dispute_rollback` | executor | none | B15 | PIPE |
-| 17 | `record_dispute_outcomes` | executor | none | B16 | PIPE |
+| # | Folder `blocks/<name>/` | Statement stage | ROIzor kind | Extra files | Task | Lane |
+|---|---|---|---|---|---|---|
+| 1 | `load_tables` | 1 Load | executor | none | B1 | PIPE |
+| 2 | `parse_agreement_terms` | 2 Read agreements | branch | `patterns.py` | B2 | AGR |
+| 3 | `extract_agreement_terms` | 2 Read agreements | model | `prompt.md`, `schema.py` | B3 | AGR |
+| 4 | `consolidate_amendments` | 2 Read agreements | executor | none | B4 | AGR |
+| 5 | `build_graph` | 2 Read agreements | executor | none | B5 | AGR |
+| 6 | `classify_rep_notes` | 1 KPI layer | executor | none | B6 | PROOF |
+| 7 | `compute_compliance_kpis` | 1 KPI layer | executor | none | B7 | PROOF |
+| 8 | `match_deductions` | 3 Match | branch | `normalise.py` | B8 | MATCH |
+| 9 | `read_deduction_references` | 3 Match | model | `prompt.md`, `schema.py` | B9 | MATCH |
+| 10 | `apply_finding_rules` | 4 Check the proof | branch | `rules.py` | B10 | PROOF |
+| 11 | `review_unclear_cases` | 4 Check the proof | agent | `prompt.md`, `tools.py`, `hooks.py`, `guardrails.py` | A3 | AGT |
+| 12 | `verify_evidence` | 4 Check the proof | branch | none | B11 | PROOF |
+| 13 | `route_by_limits` | 5 File | branch | none | B12 | PIPE |
+| 14 | `cap_filings_per_run` | 5 File | branch | none | B13 | PIPE |
+| 15 | `file_disputes` | 5 File | executor | `pack_template.md` | B14 | PIPE |
+| 16 | `record_dispute_rollback` | 5 File | executor | none | B15 | PIPE |
+| 17 | `record_dispute_outcomes` | 6 Track outcomes | executor | none | B16 | PIPE |
 
 `prompt.md` follows ROIzor's 8-section skill shape (header, identity, inputs, phases, rules, output, worked example, refusal and uncertainty).
 
