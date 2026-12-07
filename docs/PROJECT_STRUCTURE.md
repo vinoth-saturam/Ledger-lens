@@ -11,8 +11,9 @@ Gradient-2026/
 ├── README.md                    team README: problem, users, flow, commands          P1   exists
 ├── CLAUDE.md                    workspace instructions for Claude Code                     exists
 ├── Makefile                     setup · check · data · eval · demo                          exists (organisers)
-├── pyproject.toml  uv.lock      dependencies (uv)                                            exists
+├── pyproject.toml  uv.lock      dependencies (uv); P7 adds rapidfuzz and a `demo` group      exists
 ├── .env.example                 model variables only; real keys in .env (git-ignored)        exists
+├── .github/workflows/check.yml  CI: make check offline on every pull request            P6   planned
 │
 ├── contract/                    organisers' block contract: NEVER changed                    exists
 │
@@ -69,11 +70,14 @@ Gradient-2026/
 │   ├── decision_note.md         question, methods, numbers, decision, what failed        R5   exists (template)
 │   ├── testset/                 100 hand-matched deductions, both labels, disagreements  D8   exists (README)
 │   ├── attacks/                 injection attack set (T1) and unsafe tool calls (T2)     T1, T2 stub
-│   └── experiments/             matching comparison and technique with/without runs     R2, T1–T5 stub
+│   └── experiments/             matching/ injection/ permissions/ context/ tracing/      R2, T1–T5 stub
+│                                search/ : one per comparison, each writes a table
 │
 ├── demo/                        the analyst workbench (any framework allowed here)      W1–W3
 │   ├── README.md                how to run it                                                 exists
-│   ├── workbench/               queue, case view, filed packs, ledger, retailer, health  W1, W2 stub
+│   ├── workbench/               queue, case view, filed packs, ledger, retailer, health, W1, W2, W5 stub
+│   │                            next-month run and dispute_history.csv export
+│   ├── import/                  real export → DATA_DIR layout (column mapping)           W6   planned
 │   └── mcp_server/              backup technique: agent tools over MCP                   T6   planned
 │
 ├── tests/                       organisers' contract tests + our end-to-end smoke test (R6)   exists

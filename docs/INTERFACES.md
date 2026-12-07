@@ -333,7 +333,7 @@ Output fields of one step become input fields of the next; names are exact. `use
 | 12 | `verify_evidence` (`verify`) | `clean.*`, documents | `findings`, `agreements` | `findings` (failures get `EVIDENCE_CHECK_FAILED`), `failed: int` | none |
 | 13 | `route_by_limits` (`route`) | `meta`, `clean.deductions` | `findings` | `records: list[DeductionRecord]` | none |
 | 14 | `cap_filings_per_run` (`cap`) | none | `records` | `records` (held ones → `analyst`, `PER_RUN_CAP`), `held: int` | none |
-| 15 | `file_disputes` (`file`) | `clean.deductions` | `records`, `agreements` | `filed: list[FiledDispute]`, `queued: int` | outbox only |
+| 15 | `file_disputes` (`file`) | `clean.deductions`, `raw.dispute_history` if present | `records`, `agreements` | `filed: list[FiledDispute]`, `queued: int`, `already_handled: int` | outbox only |
 | 16 | `record_dispute_rollback` (`rollback`) | none | `filed` | `rollback: list[RollbackRow]` | outbox only |
 | 17 | `record_dispute_outcomes` (`outcomes`) | `meta` | `records`, `filed` | `ledger: list[LedgerRow]`, `summary: str` (the runner prints the last step's `summary` at the end of `make demo`) | `kpi.dispute_ledger`; ledger file in the outbox |
 
@@ -344,6 +344,7 @@ Notes on the wiring:
 - A deduction matched to an agreement with `needs_review` gets `TERMS_NEEDS_REVIEW`. The agent cannot clear it. A deduction naming an `unreadable` agreement is `MATCH_UNCLEAR`.
 - A visit cited for `below_compliance` comes from `visit_ids` of a non-complying store, with `note_quote` when a note decided it. `note_unclear` marks a case unclear only when reading the note the other way would change the finding.
 - Evidence on every finding cites each matched agreement's base file, plus the deciding amendment file or row.
+- `dispute_history.csv` is optional. When it is missing (always, in judged data) nothing changes. When present, `file_disputes` skips any deduction already filed or closed, and `record_dispute_outcomes` keeps its earlier status. `results.json` still reports the finding and route the rules give.
 - Outbox file names are plain names (no folders), built from the `deduction_id`, so a re-run overwrites instead of adding a second filing. A block cannot read the outbox or an earlier run.
 - `route_by_limits` sets `auto_filed` only when `finding` is `invalid` or `partial`, `disputable_amount <= limit`, `exception` is empty and `decided_by != "fallback"`. A `valid` record is never `auto_filed`: it is `none`, or `analyst` if it carries an exception.
 - `cap_filings_per_run` is off (`cap: null`) in `make eval` and `make demo`.
@@ -401,6 +402,7 @@ These change values, not names.
 | Rounding of `disputable_amount` (2 dp) and of `compliance_rate`; threshold compared as `<` | `apply_finding_rules` |
 | Note phrases that deny display or price (the pool both teams draw from, if shared) | `classify_rep_notes` |
 | `as_of_date` and extra columns, if any | `load_tables` |
+| Optional `dispute_history.csv` (our own production input; listed in SCHEMA as optional so neither team relies on it) | `file_disputes`, `record_dispute_outcomes` |
 | Which formatting noise still counts as the same id or code (case, spaces, dashes, zero padding, O for 0) | `match_deductions` |
 | A reference naming one known and one unknown id or code (proposed: `no_agreement`) | `match_deductions`, generator |
 | Whether agreement text names retailers and products by id or by name | `parse_agreement_terms`, `consolidate_amendments` |

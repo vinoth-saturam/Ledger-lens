@@ -274,49 +274,21 @@ Live demo (handbook §10, 10 minutes + 5 for questions), from the `final` tag:
 3. The research result: the matching methods compared and the numbers.
 4. One case where it failed, and what we did about it.
 
-## 10. Repository layout (target)
+## 10. Repository layout
 
-```text
-Gradient-2026/
-├── README.md  Makefile  pyproject.toml  uv.lock  .env.example  .gitignore  CLAUDE.md
-├── contract/                              organisers' contract: never changed
-├── blocks/                                each: block.py  manifest.yaml  test_block.py  (+ prompt.md for model/agent)
-│   ├── load_tables/
-│   ├── parse_agreement_terms/             + patterns.py (block-local)
-│   ├── extract_agreement_terms/           + prompt.md
-│   ├── consolidate_amendments/
-│   ├── build_graph/
-│   ├── classify_rep_notes/
-│   ├── compute_compliance_kpis/
-│   ├── match_deductions/                  + normalise.py (block-local)
-│   ├── read_deduction_references/         + prompt.md
-│   ├── apply_finding_rules/               + rules.py (one function per rule)
-│   ├── review_unclear_cases/              + prompt.md, tools.py, hooks.py, guardrails.py
-│   ├── verify_evidence/
-│   ├── route_by_limits/
-│   ├── cap_filings_per_run/
-│   ├── file_disputes/                     + pack_template.md
-│   ├── record_dispute_rollback/
-│   └── record_dispute_outcomes/
-├── data/
-│   ├── generate.py  SCHEMA.md  README.md
-│   ├── gen/                               generator helpers: masters, agreements, plants, oracle, checks
-│   └── templates/                         agreement + amendment phrasing pool, notes pool, reference pool
-├── graph/                                 ontology.yaml (entities, relations), kpis.yaml (KPI definitions); README
-├── usecase/                               usecase.yaml  run.py
-├── research/
-│   ├── eval.py  scorecard.md  results.json  decision_note.md
-│   ├── testset/                           hand-labelled 100 (both labels + disagreements)
-│   ├── attacks/                           injection attack set
-│   └── experiments/                       matching comparison, techniques with/without
-├── demo/                                  workbench app (+ optional MCP server)
-├── docs/                                  BUILD_PLAN.md  INTERFACES.md  STATEMENT_ALIGNMENT.md  HANDBOOK_ALIGNMENT.md  PROJECT_STRUCTURE.md  ROIZOR_ALIGNMENT.md
-├── problem-statement/                     handbook, Statement 3, 15-challenge spec
-├── tests/                                 contract tests + end-to-end smoke test
-└── examples/sample_reviews/               organisers' worked sample
-```
+The full tree, the task that creates each file and its status today are in `docs/PROJECT_STRUCTURE.md`. It is the one place the layout is kept, so it cannot drift from this plan. In short: 17 block folders under `blocks/`, the generator in `data/`, the KPI catalogue and ontology in `graph/`, the chain in `usecase/usecase.yaml`, evaluation and experiments in `research/`, the workbench in `demo/`, and CI in `.github/workflows/`.
 
----
+### 10.1 Using it month after month
+
+The judged run is one data folder. Real use is a run every time new deductions arrive (monthly close), and the next run must not file a dispute twice or re-queue a case the analyst already closed. Blocks keep nothing between runs, so the memory travels as data:
+
+| Piece | How |
+|---|---|
+| `dispute_history.csv` (optional, in `DATA_DIR`) | `deduction_id, status, decided_by, updated_on`, exported by the workbench from the ledger and analyst decisions (W5) |
+| `file_disputes` | does not file or queue a deduction whose history status is filed, won, lost, withdrawn or written off |
+| `record_dispute_outcomes` | carries the earlier status into this run's ledger |
+| Without the file | behaviour is exactly as judged: the judges' data has no history, so the pass test is unaffected |
+| Real exports | an import step in `demo/import/` maps an ERP or trade-promotion export into the `DATA_DIR` layout (W6, after the pass test) |
 
 ## 11. Tasks, in dependency order
 
@@ -409,6 +381,8 @@ Pick any task whose dependencies are done. "Done when" is the acceptance check.
 | W1 | Workbench: queue, case view, filed packs | B17 | Opens a real run's output |
 | W2 | Ledger, retailer view, run health; analyst decisions to outbox; ledger status kept by the workbench | W1, B16 | A decision is written and shown against the ledger after a re-run |
 | W3 | Demo script and 5-minute video | W2, R4 | Live run from `final` works on a fresh copy |
+| W5 | Next-month run from the workbench: pick a new data folder, write `dispute_history.csv` into it from the ledger and decisions, run, and show what changed since the last run | W2, B14, B16 | Re-running on a folder with history files nothing twice and re-queues nothing the analyst closed |
+| W6 | (after pass test) Import step in `demo/import/`: column mapping from a real export to the `DATA_DIR` layout, as a settings file | R4 | A sample export converts and runs |
 | W4 | Hand-in check on a fresh clone: `make check`, `make data`, `make eval`, `make demo` with only `.env.example` variables | everything | All four pass; tag `final` |
 | X1 | (after pass test) extension: propose promotion extension + fast reorder | R4 | Its own block, test and scorecard line |
 
