@@ -15,6 +15,7 @@ outbox/
 # Every generated data folder (data/out, data/other, ...); data/templates/ is committed.
 data/*/
 !data/templates/
+!data/gen/
 examples/*/data/out/
 examples/*/outbox/
 _key/

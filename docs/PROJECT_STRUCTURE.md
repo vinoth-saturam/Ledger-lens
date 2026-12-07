@@ -1,0 +1,124 @@
+# Project structure: what goes where
+
+The target layout of the repo for Statement 3 (ShelfGuard). Every planned folder and file, the task that creates it (`docs/BUILD_PLAN.md` §11), and its status today. Block names, kinds and wiring come from `docs/BUILD_PLAN.md` §3 and `docs/INTERFACES.md` §5; the ROIzor mapping is in `docs/ROIZOR_ALIGNMENT.md`.
+
+**Status:** `exists` = in the repo now · `stub` = folder with a README saying what goes there · `planned` = created by the task named.
+
+## 1. The tree
+
+```text
+Gradient-2026/
+├── README.md                    team README: problem, users, flow, commands          P1   exists (Statement 5 text, to rewrite)
+├── CLAUDE.md                    workspace instructions for Claude Code                     exists
+├── Makefile                     setup · check · data · eval · demo                          exists (organisers)
+├── pyproject.toml  uv.lock      dependencies (uv)                                            exists
+├── .env.example                 model variables only; real keys in .env (git-ignored)        exists
+│
+├── contract/                    organisers' block contract: NEVER changed                    exists
+│
+├── problem-statement/           handbook, Statement 3, 15-challenge course (reading copies)  exists
+├── docs/
+│   ├── BUILD_PLAN.md            product, blocks, techniques, tasks                           exists
+│   ├── INTERFACES.md            shared models, value lists, tables, wiring                   exists (v1 draft)
+│   ├── ROIZOR_ALIGNMENT.md      how our blocks map to the ROIzor platform                    exists
+│   ├── PROJECT_STRUCTURE.md     this file                                                    exists
+│   └── starter-readme.md        organisers' original README                                  exists
+│
+├── data/
+│   ├── generate.py              entry point: make data SEED=n OUT=dir                   D1–D7 exists (stub)
+│   ├── SCHEMA.md                layout agreed with the other team, mentor-signed         P3   exists (template)
+│   ├── README.md                how the generator works                                       exists
+│   ├── gen/                     generator helpers (not blocks)                                stub
+│   │   ├── masters.py           retailers, stores, clusters, products                    D1   planned
+│   │   ├── agreements.py        terms, amendments, no store overlap per month            D2   planned
+│   │   ├── render.py            agreement and amendment text from the template pool      D3   planned
+│   │   ├── deductions.py        planted groups, tags, messy references                   D4   planned
+│   │   ├── visits.py            compliance control, notes, missing visits                D5   planned
+│   │   ├── sales.py             weekly sales with lift                                   D6   planned
+│   │   ├── oracle.py            independent re-derivation of every finding               D7   planned
+│   │   └── checks.py            sizes, exact counts, no-action rows, seeds differ        D7   planned
+│   ├── templates/               committed text pools (no model at make data)             D3   exists (README)
+│   │   ├── agreements/          base agreement templates, several per section            D3   planned
+│   │   ├── amendments/          one set per term changed                                 D3   planned
+│   │   ├── notes/               rep-note phrases: neutral, deny display, deny price      D5   planned
+│   │   └── references/          reference_text patterns, typos, no-code forms            D4   planned
+│   └── out/                     generated data, git-ignored                                   created by make data
+│
+├── blocks/                      17 blocks, one folder each (section 2)                  B1–B16, A3
+│   └── README.md                how to write a block; the planned list                        exists
+│
+├── graph/
+│   ├── README.md                                                                               exists
+│   ├── ontology.yaml            entities and relations: retailer, store, cluster,        B5   planned
+│   │                            product, agreement
+│   └── kpis.yaml                KPI catalogue: compliance_rate, store_complies,          B7   planned
+│                                promo_sales_lift, recovered_inr (name, formula, grain,
+│                                source tables, owner)
+│
+├── usecase/
+│   ├── run.py                   organisers' runner                                            exists
+│   └── usecase.yaml             the chain of 18 steps, settings, results: mapping        B17  exists (empty template)
+│
+├── research/
+│   ├── eval.py                  runs the chain, scores, writes the scorecard; we add     R1   exists (organisers' frame)
+│   │                            the pass-test lines, per-tag table, ID_FIELDS
+│   ├── scorecard.md             written by make eval                                     R1   planned
+│   ├── results.json             written by make eval                                     R1   planned
+│   ├── decision_note.md         question, methods, numbers, decision, what failed        R5   exists (template)
+│   ├── testset/                 100 hand-matched deductions, both labels, disagreements  D8   exists (README)
+│   ├── attacks/                 injection attack set (T1) and unsafe tool calls (T2)     T1, T2 stub
+│   └── experiments/             matching comparison and technique with/without runs     R2, T1–T5 stub
+│
+├── demo/                        the analyst workbench (any framework allowed here)      W1–W3
+│   ├── README.md                how to run it                                                 exists
+│   ├── workbench/               queue, case view, filed packs, ledger, retailer, health  W1, W2 stub
+│   └── mcp_server/              backup technique: agent tools over MCP                   T6   planned
+│
+├── tests/                       organisers' contract tests + our end-to-end smoke test        exists
+├── examples/sample_reviews/     organisers' worked sample (read its blocks first)             exists
+├── runs/                        run records and spend.csv, written by the runner              exists (git-ignored)
+├── outbox/                      dispute packs, analyst queue, ledger (live runs only)         created by a live run
+└── notes/                       personal notes, git-ignored (CLAUDE.md reads CONTEXT.md)      optional, per person
+```
+
+## 2. The 17 block folders
+
+Every folder under `blocks/` is checked by the contract test (`find_block_dirs` in `contract/manifest.py`): it must hold a working `block.py`, `manifest.yaml` and `test_block.py`. So a block folder is created **by its owner when the task starts**, by copying a sample block from `examples/sample_reviews/blocks/` and renaming it. An empty placeholder folder would fail `make check`.
+
+Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras listed.
+
+| # | Folder `blocks/<name>/` | ROIzor kind | Extra files | Task | Lane |
+|---|---|---|---|---|---|
+| 1 | `load_tables` | executor | none | B1 | PIPE |
+| 2 | `parse_agreement_terms` | branch | `patterns.py` | B2 | AGR |
+| 3 | `extract_agreement_terms` | model | `prompt.md`, `schema.py` | B3 | AGR |
+| 4 | `consolidate_amendments` | executor | none | B4 | AGR |
+| 5 | `build_graph` | executor | none | B5 | AGR |
+| 6 | `classify_rep_notes` | executor | none | B6 | PROOF |
+| 7 | `compute_compliance_kpis` | executor | none | B7 | PROOF |
+| 8 | `match_deductions` | branch | `normalise.py` | B8 | MATCH |
+| 9 | `read_deduction_references` | model | `prompt.md`, `schema.py` | B9 | MATCH |
+| 10 | `apply_finding_rules` | branch | `rules.py` | B10 | PROOF |
+| 11 | `review_unclear_cases` | agent | `prompt.md`, `tools.py`, `hooks.py`, `guardrails.py` | A3 | AGT |
+| 12 | `verify_evidence` | branch | none | B11 | PROOF |
+| 13 | `route_by_limits` | branch | none | B12 | PIPE |
+| 14 | `cap_filings_per_run` | branch | none | B13 | PIPE |
+| 15 | `file_disputes` | executor | `pack_template.md` | B14 | PIPE |
+| 16 | `record_dispute_rollback` | executor | none | B15 | PIPE |
+| 17 | `record_dispute_outcomes` | executor | none | B16 | PIPE |
+
+`prompt.md` follows ROIzor's 8-section skill shape (header, identity, inputs, phases, rules, output, worked example, refusal and uncertainty).
+
+## 3. Rules for where things go
+
+| Thing | Goes in | Never in |
+|---|---|---|
+| Logic that decides a finding, amount or route | a block | `demo/`, `research/`, `data/` |
+| Code two blocks both need | copied into each block folder | a shared module (blocks never import each other) |
+| A model call | a `model` or `agent` block, through `ctx.model` | any other block; any client library |
+| Generator code and text pools | `data/gen/`, `data/templates/` | `blocks/` |
+| Generated data | `data/out/` (git-ignored) | anywhere committed |
+| The answer key | `data/out/<seed>/_key/` | read by any block or the workbench |
+| Experiments and with/without runs | `research/experiments/` | `blocks/` |
+| UI, frameworks, MCP server | `demo/` | `blocks/` |
+| Secrets | `.env` | code, data, notes, docs |
