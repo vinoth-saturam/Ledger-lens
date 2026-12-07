@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: apply_finding_rules
+version: 0.1.0
+description: "Applies the finding rules in order (no agreement, duplicate, outside dates, wrong stores, insufficient evidence, below compliance, over fee); the first that applies decides. Cases it cannot settle are returned as unclear."
+use_when:
+  - "Each claim must get a finding, a reason and an amount from fixed ordered rules."
+not_for:
+  - Judging unclear cases; that is dispute_judge_agent.
+inputs:
+  - name: effective_terms
+    type: "list[AgreementTerms]"
+    description: Terms after amendments.
+  - name: matches
+    type: "list[Match]"
+    description: Which agreements each deduction matched.
+  - name: compliance
+    type: "list[Compliance]"
+    description: Compliance per agreement and period.
+outputs:
+  - name: settled
+    type: "list[FindingRecord]"
+    description: Findings decided by the rules.
+  - name: unclear
+    type: "list[FindingRecord]"
+    description: "Cases for the agent, each with unclear_why."
+data_needed:
+  - clean.deductions
+writes: []
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation

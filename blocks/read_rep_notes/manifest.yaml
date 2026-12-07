@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: read_rep_notes
+version: 0.1.0
+description: "Reads each visit's free-text rep notes and flags when they say the display or promo price was not there (a note can only turn a true checkbox false), when they are ambiguous, or when they look like an instruction to the system."
+use_when:
+  - Free-text field notes may contradict a structured checkbox.
+not_for:
+  - Computing compliance; that is compute_compliance.
+inputs: []
+outputs:
+  - name: note_flags
+    type: "list[NoteFlag]"
+    description: One per visit with a flag.
+  - name: skipped
+    type: int
+    description: Visits with no notes.
+  - name: stats
+    type: "dict[str, int]"
+    description: Counts per flag.
+data_needed:
+  - clean.visits
+writes: []
+needs_approval: false
+settings:
+  method:
+    default: rules
+    description: rules uses a phrase list; model uses ctx.model with a rules fallback.
+  batch_size:
+    default: 40
+    description: Notes per model call.
+use_case_types:
+  - process_automation

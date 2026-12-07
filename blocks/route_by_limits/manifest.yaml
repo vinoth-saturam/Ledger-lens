@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: route_by_limits
+version: 0.1.0
+description: "Routes each finding: auto_filed only when it is invalid or partial, within the amount limit, evidence verified and not a fallback; analyst for the rest that need a person; none for valid. Returns one dispute record per deduction."
+use_when:
+  - An action may run unattended only below a size limit; the rest goes to an exception queue.
+not_for:
+  - Writing the filings; that is write_dispute_packs.
+inputs:
+  - name: verified
+    type: "list[FindingRecord]"
+    description: "All findings, verified."
+outputs:
+  - name: disputes
+    type: "list[Dispute]"
+    description: "One per deduction, with its route."
+data_needed:
+  - meta.json params.auto_file_limit_inr
+writes: []
+needs_approval: false
+settings:
+  auto_file_limit_inr:
+    default: null
+    description: Largest amount filed automatically; null reads params.auto_file_limit_inr from meta.json.
+use_case_types:
+  - process_automation

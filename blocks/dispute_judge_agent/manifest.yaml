@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: dispute_judge_agent
+version: 0.1.0
+description: "An agent decides unclear deductions with tools over agreements, the deduction ledger, visits, sales and the graph. It quotes evidence, stops on an answer, a step cap or the budget, and falls back to the analyst."
+use_when:
+  - Rules left a case unclear and a reader with tools must look at the evidence.
+not_for:
+  - Cases the rules already settled.
+  - Computing amounts; the code does that.
+inputs:
+  - name: unclear
+    type: "list[FindingRecord]"
+    description: Cases the rules could not settle.
+  - name: effective_terms
+    type: "list[AgreementTerms]"
+    description: Terms after amendments.
+  - name: graph
+    type: GraphFile
+    description: The knowledge graph.
+outputs:
+  - name: resolved
+    type: "list[FindingRecord]"
+    description: Findings the agent decided or sent to the analyst.
+  - name: capped
+    type: int
+    description: Cases left to the analyst because the cap was reached.
+  - name: fallbacks
+    type: int
+    description: Cases sent to the analyst after a model failure.
+data_needed:
+  - clean.deductions
+  - clean.visits
+  - clean.sales_weekly
+  - graph
+  - "documents agreements/*.md"
+writes: []
+needs_approval: false
+settings:
+  max_cases:
+    default: 50
+    description: Most unclear cases the agent takes per run.
+  max_steps:
+    default: 12
+    description: Most tool steps per case.
+use_case_types:
+  - process_automation

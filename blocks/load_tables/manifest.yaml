@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: load_tables
+version: 0.1.0
+description: "Turns the raw deduction, visit, sales, store and product tables into typed clean tables (dates, booleans, numbers, month on visits), keeping nulls."
+use_when:
+  - A use case starts from raw CSV tables that need typing before anything else reads them.
+not_for:
+  - Computing business measures; that is compute_kpis.
+inputs: []
+outputs:
+  - name: tables
+    type: "dict[table, int]"
+    description: Row count of each clean table written.
+data_needed:
+  - raw.retailers
+  - raw.stores
+  - raw.products
+  - raw.deductions
+  - raw.visits
+  - raw.sales_weekly
+writes:
+  - "clean.*"
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation

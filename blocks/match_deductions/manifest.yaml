@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: match_deductions
+version: 0.1.0
+description: "Matches each messy deduction line to the agreement or agreements it names (by id or promo code), or else to the retailer's agreement that fits its stores and period. Three switchable methods: exact, fuzzy, model."
+use_when:
+  - Deduction or claim lines carry messy references to contracts or agreements.
+not_for:
+  - Deciding whether a deduction is valid; that is apply_finding_rules.
+inputs:
+  - name: effective_terms
+    type: "list[AgreementTerms]"
+    description: Terms after amendments.
+outputs:
+  - name: matches
+    type: "list[Match]"
+    description: One per deduction; empty agreement_ids means no agreement.
+  - name: unmatched
+    type: int
+    description: Deductions with no agreement.
+  - name: stats
+    type: "dict[str, int]"
+    description: Counts per method and per outcome.
+data_needed:
+  - clean.deductions
+  - clean.stores
+writes: []
+needs_approval: false
+settings:
+  method:
+    default: exact
+    description: Which matching method to use.
+  fuzzy_threshold:
+    default: 0.8
+    description: Fuzzy score below this is marked unclear.
+use_case_types:
+  - process_automation

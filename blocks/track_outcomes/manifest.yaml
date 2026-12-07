@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: track_outcomes
+version: 0.1.0
+description: "Builds the ledger of disputes (amount, route, status), with totals by retailer and by reason, auto-filed against analyst, and a short summary."
+use_when:
+  - "A run needs a record of what was filed, how much and what is waiting."
+not_for:
+  - Deciding or filing anything.
+inputs:
+  - name: disputes
+    type: "list[Dispute]"
+    description: All disputes.
+outputs:
+  - name: ledger
+    type: "list[dict]"
+    description: One row per dispute.
+  - name: summary
+    type: str
+    description: Short text the runner prints.
+  - name: by_retailer
+    type: "list[dict]"
+    description: Disputed amount by retailer.
+  - name: by_reason
+    type: "list[dict]"
+    description: Disputed amount by reason.
+data_needed: []
+writes: []
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation

@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: apply_amendments
+version: 0.1.0
+description: "Replaces the terms an amendment states (dates, stores, fee or threshold) for every period of the agreement; where several amendments change the same term, the highest-numbered one wins."
+use_when:
+  - Agreement terms and their amendments are both known and the effective terms are needed.
+not_for:
+  - Reading text; that is read_agreements.
+inputs:
+  - name: terms
+    type: "list[AgreementTerms]"
+    description: Agreements as signed.
+  - name: amendments
+    type: "list[Amendment]"
+    description: Amendments to apply.
+outputs:
+  - name: effective_terms
+    type: "list[AgreementTerms]"
+    description: "Terms after amendments, with amended_by filled in."
+  - name: applied
+    type: int
+    description: How many amendments were applied.
+data_needed: []
+writes: []
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation

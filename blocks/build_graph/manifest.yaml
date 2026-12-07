@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: build_graph
+version: 0.1.0
+description: "Builds the knowledge graph (retailer, store, cluster, product, agreement and their links) from the clean tables and the effective agreement terms."
+use_when:
+  - "An agent needs to ask which stores, products or agreements are linked."
+not_for:
+  - Anything that needs the graph to exist in the data folder; it is built from the files.
+inputs:
+  - name: effective_terms
+    type: "list[AgreementTerms]"
+    description: Terms after amendments.
+outputs:
+  - name: graph
+    type: GraphFile
+    description: "Nodes and edges, loadable with contract.graph.Graph."
+data_needed:
+  - clean.retailers
+  - clean.stores
+  - clean.products
+writes: []
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation

@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: compute_compliance
+version: 0.1.0
+description: "Per agreement and deduction period: visited stores, complying stores and compliance rate, counting only that month's visits to the agreement's stores. A store complies if more than half its visits show the mechanic and no more than half are out of stock."
+use_when:
+  - Proof of execution must be summarised per contract and period.
+not_for:
+  - Choosing a finding; that is apply_finding_rules.
+inputs:
+  - name: effective_terms
+    type: "list[AgreementTerms]"
+    description: Terms after amendments.
+  - name: matches
+    type: "list[Match]"
+    description: Which agreements each deduction matched.
+  - name: note_flags
+    type: "list[NoteFlag]"
+    description: Rep-note flags per visit.
+outputs:
+  - name: compliance
+    type: "list[Compliance]"
+    description: One per agreement and period.
+data_needed:
+  - clean.visits
+  - clean.stores
+  - clean.deductions
+writes: []
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation

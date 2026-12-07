@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: verify_evidence
+version: 0.1.0
+description: "Checks that each cited deduction, visit, store and agreement or amendment file exists, and that an automatic filing cites every matched agreement plus the deciding evidence. Findings that fail are downgraded to the analyst with a reason."
+use_when:
+  - Every automated decision must carry citations that can be checked.
+not_for:
+  - Deciding findings; it only verifies them.
+inputs:
+  - name: settled
+    type: "list[FindingRecord]"
+    description: Findings decided by the rules.
+  - name: resolved
+    type: "list[FindingRecord]"
+    description: Findings from the agent.
+  - name: effective_terms
+    type: "list[AgreementTerms]"
+    description: Terms after amendments.
+outputs:
+  - name: verified
+    type: "list[FindingRecord]"
+    description: "All findings, merged, with failures downgraded."
+  - name: downgraded
+    type: int
+    description: How many findings lost their automatic route.
+data_needed:
+  - clean.deductions
+  - clean.visits
+  - clean.stores
+  - "documents agreements/*.md"
+writes: []
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation

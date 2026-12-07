@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: write_dispute_packs
+version: 0.1.0
+description: "Writes one evidence pack per auto-filed dispute (agreement terms, evidence, calculation) to the outbox. Nothing is sent. Re-running does not duplicate a pack."
+use_when:
+  - "An automatic action needs a document with its evidence, written to a local outbox."
+not_for:
+  - Sending anything to a retailer or a person.
+inputs:
+  - name: disputes
+    type: "list[Dispute]"
+    description: All disputes; only auto_filed ones are written.
+outputs:
+  - name: files
+    type: "list[str]"
+    description: Outbox files written; empty in a dry run.
+data_needed: []
+writes:
+  - "outbox/dispute_<deduction_id>.md"
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation

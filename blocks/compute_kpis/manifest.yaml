@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: compute_kpis
+version: 0.1.0
+description: "Builds the KPI tables: visits per store per month, and weekly sales of an agreement's products in its stores within its dates."
+use_when:
+  - A use case needs measures computed from clean visits and sales.
+not_for:
+  - Loading or typing raw data; that is load_tables.
+inputs:
+  - name: effective_terms
+    type: "list[AgreementTerms]"
+    description: Terms after amendments.
+outputs:
+  - name: counts
+    type: "dict[table, int]"
+    description: Row count of each KPI table written.
+data_needed:
+  - clean.visits
+  - clean.sales_weekly
+  - clean.stores
+writes:
+  - kpi.visits_monthly
+  - kpi.promo_sales
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation

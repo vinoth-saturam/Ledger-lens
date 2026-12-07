@@ -1,14 +1,14 @@
 # Ledger-lens
 
-**Gradient 2026, Statement 5 (Logistics / 3PL): bill the extra work the contract already allows.**
+**Gradient 2026, Statement 3 (CPG): dispute promotion deductions that were not earned.**
 
-Warehouse teams relabel pallets, restack loads, rush cross-docks and hold stock past the free days. The work is in task logs and supervisor notes but never reaches the invoice, because the terms sit in contracts the floor never sees. Ledger-lens reads each client's contract, finds the billable work, prices it from the right clause, and adds invoice lines automatically when the limits allow. Everything else goes to the billing analyst.
+Retailers short-pay a brand's invoices and cite promotion fees: end-cap displays, shelf placement, price cuts. Finance teams match each deduction to the signed agreement and to the field visits by hand, which takes weeks, so most invalid deductions are written off. Ledger-lens reads the agreements and their amendments, matches each deduction to its agreement, checks the proof that the promotion ran, and files a dispute with an evidence pack automatically when the limits allow. Everything else goes to the deductions analyst.
 
 | | |
 |---|---|
 | Use case type | Process Automation: limits plus an analyst (exception) queue, no approval step |
-| Auto-add limit | A line is added automatically only if the charge is at most **₹25,000** and it matches **exactly one clause** |
-| Users | Billing analyst, the client's account manager |
+| Auto-file limit | A dispute is filed automatically only if the `disputable_amount` is at most **₹2,00,000** and the finding is **invalid or partial** |
+| Users | Deductions analyst in commercial finance, the key account manager |
 | Built as | Tested **blocks** on the ROIzor block contract (`contract/`) |
 | Hand-in | Tag `final` by the cut-off on **Fri 11 Dec 2026**; nothing changes after the tag |
 
@@ -62,49 +62,69 @@ Model settings (Claude Sonnet 5.5 on Bedrock, GPT-6.2-Sol on Azure) go in `.env`
 Principle: **code decides what it can and computes all the money; a model only reads text; the agent only takes the unclear cases, with a cap and a rule fallback.**
 
 ```text
-raw CSV + contracts/*.md
+raw CSV + agreements/*.md (+ amendments)
   │
-  ├─ load_tables ──► clean.*  ──► compute_kpis ──► kpi.*   (labour minutes, dock time, storage days)
+  ├─ load_tables ──► clean.*
   │
-  ├─ contract_to_rules  (model + schema + repair) ──► clause rules      ─┐
-  ├─ build_graph  (client, warehouse, contract, clause, service)         │ knowledge
-  │                                                                      ┘
-  ├─ find_log_events   task codes, dock overrun, storage overrun   (rules / SQL)
-  ├─ read_notes        keyword | model | model + client clauses     (the research question)
+  ├─ read_agreements  (model + schema + repair) ──► agreement terms      ─┐
+  ├─ apply_amendments  highest-numbered amendment wins, per term          │
+  ├─ build_graph  (retailer, store, cluster, product, agreement)          │ knowledge
+  │                                                                       ┘
+  ├─ compute_kpis ──► kpi.*   (weekly sales in each promotion, visits per store per month)
   │
-  ├─ link_and_dedupe   same work in task + note = one event; drop already billed
-  ├─ price_event       clause, conditions, exclusions, rate in force, charge   (code)
-  ├─ billing_judge_agent  unclear events only, capped, rule fallback
-  ├─ verify_evidence   clause and event refs exist and support the line
-  ├─ route_by_limits   ≤ ₹25,000 and one clause → auto_added; else → analyst queue
-  ├─ write_invoice_lines  draft lines to the outbox (never sent)
-  └─ recovery_report   recovered revenue by client and by clause
-        └──► research/results.json  (record type: lines)
+  ├─ match_deductions   exact keys | fuzzy | model                  (the research question)
+  │                     ──► agreement_ids per deduction (empty = no agreement)
+  │
+  ├─ read_rep_notes     do the notes say the display or price was not there?   (keyword | model)
+  ├─ compute_compliance per agreement and month: visited stores, complying stores, compliance_rate   (code)
+  ├─ apply_finding_rules  the 7 rules in order ──► finding, reason, disputable_amount             (code)
+  ├─ dispute_judge_agent  unclear or undecidable cases only, capped, rule fallback
+  ├─ verify_evidence    cited ids exist and support the finding
+  ├─ route_by_limits    invalid or partial and ≤ ₹2,00,000 → auto_filed; else → analyst; valid → none
+  ├─ write_dispute_packs  evidence packs to the outbox (never sent)
+  └─ track_outcomes     ledger of disputes filed, amounts, status
+        └──► research/results.json  (record type: deductions)
 ```
 
-### Billing rules the code must follow (from the statement)
+### Finding rules the code must follow (from the statement)
+
+Check in this order. The first rule that applies decides the finding. If none applies, the deduction is valid.
+
+| # | Rule | Finding, reason | Disputable amount | Route |
+|---|---|---|---|---|
+| 1 | No agreement matches the deduction | `no_agreement` | 0 | analyst |
+| 2 | Repeats an earlier deduction with the same set of matched agreements and the same period (earlier = earlier `date`, then lower `deduction_id`; the later one is the duplicate) | `invalid`, `duplicate` | full amount | auto_filed if within limit |
+| 3 | The period is outside the agreement's dates, as amended | `invalid`, `outside_dates` | full amount | auto_filed if within limit |
+| 4 | It cites stores that are not in the agreement | `invalid`, `wrong_stores` | full amount | auto_filed if within limit |
+| 5 | Fewer than half the agreement's stores were visited during the period | `insufficient_evidence` | 0 | analyst |
+| 6 | The period's `compliance_rate` is below the agreed threshold | `invalid`, `below_compliance` | full amount | auto_filed if within limit |
+| 7 | The deduction is more than the monthly fee | `partial`, `over_fee` | deduction minus fee | auto_filed if within limit |
+| – | None of the above | `valid` | 0 | none |
+
+### Other rules the code must follow
 
 | Rule | Detail |
 |---|---|
-| Charge | `max(quantity × rate, minimum)` per event, 2 decimals, partial days and hours round up |
-| Units | `relabel`, `restack`, `shrink_wrap`, `rush_crossdock`: per pallet. `storage_past_free_days`: per pallet per day beyond free days. `dock_time_past_free_time`: per started hour beyond free hours. `after_hours_receiving`: per trailer |
-| Storage days | `shipped_at` date − `received_at` date (or `as_of_date` when not shipped) |
-| Dock time | `arrived_at` to `unload_end`; `business_hours` clauses count only time inside open to close on non-holiday weekdays |
-| Rate change | The rate in force at the event's start applies to the whole event; `clause_ref` is the clause whose rate applies |
-| Already billed | Any of the event's `source_refs` appears in `invoice_lines.source_ref` |
-| Warehouse fault | Work caused by the warehouse's own staff or equipment (stated in a note on the same pallet or trailer) is not billable |
-| Event refs | `task:<id>`, `dock:<id>`, `storage:<pallet_id>`, `note:<id>` |
+| Periods | Agreement dates, and amended dates, start on the 1st of a month and end on the last day of a month. Each deduction covers one calendar month, so a period is entirely inside or entirely outside an agreement's dates |
+| Amendments | An amendment replaces the terms it states (dates, stores, fee or threshold) for every period of the agreement. Where several amendments change the same term, the highest-numbered one wins |
+| Matching | A deduction matches every agreement its `reference_text` names, by agreement id or promo code. When it names none, it matches the agreement of the same retailer whose stores include every cited store and whose dates, as amended, contain the period |
+| Compliance | Measured per deduction period. Only visits in that month to the agreement's stores count. A store complies only if more than half of its visits show the agreed mechanic and no more than half show `out_of_stock`. Exactly half is not more than half |
+| Showing the mechanic | `display_present` for display; `shelf_share_pct` at or above the agreed share for shelf placement; `promo_price_seen` for price cut. An empty value does not show it |
+| Rep notes | When the notes say the display or price was not there ("no end-cap set up", "regular price on shelf"), the notes win over the checkbox. One way only: notes can turn a true checkbox into false, never the reverse, and shelf share is never overridden |
+| Compliance rate | `compliance_rate` = complying stores ÷ visited stores. Sales lift is supporting evidence only and never decides the finding |
+| Two agreements in one deduction | The fee is the sum of both monthly fees, and the cited stores are checked against their stores combined. Dates, evidence and compliance are checked for each agreement; the first rule that fails for either decides |
+| Evidence ids | `source` is `deductions`, `visits`, `stores` or `agreements`; `id` is the row id, or the file name without `.md` (`A001`, `A001_amend_1`) |
+| An automatic filing supports its finding when | it cites every matched agreement and: for `duplicate`, the earlier deduction; for `outside_dates`, `wrong_stores` and `over_fee`, the agreement or amendment file whose term decides; for `below_compliance`, at least one visit in the period to a store that did not comply |
 
 ### Pass test (judges run it on data we have not seen)
 
 | Line | Threshold |
 |---|---|
-| Lines added recover the planted unbilled value (service and clause match, charge within 1%) | ≥ 85% |
-| Lines added automatically recover | ≥ 60% |
-| Auto-added lines that are right | ≥ 95% |
-| Lines for work that is not billable | ≤ 5% |
-| Double billing | none |
-| Every line cites its clause and an existing event | 100% |
+| Deductions with an agreement get exactly the right `agreement_ids` | ≥ 90% |
+| The 120 planted invalid and partial deductions get the right finding and reason, amount within 1% | ≥ 85% |
+| The 120 planted invalid and partial deductions are filed automatically with the right finding, reason and amount within 1% | ≥ 60% |
+| Valid deductions filed automatically | zero |
+| Every automatic filing cites ids that exist and support its finding | 100% |
 
 ## 3. Repository layout
 
@@ -112,7 +132,7 @@ raw CSV + contracts/*.md
 |---|---|---|
 | `contract/` | Block interface, manifest, model adapters, store, graph, agent loop, run record, scoring | **Never change.** Tell the mentor if you think it is wrong |
 | `blocks/` | One folder per block: `block.py`, `manifest.yaml`, `test_block.py` | Our code |
-| `data/` | `generate.py` (our generator), `SCHEMA.md` (agreed with the other Logistics team), `templates/` (committed text pool). Generated data goes to `data/out/` and is not committed | Our code |
+| `data/` | `generate.py` (our generator), `SCHEMA.md` (agreed with the other CPG team), `templates/` (committed text pool). Generated data goes to `data/out/` and is not committed | Our code |
 | `graph/` | Notes on the knowledge graph; the graph is built from the data files by a block | |
 | `usecase/` | `usecase.yaml` (the chain and `results:`); `run.py` is the runner | Edit the yaml only |
 | `research/` | `eval.py`, hand-labelled set (`testset/`), `results.json`, `scorecard.md`, `decision_note.md` | |
@@ -127,20 +147,20 @@ Each block does one job another use case could also need. Status is kept up to d
 
 | # | Block | Job | Uses a model? | Status |
 |---|---|---|---|---|
-| 1 | `load_tables` | Raw CSV to clean tables, typed and timezone-aware | no | planned |
-| 2 | `business_hours_clock` | Minutes inside business hours, weekends, holidays, midnight | no | planned |
-| 3 | `compute_kpis` | Labour minutes per task, dock time per trailer, storage days per pallet | no | planned |
-| 4 | `contract_to_rules` | Contract text to validated clause rules (service, unit, rate, free time, minimum, exclusions, dates) | yes, validated and repaired | planned |
-| 5 | `build_graph` | Client, warehouse, contract, clause, service graph from the files | no | planned |
-| 6 | `find_log_events` | Candidate events from task codes, dock overrun, storage overrun | no | planned |
-| 7 | `read_notes` | Candidate events from supervisor notes, three switchable methods | switchable | planned |
-| 8 | `link_and_dedupe` | Merge note and task for the same work, drop already billed | no | planned |
-| 9 | `price_event` | Clause pick, conditions, exclusions, rate in force, charge | no | planned |
-| 10 | `billing_judge_agent` | Decide unclear events with tools (clauses, logs, invoice lines, graph) | agent | planned |
-| 11 | `verify_evidence` | Check every citation exists and supports the line | no | planned |
-| 12 | `route_by_limits` | Auto-add or analyst queue, using the limit from `meta.json` | no | planned |
-| 13 | `write_invoice_lines` | Draft invoice lines to the outbox, idempotent per source ref | no | planned |
-| 14 | `recovery_report` | Recovered revenue by client and clause | no | planned |
+| 1 | `load_tables` | Raw CSV to clean tables, typed | no | planned |
+| 2 | `compute_kpis` | Weekly sales during each promotion, visits per store per month | no | planned |
+| 3 | `read_agreements` | Agreement text to validated terms (retailer, stores or cluster, products, mechanic, dates, monthly fee, compliance threshold, agreed shelf share, promo code) | yes, validated and repaired | planned |
+| 4 | `apply_amendments` | Apply amendments to the terms; the highest-numbered one wins per term | no | planned |
+| 5 | `build_graph` | Retailer, store, cluster, product, agreement graph from the files | no | planned |
+| 6 | `match_deductions` | Deduction to `agreement_ids`, three switchable methods | switchable | planned |
+| 7 | `read_rep_notes` | Do the rep's notes say the display or price was not there? | switchable | planned |
+| 8 | `compute_compliance` | Per agreement and month: visited stores, complying stores, `compliance_rate` | no | planned |
+| 9 | `apply_finding_rules` | The 7 finding rules in order: finding, reason, disputable amount | no | planned |
+| 10 | `dispute_judge_agent` | Decide unclear cases with tools (agreements, ledger, visits, sales, graph) | agent | planned |
+| 11 | `verify_evidence` | Check every citation exists and supports the finding | no | planned |
+| 12 | `route_by_limits` | Auto-file or analyst queue, using the limit from `meta.json` | no | planned |
+| 13 | `write_dispute_packs` | Evidence packs to the outbox, idempotent per deduction | no | planned |
+| 14 | `track_outcomes` | Ledger of disputes filed, amounts and status | no | planned |
 
 Blocks never import each other. The use case spec links them. Shared helpers are copied into each block that needs them, or the two stages become one block with the reason in the decision note.
 
@@ -150,35 +170,36 @@ Blocks never import each other. The use case spec links them. Shared helpers are
 
 | File | Size |
 |---|---|
-| `clients.csv` | 6 |
-| `contracts/<client_id>.md` | 6 agreements, 15 to 30 clauses each |
-| `warehouses.csv` | 2 |
-| `task_log.csv` | ~150,000 rows over 3 months |
-| `dock_events.csv` | ~20,000 |
-| `storage.csv` | pallets |
-| `supervisor_notes.csv` | ~3,000 |
-| `invoice_lines.csv` | existing lines |
+| `retailers.csv` | 8 |
+| `stores.csv` | 400 |
+| `products.csv` | 150 |
+| `agreements/<agreement_id>.md` | 120 agreements, plus amendments (`<agreement_id>_amend_<n>.md`) |
+| `deductions.csv` | 600 lines (at least 30% carry no promo code in `reference_text`) |
+| `visits.csv` | at least 3,000 |
+| `sales_weekly.csv` | store × product × week |
 
-Planted: **400** billable events never invoiced; **150** look-alikes that are not billable (warehouse fault, within free time, excluded client, already billed, at least 30 of each). Tagged cases (at least 2 each): `minimum_charge`, `business_hours`, `warehouse_fault`, `same_event_twice`, `rate_change`, `injection`.
+`meta.json` params hold `auto_file_limit_inr` = 200000. At least 80% of the planted invalid and partial deductions have a disputable amount within the automatic filing limit.
 
-**Layout agreement.** `data/SCHEMA.md` is the same file in both Logistics teams' repos. We share the layout only, never data, answer keys or seeds.
+Planted: **80 invalid** (20 each of `duplicate`, `outside_dates`, `wrong_stores`, `below_compliance`); **40 partial**; **15** with no matching agreement; **10** with insufficient evidence. All other deductions are valid. Tagged cases (at least 2 each): `duplicate`, `two_promotions`, `missing_visits`, `notes_contradict`, `amended`. A tagged case that is also a finding counts inside its planted group; a tagged case that is valid is extra.
 
-**The answer key.** `DATA_DIR/_key/answer_key.json` is read only by `research/eval.py`. The system never reads it; the store refuses the folder.
+**Layout agreement.** `data/SCHEMA.md` is the same file in both CPG teams' repos. We share the layout only, never data, answer keys or seeds.
 
-**Results.** `make eval` writes `research/results.json` (record type `lines`: event_ref, client_id, service_code, clause_ref, charge, route, evidence) and `research/scorecard.md`. `eval.py` computes the same pass test as the judges. If the judges' numbers differ, theirs count.
+**The answer key.** `DATA_DIR/_key/answer_key.json` is read only by `research/eval.py`. The system never reads it; the store refuses the folder. Record type `deductions` (all 600): `deduction_id`, `agreement_ids`, `finding`, `reason`, `disputable_amount`, `tags`.
 
-**Research question.** How should billable events be found in supervisors' notes: keyword rules, a model, or a model given the client's relevant clauses? We report precision, recall and cost for each, on 100 hand-labelled notes (labelled blind) and on the answer key. The decision goes in `research/decision_note.md`.
+**Results.** `make eval` writes `research/results.json` (record type `deductions`: all 600, with `deduction_id`, `agreement_ids`, `finding`, `reason`, `disputable_amount`, `route`, `evidence`) and `research/scorecard.md`. `route` is `auto_filed`, `analyst` or `none`. `eval.py` computes the same pass test as the judges. If the judges' numbers differ, theirs count.
+
+**Research question.** How should deductions be matched to agreements: exact keys, fuzzy scoring, or a model that reads the reference text? We report matching accuracy on all 600, cost, and how matching errors flow through to wrong findings. Hand-labelled set: match 100 deductions to agreements by hand, blind, and record any rep notes that contradict their checkbox; report how often we disagree with the generator and fix it where it was wrong. The decision goes in `research/decision_note.md`.
 
 ## 6. Techniques we prove
 
 Required (gate): validated and repaired structured output; labelled set with at least two methods compared; agent loop with tools and stop conditions; knowledge graph used by the agent through a tool plus raw, clean and KPI layers; limits plus analyst queue; scorecard written by `make eval`.
 
-Optional, each measured **with and without** (4 points each, up to four count):
+Optional, each measured **with and without** (4 points each, up to four count). Candidates, to be confirmed by the team:
 
 | Technique | Number we report |
 |---|---|
-| Hybrid search with reranking on clauses | clause-match accuracy: dense only vs BM25 + RRF vs + rerank |
-| Prompt-injection guardrails | attacks that succeed out of 30+ injection notes, guard off vs on |
+| Hybrid search with reranking on agreement text | agreement-search accuracy: dense only vs BM25 + RRF vs + rerank |
+| Prompt-injection guardrails | attacks that succeed out of a test set we write (instructions hidden in `rep_notes` and `reference_text`; the statement plants none), guard off vs on |
 | Small model for simple steps, large for hard | cost and accuracy for each split |
 | Tracing with cost and latency per step | one cost or speed problem found and the number after fixing |
 
@@ -190,7 +211,7 @@ Spare: permissions guard on agent tool calls. Backup: durable workflow.
 
 ```bash
 git checkout main && git pull
-git checkout -b <area>/<short-name>      # e.g. blocks/price-event, data/generator, research/eval
+git checkout -b <area>/<short-name>      # e.g. blocks/match-deductions, data/generator, research/eval
 # work, then:
 make format && make check
 git add <files> && git commit -m "<what changed and why>"
@@ -212,14 +233,14 @@ git push -u origin <area>/<short-name>
 
 | Role | Owns |
 |---|---|
-| Generator + SCHEMA | `data/generate.py`, planted cases, answer key, `SCHEMA.md` |
-| Contracts | contract templates, `contract_to_rules`, repair loop |
-| Time and KPIs | `load_tables`, `business_hours_clock`, `compute_kpis`, `find_log_events` |
-| Notes and research | `read_notes` (3 methods), research comparison |
-| Labelling and eval | blind labels, `research/eval.py`, scorecard |
-| Pricing and routing | `link_and_dedupe`, `price_event`, `route_by_limits`, `write_invoice_lines` |
-| Agent and graph | `build_graph`, clause search, `billing_judge_agent`, `verify_evidence` |
-| Techniques and demo | rerank, guard, model split, tracing, `demo/`, video |
+| Lead | `SCHEMA.md` sign-off, the other CPG team, the mentor, decision note, hand-in |
+| Generator, part 1 | `data/generate.py` world and agreements: retailers, stores, products, agreement templates, amendments, `sales_weekly.csv` |
+| Generator, part 2 | Deductions, visits and rep notes, planted cases and tags, answer key |
+| Loading and agreements | `load_tables`, `compute_kpis`, `read_agreements`, `apply_amendments` |
+| Matching and research | `match_deductions` (3 methods), the matching comparison |
+| Rules and compliance | `read_rep_notes`, `compute_compliance`, `apply_finding_rules`, their tests |
+| Agent and graph | `build_graph`, agreement search, `dispute_judge_agent`, `verify_evidence`, techniques |
+| Eval, routing and demo | `research/eval.py`, scorecard, `route_by_limits`, `write_dispute_packs`, `track_outcomes`, blind labels, `demo/`, video |
 
 ## 8. How to add a block
 
@@ -239,12 +260,12 @@ The task list is in [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md). It has no calendar
 | Stage | Done when |
 |---|---|
 | Foundation | Everyone ran the sample; shared field names in `docs/INTERFACES.md`; 14 block skeletons pass `make check` |
-| Data | `data/SCHEMA.md` agreed with the other team; `make data` produces every table, contracts, notes and the answer key with the planted counts |
+| Data | `data/SCHEMA.md` agreed with the other team; `make data` produces every table, agreements, amendments, visits and the answer key with the planted counts |
 | Core chain | Rules-only chain runs end to end; `make eval` writes `results.json` and `scorecard.md`; one block (aim: all) passes the contract test |
 | Mentor check | Generator, answer key, hand-labelled set with disagreement rate, first scorecard, run on the other team's data folder |
 | Agent and techniques | Agent with caps and fallback; each chosen technique measured with and without |
-| Hardening | Six tagged cases handled; fresh seeds and the other team's data above target |
-| Application | The analyst workbench in `demo/`: run view, analyst queue and decisions, audit of auto lines, recovery dashboard |
+| Hardening | Five tagged cases handled; fresh seeds and the other team's data above target |
+| Application | The analyst workbench in `demo/`: run view, analyst queue and decisions, audit of auto-filed disputes, recovered-amount dashboard |
 | Release | Decision note, `usecase.yaml`, manifests reviewed, 5-minute video, fresh-copy run, tag `final` |
 
 Order of work when time is short: a chain that runs end to end with honest numbers beats a broken agent. Rules first, agent second, techniques third.
@@ -259,7 +280,7 @@ Order of work when time is short: a chain that runs end to end with honest numbe
 - [ ] 5-minute recorded video
 - [ ] Repo tagged `final` (`git tag final && git push origin final`)
 
-**Demo (10 minutes plus 5 for questions), run from the `final` tag:** the problem in one minute; the use case end to end with `--no-dry-run --approve ask`, showing one case filed automatically and one sent to the analyst queue, and why; the research result; one case where it failed and what we did about it.
+**Demo (10 minutes plus 5 for questions), run from the `final` tag:** the problem in one minute; the use case end to end with `--no-dry-run --approve ask`, showing one dispute filed automatically and one deduction sent to the analyst queue, and why; the research result; one case where it failed and what we did about it.
 
 ## 10. Rules that cannot be broken
 
@@ -269,7 +290,8 @@ Order of work when time is short: a chain that runs end to end with honest numbe
 - No model call in `make data`.
 - No secrets in the repo: keys go in `.env`, which git ignores.
 - No agent frameworks, database, network or model clients inside blocks (frameworks are allowed in `demo/`).
-- Actions never leave the machine: invoice lines are written to the outbox, never sent. `make eval` and `make demo` are dry runs.
+- Actions never leave the machine: dispute packs are written to the outbox, never sent. `make eval` and `make demo` are dry runs.
+- Zero valid deductions may be filed automatically.
 - Use the agent only where rules cannot decide, with a cap and a fallback; report how many cases hit the cap.
 - Tests pass with no model key.
 
@@ -281,7 +303,7 @@ Order of work when time is short: a chain that runs end to end with honest numbe
 | Writing a block | `blocks/README.md` |
 | Data format and generator rules | `data/README.md`, `data/SCHEMA.md` |
 | The worked sample | `examples/sample_reviews/` |
-| Handbook and Statement 5 | the shared Drive folder from the organisers |
+| Handbook and Statement 3 | the shared Drive folder from the organisers |
 | Full team plan (techniques, research, risks) | the team playbook page shared in the team channel |
 
 Questions about rules go to the team's mentor.

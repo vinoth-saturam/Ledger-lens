@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: read_agreements
+version: 0.1.0
+description: "Reads each agreement and amendment text into structured terms (stores or cluster, products, mechanic, dates, monthly fee, compliance threshold, agreed shelf share, promo code), validated and repaired."
+use_when:
+  - A use case needs the terms of signed agreements that exist only as text.
+not_for:
+  - Applying amendments to the terms; that is apply_amendments.
+  - Agreements that are already structured tables.
+inputs: []
+outputs:
+  - name: terms
+    type: "list[AgreementTerms]"
+    description: "One per agreement, as originally signed."
+  - name: amendments
+    type: "list[Amendment]"
+    description: One per amendment file.
+  - name: repairs
+    type: int
+    description: How many terms needed a repair after validation failed.
+  - name: failed
+    type: "list[str]"
+    description: Agreement ids that could not be read.
+data_needed:
+  - "documents agreements/*.md"
+writes: []
+needs_approval: false
+settings:
+  method:
+    default: model
+    description: rules reads the text offline; model uses ctx.model with a rules fallback.
+  max_repairs:
+    default: 2
+    description: Repair attempts per agreement before it is listed as failed.
+use_case_types:
+  - process_automation
