@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: route_by_limits
+version: 1.0.0
+description: Decides which findings are filed automatically and which go to a person. A finding is auto-filed only when it is invalid or partial, its disputable amount is within the filing limit, it carries no exception and the rules decided it. A valid deduction is never filed. Cases over the limit or that the system could not decide go to the analyst with the reason. The limit is read from meta.json, never from code.
+use_when:
+  - A system may act on its own only below a money limit, and anything else needs a person.
+  - A class of result (here valid deductions) must never trigger the action.
+not_for:
+  - Deciding the finding or the amount; apply_finding_rules does that.
+  - Writing the filing; file_disputes does that.
+inputs:
+  - name: findings
+    type: list[Finding]
+    description: Verified findings, one per deduction.
+outputs:
+  - name: records
+    type: list[DeductionRecord]
+    description: One record per deduction with its route and, for the analyst, the reason.
+  - name: auto_filed
+    type: int
+    description: How many records are auto-filed.
+  - name: analyst
+    type: int
+    description: How many records go to the analyst.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.deductions
+  - meta.json params.auto_file_limit_inr
+writes: []
+needs_approval: false
+settings:
+  limit_param:
+    default: auto_file_limit_inr
+    description: The name of the filing limit in meta.json params.
+  fallback_limit_inr:
+    default: null
+    description: Limit to use when meta.json has none. Unset means the run fails instead of guessing a limit.
+  hold_unclear:
+    default: true
+    description: Send a finding that is still unclear to the analyst instead of filing it.
+use_case_types:
+  - process_automation
+  - analytics_automation
