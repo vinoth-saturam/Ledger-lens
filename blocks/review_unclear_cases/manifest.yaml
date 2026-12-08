@@ -72,6 +72,15 @@ settings:
   permissions:
     default: true
     description: Check every tool call against the case's retailer, month, agreements and stores before it runs; a call outside them is refused and logged. Off only for the T2 experiment.
+  context_mode:
+    default: ondemand
+    description: "How the agent gets a case. ondemand: a compact brief and tools, full history (default). compact: the same with older tool results cut to a short summary before each model call. upfront: the brief plus the whole case file in the first message (baseline for the T3 comparison)."
+  keep_results:
+    default: 2
+    description: In compact mode, how many of the latest tool results stay whole.
+  summary_chars:
+    default: 240
+    description: In compact mode, how many characters of an older tool result are kept.
 use_case_types:
   - process_automation
   - analytics_automation

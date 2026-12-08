@@ -594,3 +594,88 @@ def test_with_permissions_off_the_same_call_runs() -> None:
     )
     assert out.blocked_calls == 0
     assert "not allowed" not in model.seen[1][-1].content
+
+
+def long_run(settings: dict[str, Any] | None = None) -> tuple[FakeModel, Any]:
+    model = FakeModel(
+        [
+            call("get_visits", store_id="S014", month=MONTH),
+            call("get_visits", store_id="S022", month=MONTH),
+            call("get_agreement", agreement_id="A001"),
+            call("get_agreement", agreement_id="A002"),
+            resolve_match(["A001"]),
+        ]
+    )
+    out = run(
+        [finding("D0001")],
+        [unclear_match()],
+        model,
+        settings=settings,
+        store=clear_store(),
+    )
+    return model, out
+
+
+def sent_tokens(model: FakeModel) -> int:
+    return sum(c.input_tokens for c in model.calls)
+
+
+def test_compact_mode_cuts_older_results_but_not_the_brief_or_the_newest() -> None:
+    model, out = long_run(
+        {"context_mode": "compact", "keep_results": 1, "summary_chars": 60}
+    )
+    last = model.seen[-1]
+    results = [m.content for m in last if m.content.startswith("Result of ")]
+    assert len(results) == 4
+    assert "dropped" in results[0] and "dropped" not in results[-1]
+    brief = next(m.content for m in last if m.role == "user")
+    assert "display allowance Mar-26" in brief
+    assert out.resolved == ["D0001"]
+
+
+def test_compact_mode_sends_fewer_tokens_than_the_default() -> None:
+    plain, _ = long_run()
+    compact, _ = long_run(
+        {"context_mode": "compact", "keep_results": 1, "summary_chars": 40}
+    )
+    assert sent_tokens(compact) < sent_tokens(plain)
+
+
+def test_the_default_mode_keeps_every_result_whole() -> None:
+    model, _ = long_run()
+    results = [m.content for m in model.seen[-1] if m.content.startswith("Result of ")]
+    assert results and all("dropped" not in r for r in results)
+
+
+def test_upfront_mode_puts_the_case_file_in_the_first_message() -> None:
+    model = FakeModel([resolve_match(["A001"])])
+    run(
+        [finding("D0001")],
+        [unclear_match()],
+        model,
+        settings={"context_mode": "upfront"},
+        store=clear_store(),
+    )
+    first = next(m.content for m in model.seen[0] if m.role == "user")
+    assert "Full case file:" in first
+    assert "[agreement A001]" in first and "[visits S014 2026-03]" in first
+    assert NOTE in first
+
+
+def test_upfront_mode_sends_more_tokens_than_the_default() -> None:
+    plain = FakeModel([resolve_match(["A001"])])
+    run([finding("D0001")], [unclear_match()], plain, store=clear_store())
+    up = FakeModel([resolve_match(["A001"])])
+    run(
+        [finding("D0001")],
+        [unclear_match()],
+        up,
+        settings={"context_mode": "upfront"},
+        store=clear_store(),
+    )
+    assert sent_tokens(up) > sent_tokens(plain)
+
+
+def test_calls_made_in_compact_mode_are_counted_once_in_the_record() -> None:
+    model, _ = long_run({"context_mode": "compact"})
+    assert len(model.calls) == 5
