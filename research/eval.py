@@ -279,6 +279,102 @@ def tag_table(
     return rows
 
 
+@dataclass
+class WrongCase:
+    """One deduction the system got wrong, or missed, with every problem found."""
+
+    deduction_id: str
+    tags: list[str]
+    problems: list[str]
+
+
+MAX_ROWS_SHOWN = 40
+
+
+def wrong_cases(
+    key_records: Sequence[Mapping[str, Any]],
+    got_records: Sequence[Mapping[str, Any]],
+    data_dir: Path,
+) -> list[WrongCase]:
+    """Every deduction with a wrong agreement, finding, reason, amount or filing.
+
+    A planted invalid or partial deduction with the right finding that was not filed
+    automatically is listed as a missed automatic filing: it costs the third pass-test line.
+    """
+    by_id = {str(r.get("deduction_id")): r for r in got_records}
+    keys = {str(k["deduction_id"]): k for k in key_records}
+    index = load_index(data_dir)
+    found: list[WrongCase] = []
+    for k in key_records:
+        did = str(k["deduction_id"])
+        got = by_id.get(did)
+        problems: list[str] = []
+        if got is None:
+            problems.append("no result")
+        else:
+            if not right_agreements(k, got):
+                problems.append(
+                    f"agreement_ids: expected {sorted(k.get('agreement_ids') or [])}, "
+                    f"got {sorted(got.get('agreement_ids') or [])}"
+                )
+            if (got.get("finding"), got.get("reason") or "") != (
+                k.get("finding"),
+                k.get("reason") or "",
+            ):
+                problems.append(
+                    f"finding/reason: expected {k.get('finding')}/{k.get('reason') or '-'}, "
+                    f"got {got.get('finding')}/{got.get('reason') or '-'}"
+                )
+            elif not amount_ok(k, got):
+                problems.append(
+                    f"amount: expected {k.get('disputable_amount')}, "
+                    f"got {got.get('disputable_amount')}"
+                )
+            if auto_filed(got) and k.get("finding") == "valid":
+                problems.append("a valid deduction was filed automatically")
+            if (
+                k.get("finding") in PLANTED
+                and right_finding(k, got)
+                and not auto_filed(got)
+            ):
+                problems.append(
+                    f"missed automatic filing: route {got.get('route')}, "
+                    f"exception {got.get('exception') or '-'}"
+                )
+            if auto_filed(got):
+                problems += [
+                    f"evidence: {p}" for p in support_problems(k, got, keys, index)
+                ]
+        if problems:
+            found.append(WrongCase(did, list(k.get("tags") or []), problems))
+    return found
+
+
+def wrong_case_table(cases: Sequence[WrongCase]) -> list[str]:
+    """Markdown: a count by kind of problem, then the cases (at most MAX_ROWS_SHOWN)."""
+    if not cases:
+        return ["None: every case is right and every planted case was filed."]
+    kinds: dict[str, int] = {}
+    for c in cases:
+        for problem in c.problems:
+            kind = problem.split(":")[0]
+            kinds[kind] = kinds.get(kind, 0) + 1
+    lines = [
+        f"{len(cases)} deductions with at least one problem: "
+        + ", ".join(f"{n} {kind}" for kind, n in sorted(kinds.items())),
+        "",
+        "| Deduction | Tags | Problem |",
+        "|---|---|---|",
+    ]
+    for c in cases[:MAX_ROWS_SHOWN]:
+        lines.append(
+            f"| {c.deduction_id} | {', '.join(c.tags) or '-'} | {'; '.join(c.problems)} |"
+        )
+    if len(cases) > MAX_ROWS_SHOWN:
+        lines.append(f"| ... | | {len(cases) - MAX_ROWS_SHOWN} more not shown |")
+    return lines
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data" / "out")
@@ -364,6 +460,10 @@ def main() -> None:
                 )
             lines += ["", "## Cases it must handle", ""]
             lines += tag_table(key.records["deductions"], got_deductions)
+            lines += ["", "## Cases we got wrong", ""]
+            lines += wrong_case_table(
+                wrong_cases(key.records["deductions"], got_deductions, data_dir)
+            )
     args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {args.out}")
     if run.record.status == "failed":

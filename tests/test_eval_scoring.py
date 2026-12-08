@@ -188,6 +188,50 @@ def test_tag_table_counts_each_tag(tiny: Path) -> None:
     assert any(r.startswith("| duplicate | 0 |") for r in rows)
 
 
+def test_wrong_cases_lists_each_kind_of_problem(tiny: Path) -> None:
+    key = [
+        key_row("D1", "invalid"),
+        key_row("D2", "partial"),
+        key_row("D3", "valid", tags=["amended"]),
+    ]
+    got = [
+        got_row(key[0], route="analyst", exception="OVER_LIMIT"),
+        got_row(key[1], finding="invalid", reason="wrong_stores"),
+        got_row(key[2], agreement_ids=["A002"], route="auto_filed"),
+    ]
+    found = {c.deduction_id: c for c in ev.wrong_cases(key, got, tiny)}
+    assert found["D1"].problems == [
+        "missed automatic filing: route analyst, exception OVER_LIMIT"
+    ]
+    assert any(p.startswith("finding/reason") for p in found["D2"].problems)
+    d3 = found["D3"].problems
+    assert any(p.startswith("agreement_ids") for p in d3)
+    assert "a valid deduction was filed automatically" in d3
+    assert found["D3"].tags == ["amended"]
+
+
+def test_a_missing_result_and_a_bad_amount_are_listed(tiny: Path) -> None:
+    key = [key_row("D1", "invalid"), key_row("D2", "invalid")]
+    got = [got_row(key[0], disputable_amount=500.0, route="analyst")]
+    found = {c.deduction_id: c for c in ev.wrong_cases(key, got, tiny)}
+    assert found["D2"].problems == ["no result"]
+    assert any(p.startswith("amount: expected 100.0") for p in found["D1"].problems)
+
+
+def test_wrong_case_table_counts_by_kind_and_caps_the_rows(tiny: Path) -> None:
+    assert ev.wrong_case_table([])[0].startswith("None: every case is right")
+    many = [ev.WrongCase(f"D{i:04d}", [], ["no result"]) for i in range(50)]
+    rows = ev.wrong_case_table(many)
+    assert rows[0] == "50 deductions with at least one problem: 50 no result"
+    assert rows[-1].endswith("10 more not shown |")
+
+
+def test_a_perfect_run_lists_nothing_wrong(tiny: Path) -> None:
+    key = [key_row("D1", "invalid"), key_row("D3", "valid")]
+    got = [got_row(key[0]), got_row(key[1], route="none")]
+    assert ev.wrong_cases(key, got, tiny) == []
+
+
 def run_eval(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, data: Path
 ) -> tuple[Path, Path]:
@@ -227,6 +271,13 @@ def test_seed_42_scorecard_shows_all_five_lines_passing(
     text = card.read_text(encoding="utf-8")
     assert "## Pass test" in text and text.count("| PASS") == 5 and "FAIL" not in text
     assert "| duplicate |" in text and "| notes_contradict |" in text
+    assert "## Cases we got wrong" in text
+    # seed 42: everything is right; the only misses are over-limit filings for the analyst
+    assert (
+        "10 missed automatic filing" in text
+        and "agreement_ids"
+        not in text.split("## Cases we got wrong")[1].split("\n\n", 2)[1]
+    )
     assert (
         len(json.loads(results.read_text(encoding="utf-8"))["records"]["deductions"])
         == 600
