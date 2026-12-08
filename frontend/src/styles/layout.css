@@ -616,7 +616,8 @@ h1, h2, h3, h4 { margin: 0; }
 .onb__assistant { display: grid; min-height: 0; overflow: hidden; }
 .onb__main { container-type: inline-size; }
 .onb__rail { display: grid; }
-.onb__main { overflow: auto; }
+/* Positioned, so hidden screen-reader labels inside scroll with it instead of stretching the page */
+.onb__main { overflow: auto; position: relative; }
 .onb__grid {
   display: grid; grid-template-columns: 260px minmax(0, 600px); justify-content: center; align-items: start;
   gap: 56px; padding: 40px 32px 48px;
