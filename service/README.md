@@ -40,6 +40,7 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 
 | Screen | What it shows or does |
 |---|---|
+| New use case, "Draft it" | The model in `.env` keeps the picked kind (or picks one) and writes its fields from the description (`draft.py`). It never writes the filing limit, guardrails or rollback. With no usable model, simple rules draft it and the screen says why. 20 drafts per user in 5 minutes; each call's cost is in `audit_log` |
 | New use case | CPG, Commercial finance; the Process Automation fields are proposed from the dataset (the filing limit comes from `meta.json`) |
 | Design | The 18 pipeline steps and the analyst queue. A step's properties are its block's settings; empty means the default |
 | Test run | A dry run on the active dataset; each card shows its real time. Refused if a pipeline step is off or missing |

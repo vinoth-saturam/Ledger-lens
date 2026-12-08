@@ -21,6 +21,7 @@ import {
   type Template,
 } from "@/data/taxonomy";
 import { blockTypes, libraryGroups, stages as defaultStages, type PaletteGroup } from "@/data/studio-mock";
+import { api } from "@/lib/backend";
 import { ownArea, pipelineGraph } from "@/lib/catalog";
 import { COL_W, newId, type FlowEdge, type FlowNode, type Graph } from "@/lib/flow";
 import type { Spec } from "@/lib/spec";
@@ -112,6 +113,26 @@ export function draftFromText(text: string): { kind: KindId; area: string | null
   }
   if (area) found.push("the business area");
   return { kind, area, values, found };
+}
+
+export type ModelDraft = { kind: KindId; area: string | null; values: Record<string, IntakeValue>; note: string };
+
+/** "Draft it": the service's model writes the fields of the chosen kind (or picks one). With no usable model, the
+ *  rules above draft it instead, and the note says so */
+export async function draftWithModel(text: string, chosen: KindId | null): Promise<ModelDraft> {
+  const body = {
+    text: text.trim().slice(0, 2000),
+    kind: chosen,
+    kinds: kinds.map((k) => ({ id: k.id, title: k.title, description: k.oneLiner, fields: k.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, options: f.options ?? [] })) })),
+  };
+  type Answer = { source: "model"; kind: KindId; related: boolean; values: Record<string, IntakeValue>; summary: string } | { source: "rules"; reason: string };
+  const answer = await api<Answer>("/studio/draft", "POST", body).catch((e: Error): Answer => ({ source: "rules", reason: e.message }));
+  if (answer.source === "model")
+    return { kind: answer.kind, area: answer.related ? ownArea() : null, values: answer.values, note: `Drafted by the model. ${answer.summary}` };
+  const rules = draftFromText(text);
+  const kind = chosen ?? rules.kind;
+  const keys = new Set(kindOf(kind).fields.map((f) => f.key));
+  return { kind, area: rules.area, values: Object.fromEntries(Object.entries(rules.values).filter(([k]) => keys.has(k))), note: `Drafted with simple rules, because ${answer.reason}. Check each field.` };
 }
 
 /** A short name for the use case, from its goal */

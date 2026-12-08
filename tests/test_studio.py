@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 import subprocess
 import sys
@@ -16,6 +17,7 @@ pytest.importorskip("fastapi", reason="install the app extra: make setup")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from contract.model import FakeModel, ModelError  # noqa: E402
 from service import studio, studio_api  # noqa: E402
 from service.config import ROOT, Config, from_env  # noqa: E402
 from service.main import create_app  # noqa: E402
@@ -185,6 +187,62 @@ def test_account_manager_only_reads(world: dict[str, Any]) -> None:
     assert manager.post("/api/studio/test-run").status_code == 403
     reply = manager.put("/api/studio/spec", json={"spec": None, "version": 0})
     assert reply.status_code == 403
+
+
+KINDS = [
+    {"id": "process-automation", "title": "Process Automation", "description": "Acts",
+     "fields": [
+         {"key": "goal", "label": "Goal", "type": "textarea"},
+         {"key": "action", "label": "The action", "type": "text"},
+         {"key": "changeLimit", "label": "Change limit", "type": "text"},
+     ]},
+    {"id": "analytics", "title": "Analytics", "description": "Reports",
+     "fields": [
+         {"key": "goal", "label": "Goal", "type": "textarea"},
+         {"key": "channel", "label": "Channel", "type": "select", "options": ["Email"]},
+     ]},
+]  # fmt: skip
+
+
+def draft(world: dict[str, Any], who: str = "admin", kind: str | None = None) -> Any:
+    return world[who].post(
+        "/api/studio/draft",
+        json={"text": "dispute unearned deductions", "kind": kind, "kinds": KINDS},
+    )
+
+
+def test_the_model_drafts_the_selected_use_case(world: dict[str, Any]) -> None:
+    reply = {
+        "kind": "analytics",
+        "related": True,
+        "summary": "Check the goal.",
+        "values": {
+            "goal": "Dispute deductions that were not earned.",
+            "action": "Files a dispute",
+            "changeLimit": "No limit at all",
+            "channel": "Carrier pigeon",
+        },
+    }
+    model = FakeModel([json.dumps(reply)])
+    world["app"].state.make_model = lambda: model
+    # The person picked Process Automation: the model's other kind is not taken, and
+    # the pipeline's limit is never the model's to write.
+    got = ok(draft(world, kind="process-automation"))
+    assert got["source"] == "model" and got["kind"] == "process-automation"
+    assert set(got["values"]) == {"goal", "action"}
+    assert "changeLimit" not in model.seen[0][-1].content
+
+
+def test_a_draft_without_a_usable_model_says_why(world: dict[str, Any]) -> None:
+    world["app"].state.make_model = lambda: None
+    assert ok(draft(world)) == {"source": "rules", "reason": "no model is configured"}
+
+    def broken() -> Any:
+        raise ModelError("no key")
+
+    world["app"].state.make_model = broken
+    assert ok(draft(world))["source"] == "rules"
+    assert draft(world, who="account_manager").status_code == 403
 
 
 @pytest.mark.parametrize(

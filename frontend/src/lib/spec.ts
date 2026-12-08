@@ -20,6 +20,8 @@ export type Intake = {
   touched: string[];
   /** What was typed into "Describe it" */
   described?: string;
+  /** What "Draft it" said about the draft it made */
+  note?: string;
 };
 
 /** draft: being designed · sandbox: replayed on recent real data, nothing sent or written · live: runs on its schedule */

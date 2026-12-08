@@ -13,10 +13,12 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from service import audit, catalog, readiness, studio, studio_state
+from contract.model import ModelError
+from service import audit, catalog, draft, readiness, studio, studio_state
 from service.api import Body, Cfg, Db, Me, _user, require
 from service.config import Config
 from service.models import AppConfig, Dataset, Run, SettingOverride, User
@@ -30,6 +32,40 @@ MAX_SANDBOX = 6
 class SaveSpec(Body):
     spec: dict[str, Any] | None
     version: int
+
+
+class DraftRequest(Body):
+    text: str = Field(min_length=1, max_length=2000)
+    kind: str | None = Field(default=None, max_length=30)
+    kinds: list[draft.KindSpec] = Field(min_length=1, max_length=4)
+
+
+# --- drafting a use case --------------------------------------------------------------
+
+
+@router.post("/draft")
+def draft_use_case(body: DraftRequest, request: Request, user: Me) -> dict[str, Any]:
+    """The New use case screen's "Draft it". With no usable model the reply says why,
+    and the screen drafts with its own simple rules instead."""
+    require(user, "admin", "analyst")
+    throttle = request.app.state.drafts
+    if throttle.blocked(str(user.id)):
+        return {"source": "rules", "reason": "too many drafts in a few minutes"}
+    throttle.failed(str(user.id))  # every call counts, to bound the spend
+    try:
+        model = request.app.state.make_model()
+        if model is None:
+            return {"source": "rules", "reason": "no model is configured"}
+        result = draft.draft(model, body.text, body.kind, body.kinds)
+    except ModelError as exc:
+        logger.warning("draft failed: %s", exc)
+        return {"source": "rules", "reason": "the model could not be reached"}
+    with request.app.state.sessions.begin() as db:
+        audit.record(
+            db, user.id, "usecase.drafted", "usecase", 1,
+            model=result.pop("model"), cost_usd=result.pop("cost_usd"),
+        )  # fmt: skip
+    return {"source": "model", **result}
 
 
 # --- reading --------------------------------------------------------------------------

@@ -29,7 +29,7 @@ import { useCase as sampleUseCase } from "@/data/studio-mock";
 import { areaOf, businessAreas, industry, kindOf, kinds, type IntakeValue, type Kind } from "@/data/taxonomy";
 import { ArrowRightIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, SparklesIcon } from "@/lib/icons";
 import { ownArea, ownSubject } from "@/lib/catalog";
-import { countStates, draftFromText, groupFields, resolvedValues, starterGraph, statusOf, suggestedSubjects, titleFrom, valueOf } from "@/lib/intake";
+import { countStates, draftFromText, draftWithModel, groupFields, resolvedValues, starterGraph, statusOf, suggestedSubjects, titleFrom, valueOf } from "@/lib/intake";
 import { navigate } from "@/lib/router";
 import { useRailOpen } from "@/lib/rail";
 import { answerSetup, exampleDescription, setupSuggestions, type SetupAction } from "@/lib/setupAssistant";
@@ -58,6 +58,12 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 function startDraft(text: string) {
   const d = draftFromText(text);
   setIntake((i) => (i ? { ...i, step: 2, kind: d.kind, area: d.area ?? i.area, values: d.values, touched: [], described: text } : i));
+}
+
+/** "Draft it": the model's draft of the chosen kind, on to step 2 */
+async function draftIt(text: string, chosen: Intake["kind"]) {
+  const d = await draftWithModel(text, chosen);
+  setIntake((i) => (i ? { ...i, step: 2, kind: d.kind, area: d.area ?? i.area, values: d.values, touched: [], described: text, note: d.note } : i));
 }
 
 /** Fills in the fields of this kind that a description names (and the area, if none is set); returns what it found */
@@ -157,16 +163,13 @@ function KindRow({ kind, selected, onPick, tabbable }: { kind: Kind; selected: b
   );
 }
 
-function StepKind({ intake, onDraft }: { intake: Intake; onDraft: (text: string) => void }) {
+function StepKind({ intake }: { intake: Intake }) {
   const [text, setText] = useState(intake.described ?? "");
   const [busy, setBusy] = useState(false);
   const draft = () => {
     if (!text.trim() || busy) return;
     setBusy(true);
-    window.setTimeout(() => {
-      setBusy(false);
-      onDraft(text);
-    }, 700);
+    void draftIt(text, intake.kind).finally(() => setBusy(false));
   };
   /** A radio group: the arrow keys pick the next or previous kind and move the focus with it */
   const moveKind = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -196,11 +199,11 @@ function StepKind({ intake, onDraft }: { intake: Intake; onDraft: (text: string)
         <div className="onb-describe__head">
           <Icon icon={SparklesIcon} />
           <span className="onb-row__title">Or describe it</span>
-          <span className="muted small">– the Assistant drafts the use case for you</span>
+          <span className="muted small">– the model drafts the use case for you</span>
         </div>
         <TextArea
           aria-label="Describe the use case"
-          placeholder="e.g. Every Monday, explain gross margin to the Finance team"
+          placeholder="e.g. Check retailer promotion deductions every Monday and dispute the ones that were not earned"
           value={text}
           onChange={(e) => setText(e.target.value)}
           onSubmitShortcut={draft}
@@ -208,7 +211,7 @@ function StepKind({ intake, onDraft }: { intake: Intake; onDraft: (text: string)
           maxRows={5}
         />
         <div className="onb-describe__foot">
-          <span className="muted small">It picks the kind and fills in what it can; you check the rest. ⌘ Enter drafts it.</span>
+          <span className="muted small" aria-live="polite">{busy ? "Writing the draft – this can take a few seconds." : "It keeps the kind you picked, or picks one, and writes the fields; you check them. ⌘ Enter drafts it."}</span>
           <Button variant="secondary" size="sm" icon={<Icon icon={SparklesIcon} />} loading={busy} disabled={!text.trim()} onClick={draft}>
             {busy ? "Drafting" : "Draft it"}
           </Button>
@@ -246,7 +249,7 @@ function StepDefine({ intake, kind, showErrors }: { intake: Intake; kind: Kind; 
         </div>
         <TextArea aria-label="Describe it in one go" placeholder={kind.fields[0].placeholder} value={text} onChange={(e) => setText(e.target.value)} onSubmitShortcut={fill} minRows={1} maxRows={4} />
         <div className="onb-describe__foot">
-          <span className="muted small" aria-live="polite">{filled ?? "⌘ Enter fills them in."}</span>
+          <span className="muted small" aria-live="polite">{filled ?? intake.note ?? "⌘ Enter fills them in."}</span>
           <Button variant="secondary" size="sm" disabled={!text.trim()} onClick={fill}>
             Fill in
           </Button>
@@ -450,10 +453,7 @@ export default function OnboardingPage() {
               </p>
 
               {intake.step === 1 ? (
-                <StepKind
-                  intake={intake}
-                  onDraft={startDraft}
-                />
+                <StepKind intake={intake} />
               ) : (
                 kind && <StepDefine intake={intake} kind={kind} showErrors={tried} />
               )}

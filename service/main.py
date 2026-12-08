@@ -10,12 +10,14 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from contract.model import make_model
 from service import catalog, readiness, security, studio_api
 from service.api import router
 from service.config import Config, from_env
 from service.db import make_engine, make_sessions
 from service.runner import Runner
 
+DRAFTS_PER_WINDOW = 20
 CLIENT_HEADER = "x-requested-with"
 CLIENT_VALUE = "shelfguard"
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
@@ -59,6 +61,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.sessions = sessions
     app.state.runner = runner
     app.state.run_lock = threading.Lock()
+    app.state.make_model = make_model  # tests hand in a fake
+    app.state.drafts = security.Throttle(DRAFTS_PER_WINDOW, config.login_window_s)
     app.state.throttle = security.Throttle(config.login_attempts, config.login_window_s)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(config.allowed_hosts))
 
