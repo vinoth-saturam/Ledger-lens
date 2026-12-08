@@ -173,3 +173,66 @@ def test_sales_lift_compares_promotion_weeks_with_the_weeks_before() -> None:
     lift = store.query("SELECT * FROM kpi.promo_sales_lift")
     assert len(lift) == 1 and lift[0]["units"] == 15 and lift[0]["baseline_units"] == 10
     assert round(lift[0]["lift_pct"], 6) == 50.0
+
+
+def test_the_bulk_write_gives_the_same_tables_as_the_row_by_row_write() -> None:
+    visits = [visit("V1"), visit("V2", display=False), visit("V3", "S002")]
+    flags = [flag("V1", denies_display=True, quote="it's gone, no display")]
+    tables = ("store_month_compliance", "agreement_month_compliance")
+    seen = []
+    for bulk in (False, True):
+        store = Store()
+        store.meta = {"as_of_date": "2026-12-15"}
+        store.write("clean.visits", visits)
+        ComputeComplianceKpis().run(
+            ComputeComplianceKpisInput.model_validate(
+                {
+                    "agreements": [agreement(stores=["S001", "S002"])],
+                    "note_flags": flags,
+                }
+            ),
+            make_context(
+                store=store, settings={"bulk_write": bulk, "include_sales_lift": False}
+            ),
+        )
+        seen.append(
+            {
+                t: (
+                    store.query(f"SELECT * FROM kpi.{t} ORDER BY ALL"),
+                    store.query(f"DESCRIBE kpi.{t}"),
+                )
+                for t in tables
+                if f"kpi.{t}" in store.tables()
+            }
+        )
+    assert seen[0] == seen[1] and "store_month_compliance" in seen[0]
+
+
+def test_values_of_another_type_or_nan_are_not_bulk_written() -> None:
+    from .block import bulk_ok
+
+    assert not bulk_ok([{"n": 1}, {"n": 1.5}], ["n"], ["BIGINT"])
+    assert not bulk_ok([{"x": float("nan")}], ["x"], ["DOUBLE"])
+    assert bulk_ok([{"a": "it's fine", "n": None}], ["a", "n"], ["VARCHAR", "BIGINT"])
+
+
+def test_a_note_with_a_semicolon_still_gives_the_same_tables() -> None:
+    visits = [visit("V1"), visit("V2", display=False)]
+    flags = [flag("V1", denies_display=True, quote="no display; shelf empty")]
+    seen = []
+    for bulk in (False, True):
+        store = Store()
+        store.meta = {"as_of_date": "2026-12-15"}
+        store.write("clean.visits", visits)
+        ComputeComplianceKpis().run(
+            ComputeComplianceKpisInput.model_validate(
+                {"agreements": [agreement()], "note_flags": flags}
+            ),
+            make_context(
+                store=store, settings={"bulk_write": bulk, "include_sales_lift": False}
+            ),
+        )
+        seen.append(
+            store.query("SELECT * FROM kpi.store_month_compliance ORDER BY ALL")
+        )
+    assert seen[0] == seen[1] and seen[0][0]["note_quote"] == "no display; shelf empty"
