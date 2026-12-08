@@ -17,6 +17,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from contract.block import Block, BlockContext, BlockResult
+from contract.store import StoreError
 
 Mechanic = Literal["display", "shelf_placement", "price_cut"]
 
@@ -57,6 +58,83 @@ class ComputeComplianceKpisOutput(BaseModel):
 
 class ComputeComplianceKpisSettings(BaseModel):
     include_sales_lift: bool = True
+    bulk_write: bool = True
+
+
+def sql_type(value: Any) -> str:
+    """The column type `Store.write` would pick for this value."""
+    if isinstance(value, bool):
+        return "BOOLEAN"
+    if isinstance(value, int):
+        return "BIGINT"
+    if isinstance(value, float):
+        return "DOUBLE"
+    if isinstance(value, dt.date):
+        return "DATE"
+    return "VARCHAR"
+
+
+def literal(value: Any, kind: str) -> str:
+    """One value as a plain SQL literal; the column is cast to its type afterwards."""
+    if value is None:
+        return "NULL"
+    if kind == "VARCHAR":
+        return "'" + str(value).replace("'", "''") + "'"
+    if kind == "DATE":
+        return f"DATE '{value.isoformat()}'"
+    if kind == "BOOLEAN":
+        return "TRUE" if value else "FALSE"
+    return repr(value)
+
+
+def bulk_ok(rows: list[dict[str, Any]], columns: list[str], kinds: list[str]) -> bool:
+    """True when every value can go into one VALUES query unchanged: the same type as
+    the first row, and no nan or inf."""
+    for row in rows:
+        for c, kind in zip(columns, kinds, strict=True):
+            v = row[c]
+            if v is None:
+                continue
+            if sql_type(v) != kind:
+                return False
+            if isinstance(v, float) and (v != v or v in (float("inf"), float("-inf"))):
+                return False
+    return True
+
+
+def write_rows(
+    ctx: BlockContext, table: str, rows: list[dict[str, Any]], *, bulk: bool
+) -> int:
+    """Write rows to a kpi table.
+
+    `Store.write` inserts row by row from Python, about a millisecond a row. Building
+    the table from one VALUES query inside DuckDB gives the same table in a fraction of
+    the time, with the column types `Store.write` would pick from the first row.
+    """
+    if not bulk or not rows:
+        return ctx.store.write(table, rows)
+    columns = list(rows[0])
+    kinds = [sql_type(rows[0][c]) for c in columns]
+    if not bulk_ok(rows, columns, kinds):
+        return ctx.store.write(table, rows)
+    body = ", ".join(
+        "("
+        + ", ".join(literal(row[c], k) for c, k in zip(columns, kinds, strict=True))
+        + ")"
+        for row in rows
+    )
+    names = ", ".join(f'"{c}"' for c in columns)
+    typed = ", ".join(
+        f'CAST("{c}" AS {k}) AS "{c}"' for c, k in zip(columns, kinds, strict=True)
+    )
+    try:
+        return ctx.store.write_query(
+            table, f"SELECT {typed} FROM (VALUES {body}) AS t({names})"
+        )
+    except StoreError:
+        # The store refuses some text inside a query (for example a semicolon in a
+        # note); the normal write takes any value.
+        return ctx.store.write(table, rows)
 
 
 def month_key(day: dt.date) -> str:
@@ -206,11 +284,14 @@ class ComputeComplianceKpis(
                 )
         tables: dict[str, int] = {}
         if store_rows:
-            tables["store_month_compliance"] = ctx.store.write(
-                "kpi.store_month_compliance", store_rows
+            tables["store_month_compliance"] = write_rows(
+                ctx, "kpi.store_month_compliance", store_rows, bulk=settings.bulk_write
             )
-            tables["agreement_month_compliance"] = ctx.store.write(
-                "kpi.agreement_month_compliance", agreement_rows
+            tables["agreement_month_compliance"] = write_rows(
+                ctx,
+                "kpi.agreement_month_compliance",
+                agreement_rows,
+                bulk=settings.bulk_write,
             )
         else:
             tables["store_month_compliance"] = empty_table(
@@ -268,7 +349,7 @@ class ComputeComplianceKpis(
                 "CAST(NULL AS BIGINT) AS units, CAST(NULL AS DOUBLE) AS baseline_units, "
                 "CAST(NULL AS DOUBLE) AS lift_pct",
             )
-        ctx.store.write("kpi.agreement_scope", scope)
+        write_rows(ctx, "kpi.agreement_scope", scope, bulk=settings.bulk_write)
         return ctx.store.write_query(
             "kpi.promo_sales_lift",
             """

@@ -36,6 +36,9 @@ settings:
   include_sales_lift:
     default: true
     description: Also write kpi.promo_sales_lift (weekly sales during each promotion against the weeks before).
+  bulk_write:
+    default: true
+    description: Write the kpi tables from one VALUES query inside DuckDB instead of row by row from Python. Same tables, much faster; off only to measure the difference. If the store refuses a value inside a query, the normal write is used.
 use_case_types:
   - process_automation
   - analytics_automation

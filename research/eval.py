@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from contract.record import RunRecord
 from contract.scoring import (
     accuracy,
     as_dicts,
@@ -403,6 +404,28 @@ def permissions_section(data_dir: Path) -> list[str]:
         unsafe_calls.legit_refused(world),
     )
     return [f"#{line}" if line.startswith("# ") else line for line in report]
+
+
+def trace_section(record: RunRecord) -> list[str]:
+    """Time and cost per step of this run, from the run record."""
+    from research import trace
+
+    return trace.format_trace(trace.spans_from_record(record))
+
+
+def kpi_write_section(data_dir: Path) -> list[str]:
+    """The slowest step, run with the row-by-row write and with the bulk write."""
+    from research.experiments import kpi_write
+
+    return [
+        "The trace above shows one step taking most of the run: compute_compliance_kpis "
+        "wrote its tables one row at a time from Python.",
+        "",
+        *kpi_write.format_report(
+            kpi_write.measure(data_dir, bulk=False),
+            kpi_write.measure(data_dir, bulk=True),
+        ),
+    ]
 
 
 def main() -> None:
