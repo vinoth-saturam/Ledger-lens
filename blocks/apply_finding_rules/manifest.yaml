@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: apply_finding_rules
+version: 1.0.0
+description: Applies the statement's seven finding rules, in order, to every deduction - no agreement, duplicate, outside dates, wrong stores, insufficient evidence, below compliance, over fee - and returns the finding, reason, disputable amount, the deciding file and the evidence that decided it. Money is computed with Decimal, never by a model. Marks cases that are unclear or must go to the analyst. Runs again on an agent's corrected inputs.
+use_when:
+  - Claims or deductions are checked against contract terms by a fixed, ordered rule list.
+  - Every result must cite the file, visit or earlier claim that decided it.
+not_for:
+  - Matching deductions to agreements; match_deductions does that.
+  - Deciding the route or the filing limit; route_by_limits does that.
+inputs:
+  - name: matches
+    type: list[Match]
+    description: One match per deduction.
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms with the file that set each term.
+  - name: store_overrides
+    type: list[StoreOverride]
+    description: The agent's corrected store compliance, if any.
+  - name: handoffs
+    type: list[AnalystHandoff]
+    description: Cases the agent could not decide; they keep their rule finding and get an exception.
+  - name: resolved
+    type: list[str]
+    description: Deduction ids the agent settled; they are no longer unclear.
+outputs:
+  - name: findings
+    type: list[Finding]
+    description: One finding per deduction.
+  - name: unclear
+    type: int
+    description: How many findings are unclear.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.deductions
+  - kpi.store_month_compliance
+settings:
+  flag_unclear_notes:
+    default: true
+    description: Mark a finding unclear when an unclear note could make an agreement fail its compliance threshold.
+writes: []
+needs_approval: false
+use_case_types:
+  - process_automation
+  - analytics_automation
