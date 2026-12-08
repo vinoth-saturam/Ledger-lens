@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: parse_agreement_terms
+version: 1.0.0
+description: Reads each agreement and amendment file into terms (retailer, stores or cluster, products, mechanic, dates, fee, threshold, shelf share, promo code) with the quoted line for each. Rules only; a file it cannot read completely is listed as unparsed with the reason.
+use_when:
+  - Contracts or agreements are markdown files with a heading per file and free wording.
+  - Every term must carry the line it came from.
+not_for:
+  - Files whose wording the patterns do not cover; those go to extract_agreement_terms.
+  - Putting amendments together; consolidate_amendments does that.
+inputs: []
+outputs:
+  - name: terms
+    type: list[AgreementFileTerms]
+    description: One item per file read. An amendment holds only the terms it states.
+  - name: unparsed
+    type: list[UnparsedFile]
+    description: Files the patterns could not read, with the reason.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - documents agreements/
+  - clean.retailers
+  - clean.products
+writes: []
+needs_approval: false
+settings:
+  folder:
+    default: agreements
+    description: The document folder to read.
+use_case_types:
+  - process_automation
+  - analytics_automation

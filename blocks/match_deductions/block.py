@@ -1,0 +1,191 @@
+"""match_deductions: which agreement does each deduction belong to?
+
+The statement's rule. A reference that names an id or promo code of the deduction's own
+retailer picks that agreement (up to two). One that names only codes found in no
+agreement of its retailer has no agreement. Only a reference that names nothing is
+fitted, by retailer, cited stores and the period month. Doubtful cases are marked
+unclear with their candidates, never guessed.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from contract.block import Block, BlockContext, BlockResult
+
+EvidenceSource = Literal["deductions", "visits", "stores", "agreements"]
+MatchMethod = Literal[
+    "named_id", "named_code", "fuzzy", "fit", "model", "agent", "none"
+]
+REF_ID_RE = re.compile(r"(?<![A-Za-z0-9])[Aa]-?(\d{3})(?![A-Za-z0-9])")
+REF_CODE_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{3})-?(\d{4})(?![A-Za-z0-9])")
+
+
+class Evidence(BaseModel):
+    source: EvidenceSource
+    id: str
+    quote: str | None = None
+
+
+class Match(BaseModel):
+    deduction_id: str
+    retailer_id: str
+    agreement_ids: list[str]
+    method: MatchMethod
+    score: float = 1.0
+    named: list[str] = Field(default_factory=list)
+    unclear: bool = False
+    candidates: list[str] = Field(default_factory=list)
+    evidence: list[Evidence] = Field(default_factory=list)
+
+
+class EffectiveTerms(BaseModel):
+    """The fields of EffectiveTerms that matching reads; others are ignored."""
+
+    agreement_id: str
+    retailer_id: str
+    promo_code: str
+    start: dt.date
+    end: dt.date
+    stores: list[str]
+
+
+class MatchDeductionsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agreements: list[EffectiveTerms]
+    unreadable: list[str] = Field(default_factory=list)
+
+
+class MatchDeductionsOutput(BaseModel):
+    matches: list[Match]
+    unclear: int
+    summary: str = ""
+
+
+class MatchDeductionsSettings(BaseModel):
+    fit_when_unnamed: bool = True
+    max_agreements: int = 2
+
+
+def month_number(day: dt.date) -> int:
+    return day.year * 12 + day.month
+
+
+def match_one(
+    row: dict[str, object],
+    mine: list[EffectiveTerms],
+    unreadable: set[str],
+    settings: MatchDeductionsSettings,
+) -> Match:
+    did = str(row["deduction_id"])
+    retailer = str(row["retailer_id"])
+    text = str(row["reference_text"] or "")
+    ids = {f"A{m.group(1)}" for m in REF_ID_RE.finditer(text)}
+    codes = {(m.group(1) + m.group(2)).upper() for m in REF_CODE_RE.finditer(text)}
+    evidence = [Evidence(source="deductions", id=did, quote=text or None)]
+
+    def made(
+        method: MatchMethod,
+        agreement_ids: list[str],
+        score: float,
+        named: list[str],
+        unclear: bool = False,
+        candidates: list[str] | None = None,
+    ) -> Match:
+        return Match(
+            deduction_id=did,
+            retailer_id=retailer,
+            agreement_ids=agreement_ids,
+            method=method,
+            score=score,
+            named=named,
+            unclear=unclear,
+            candidates=candidates or [],
+            evidence=evidence
+            + [Evidence(source="agreements", id=a) for a in agreement_ids],
+        )
+
+    hit = sorted(
+        a.agreement_id for a in mine if a.agreement_id in ids or a.promo_code in codes
+    )
+    if hit:
+        by_id = any(a in ids for a in hit)
+        named = sorted(
+            {a for a in hit if a in ids}
+            | {
+                a.promo_code
+                for a in mine
+                if a.agreement_id in hit and a.promo_code in codes
+            }
+        )
+        if len(hit) > settings.max_agreements:
+            return made("none", [], 0.0, named, True, hit)
+        return made("named_id" if by_id else "named_code", hit, 1.0, named)
+    named_unknown = sorted(ids | codes)
+    if named_unknown:
+        maybe = sorted(ids & unreadable)
+        if maybe:
+            return made("none", [], 0.0, named_unknown, True, maybe)
+        return made("none", [], 1.0, named_unknown)
+    if not settings.fit_when_unnamed:
+        return made("none", [], 0.0, [], True)
+    cited = set(str(row["stores_cited"] or "").split("|"))
+    period = row["period_start"]
+    assert isinstance(period, dt.date)
+    p = month_number(period)
+    fits = sorted(
+        a.agreement_id
+        for a in mine
+        if cited <= set(a.stores) and month_number(a.start) <= p <= month_number(a.end)
+    )
+    if len(fits) > settings.max_agreements:
+        return made("fit", [], 0.0, [], True, fits)
+    if fits:
+        return made("fit", fits, 0.7, [])
+    if unreadable:
+        return made("none", [], 0.0, [], True, sorted(unreadable))
+    return made("none", [], 1.0, [])
+
+
+class MatchDeductions(Block[MatchDeductionsInput, MatchDeductionsOutput]):
+    name = "match_deductions"
+    input_model = MatchDeductionsInput
+    output_model = MatchDeductionsOutput
+    settings_model = MatchDeductionsSettings
+
+    def run(
+        self, inputs: MatchDeductionsInput, ctx: BlockContext
+    ) -> BlockResult[MatchDeductionsOutput]:
+        settings = MatchDeductionsSettings.model_validate(ctx.settings)
+        by_retailer: dict[str, list[EffectiveTerms]] = {}
+        for a in inputs.agreements:
+            by_retailer.setdefault(a.retailer_id, []).append(a)
+        unreadable = set(inputs.unreadable)
+        rows = ctx.store.query(
+            "SELECT deduction_id, retailer_id, period_start, stores_cited, "
+            "reference_text FROM clean.deductions ORDER BY deduction_id"
+        )
+        matches = [
+            match_one(
+                row, by_retailer.get(str(row["retailer_id"]), []), unreadable, settings
+            )
+            for row in rows
+        ]
+        unclear = sum(1 for m in matches if m.unclear)
+        for m in matches:
+            if m.unclear:
+                ctx.decide(m.deduction_id, "unclear", f"candidates {m.candidates}")
+        summary = (
+            f"{len(matches)} deductions matched: "
+            f"{sum(1 for m in matches if m.agreement_ids)} to an agreement, "
+            f"{sum(1 for m in matches if not m.agreement_ids and not m.unclear)} to none, "
+            f"{unclear} unclear"
+        )
+        ctx.note(summary)
+        return ctx.result(
+            MatchDeductionsOutput(matches=matches, unclear=unclear, summary=summary)
+        )

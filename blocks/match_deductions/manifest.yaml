@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: match_deductions
+version: 1.0.0
+description: Matches each deduction to its agreement or agreements. A reference that names an id or promo code of the deduction's own retailer picks that agreement; one that names only unknown codes has no agreement; one that names nothing is fitted by retailer, cited stores and period month. Doubtful cases are marked unclear with candidates.
+use_when:
+  - A free-text reference may name a contract by id or code, with different spellings.
+  - A wrong match must never be guessed; unclear is better.
+not_for:
+  - Resolving unclear references with a model; read_deduction_references does that.
+inputs:
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms; matching reads id, retailer, promo code, dates and stores.
+  - name: unreadable
+    type: list[str]
+    description: Agreement ids with no usable terms; naming one makes a match unclear.
+outputs:
+  - name: matches
+    type: list[Match]
+    description: One match per deduction.
+  - name: unclear
+    type: int
+    description: How many matches are unclear.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.deductions
+writes: []
+needs_approval: false
+settings:
+  fit_when_unnamed:
+    default: true
+    description: Fit a reference that names nothing by retailer, cited stores and period month. When false it is unclear.
+  max_agreements:
+    default: 2
+    description: A deduction names or fits at most this many agreements; more is unclear.
+use_case_types:
+  - process_automation
+  - analytics_automation
