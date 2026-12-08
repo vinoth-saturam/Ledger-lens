@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: verify_evidence
+version: 1.0.0
+description: Checks the system's own citations on every finding before anything can be filed. Each cited id must exist, each quote must really be in what it cites, every matched agreement's file must be cited, and the evidence must support the rule that decided (the right deciding file, an earlier deduction for a duplicate, a visit to a failing store for below compliance, amounts that add up). A finding that fails keeps its finding and amount but gets the exception EVIDENCE_CHECK_FAILED, so it can only go to a person, never be auto-filed.
+use_when:
+  - A system acts on its own and every action must cite evidence that exists and supports it.
+  - A failed check must only ever make a case safer (to a person), never less safe.
+not_for:
+  - Deciding the finding; apply_finding_rules does that.
+  - Judging whether a finding is correct beyond its own evidence; this checks citations, not truth.
+inputs:
+  - name: findings
+    type: list[Finding]
+    description: Findings with their evidence.
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms, used to work out which file should have decided.
+outputs:
+  - name: findings
+    type: list[Finding]
+    description: The same findings; failures carry the exception EVIDENCE_CHECK_FAILED and the list of problems.
+  - name: failed
+    type: int
+    description: How many findings failed the check.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - documents agreements/
+  - clean.deductions
+  - clean.visits
+  - clean.stores
+  - kpi.store_month_compliance
+writes: []
+needs_approval: false
+settings:
+  folder:
+    default: agreements
+    description: The document folder holding the agreement files.
+  check_quotes:
+    default: true
+    description: Also check that every quote is found in the text it cites.
+use_case_types:
+  - process_automation
+  - analytics_automation
