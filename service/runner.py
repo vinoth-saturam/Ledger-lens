@@ -53,6 +53,7 @@ _STEP_LINE = re.compile(r"^\[(\d+)/(\d+)\] (\S+)")
 HISTORY_FILE = "dispute_history.csv"
 MAX_DECISIONS = 200
 SAMPLE_ITEMS = 3
+SAMPLE_INNER = 50  # lists inside a shown record, so a record is not seen cut short
 SAMPLE_TEXT = 300
 
 
@@ -265,13 +266,20 @@ def _dump(output: BaseModel | None) -> dict[str, Any]:
     return {} if output is None else output.model_dump(mode="json")
 
 
-def _cut(value: Any) -> Any:
-    """A few items of every list and mapping, so a step's output can be looked at."""
+def _cut(value: Any, depth: int = 0) -> Any:
+    """The first few records of each of a step's outputs, each shown whole. Whatever is
+    left out says how much, so a preview is never mistaken for the data."""
+    keep = SAMPLE_ITEMS if depth == 1 else SAMPLE_INNER
     if isinstance(value, list):
-        return [_cut(v) for v in value[:SAMPLE_ITEMS]]
+        shown = [_cut(v, depth + 1) for v in value[:keep]]
+        if len(value) > keep:
+            shown.append(f"... {len(value) - keep} more not shown")
+        return shown
     if isinstance(value, dict):
-        keys = list(value)[: SAMPLE_ITEMS * 8]
-        return {k: _cut(value[k]) for k in keys}
+        out = {k: _cut(value[k], depth + 1) for k in list(value)[:keep]}
+        if len(value) > keep:
+            out["..."] = f"{len(value) - keep} more not shown"
+        return out
     if isinstance(value, str) and len(value) > SAMPLE_TEXT:
         return value[:SAMPLE_TEXT] + "..."
     return value

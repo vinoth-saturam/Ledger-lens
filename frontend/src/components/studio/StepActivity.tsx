@@ -8,12 +8,14 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
+import { Spinner } from "@/components/ui/spinner";
+import { blockTypes } from "@/data/studio-mock";
 import { activity, api, onActivity, type StepDetail } from "@/lib/backend";
 import { modeName, stateTone, when } from "@/lib/format";
-import { ChevronRightIcon, MailIcon, PlayIcon } from "@/lib/icons";
+import { ChevronRightIcon, CircleCheckIcon, MailIcon, PlayIcon, SkipIcon } from "@/lib/icons";
+import { runUpTo, useProgress, type Progress } from "@/lib/progress";
 import { flush, useCaseId } from "@/lib/spec";
 import { fmtMs } from "@/lib/useTestRuns";
-import { refresh } from "@/lib/workspace";
 import { Icon } from "./Icon";
 
 const stamp = () => {
@@ -70,21 +72,39 @@ function Lines({ items }: { items: string[] }) {
   );
 }
 
+/** Each step the run takes: waiting, running, done with its time, or why it did not run */
+function ProgressList({ progress }: { progress: Progress }) {
+  const done = progress.rows.filter((r) => r.state === "done").length;
+  return (
+    <>
+      <p className="small" role="status">
+        {progress.finished
+          ? progress.error
+            ? `Stopped: ${progress.error}`
+            : `Finished: ${done} of ${progress.rows.length} steps ran${progress.runId ? ` (run ${progress.runId})` : ""}.`
+          : `Running: ${done} of ${progress.rows.length} steps done.`}
+      </p>
+      <ol className="runs__steps progress">
+        {progress.rows.map((r) => (
+          <li key={r.step} className="runs__step" data-status={r.state} title={r.error}>
+            {r.state === "running" ? <Spinner size={14} label="Running" /> : r.state === "done" ? <Icon icon={CircleCheckIcon} className="runs__ok" /> : r.state === "skipped" ? <Icon icon={SkipIcon} className="runs__skip" /> : <span className="runs__queued" aria-hidden />}
+            <span className="small">{blockTypes[`sg-${r.step}`]?.title ?? r.step}</span>
+            <span className="runs__grow" />
+            <span className="muted small mono">{r.state === "done" ? (r.ms != null ? fmtMs(r.ms) : "Done") : r.state === "running" ? "Running…" : r.state === "queued" ? "Waiting" : "Not run"}</span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
 export function StepActivity({ stepId, detail }: { stepId: string; detail: StepDetail | null | undefined }) {
   const latest = useSyncExternalStore(onActivity, () => activity().latest);
-  const [error, setError] = useState("");
-  const [starting, setStarting] = useState(false);
-  const busy = starting || latest?.state === "running" || latest?.state === "queued";
-
-  const run = () => {
-    setStarting(true);
-    setError("");
-    void flush()
-      .then(() => api(`/studio/test-run?useCase=${useCaseId()}&until=${stepId}`, "POST"))
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .then(refresh)
-      .finally(() => setStarting(false));
-  };
+  const progress = useProgress();
+  const going = !!progress && !progress.finished;
+  const busy = going || latest?.state === "running" || latest?.state === "queued";
+  // The run just watched, while it is this step's
+  const shown = progress && progress.rows.some((r) => r.step === stepId) ? progress : null;
 
   return (
     <section className="psec" aria-label="Last run">
@@ -93,11 +113,11 @@ export function StepActivity({ stepId, detail }: { stepId: string; detail: StepD
         {detail && <Badge tone={stateTone(detail.status)} dot>{detail.status}</Badge>}
       </header>
       <div className="psec__body">
-        <Button variant="secondary" size="sm" icon={<Icon icon={PlayIcon} />} loading={busy} onClick={run}>
+        <Button variant="secondary" size="sm" icon={<Icon icon={PlayIcon} />} loading={busy} onClick={() => void runUpTo(stepId)}>
           Run up to this step
         </Button>
         <p className="muted small">A dry run on the active dataset. Nothing is filed or sent.</p>
-        {error && <p className="small runs__err" role="alert">{error}</p>}
+        {shown && <ProgressList progress={shown} />}
         {detail === null && <p className="muted small">This step hasn't run yet.</p>}
         {detail && (
           <>

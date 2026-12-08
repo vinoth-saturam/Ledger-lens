@@ -334,7 +334,8 @@ def test_one_step_can_be_run_and_looked_at(world: dict[str, Any]) -> None:
     detail = ok(admin.get(url))["detail"]
     assert detail["status"] == "ok" and detail["run"]["mode"] == "step"
     assert detail["output"]["counts"]["matches"] > 0
-    assert len(detail["output"]["sample"]["matches"]) == 3
+    shown = detail["output"]["sample"]["matches"]
+    assert len(shown) == 4 and shown[-1].endswith("more not shown")
     now = ok(admin.get(f"/api/studio/activity?useCase={ident}"))
     # A partial run is not a test run and gives no report.
     assert now["testRuns"] == [] and now["report"]["source"] is None

@@ -25,6 +25,7 @@ import { ManageView } from "@/components/studio/ManageView";
 import { ConfigureView, DeploymentsView, KpisView, MonitorView } from "@/components/studio/Places";
 import { StageToast, watchFor, type Watch } from "@/components/studio/StageToast";
 import { api } from "@/lib/backend";
+import { clearProgress, useProgress } from "@/lib/progress";
 import { takePlace } from "@/lib/place";
 import { refresh } from "@/lib/workspace";
 import { blockersOf, stageOf } from "@/lib/lifecycle";
@@ -145,9 +146,17 @@ function Studio({ spec }: { spec: Spec }) {
   const runState: Record<string, RunState> = {};
   const runMs: Record<string, number> = {};
   for (const [id, s] of Object.entries(tests.stepState)) {
-    if (s.status === "queued") continue;
     runState[id] = s.status;
     if (s.status === "done" && s.ms != null) runMs[id] = s.ms;
+  }
+  // A "Run up to this step" takes over the cards it runs
+  const progress = useProgress();
+  for (const row of progress?.rows ?? []) {
+    const node = flow.graph.nodes.find((n) => n.type === `sg-${row.step}`);
+    if (!node) continue;
+    runState[node.id] = row.state;
+    delete runMs[node.id];
+    if (row.ms != null) runMs[node.id] = row.ms;
   }
   const selectedNode = flow.graph.nodes.find((n) => n.id === flow.selected) ?? null;
   // Picking a step shows its properties – but a step the Assistant just added keeps you in the Assistant
@@ -186,6 +195,7 @@ function Studio({ spec }: { spec: Spec }) {
     setValidated(true);
     setRunOpen(true);
     setRunTab("runs");
+    clearProgress();
     tests.start();
   };
 

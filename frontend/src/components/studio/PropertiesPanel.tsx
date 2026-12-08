@@ -268,7 +268,7 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
                 <CodeBlock code={out.schema} language="json" wrap maxHeight={320} />
               ) : real ? (
                 <>
-                  <p className="muted small">{`How many of each, and the first few, from run ${detail!.run.id}.`}</p>
+                  <p className="muted small">{`A preview from run ${detail!.run.id}: the counts are of everything, then the first 3 records. The next step gets them all.`}</p>
                   <CodeBlock code={real} language="json" wrap maxHeight={320} copyable />
                 </>
               ) : (
