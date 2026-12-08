@@ -8,7 +8,7 @@
  * 3 Subject areas and 4 Compose the flow happen in the Studio's left panel and canvas.
  * The Assistant sits on the right, as in the Studio: it reads the setup (src/lib/setupAssistant.ts) and proposes the
  * kind, the area, field values or a draft from a description, which you apply.
- * Nothing runs from here: it only writes the spec, kept as a draft in this browser (src/lib/spec.ts).
+ * Nothing runs from here: it only writes the spec, kept while you stay in the app; a refresh starts it empty (src/lib/spec.ts).
  */
 import { useState, type KeyboardEvent } from "react";
 

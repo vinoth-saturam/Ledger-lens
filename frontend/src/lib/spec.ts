@@ -1,6 +1,6 @@
 /*
- * The use case. The start screen in progress is kept as a draft in this browser; once finished, the use case lives
- * in the service's database, and this browser keeps a copy of it.
+ * The use case. The start screen in progress is kept while you move around the app, and starts empty again when the
+ * page is refreshed; once finished, the use case lives in the service's database, and this browser keeps a copy of it.
  *
  * `intake` is the start screen in progress (pick a kind, then define it). Finishing it turns it into the `spec`,
  * which the Studio opens: the kind, business area, the intake's values, the subject areas picked in the left panel,
@@ -80,6 +80,9 @@ function write(next: Store) {
   cache = { raw, store: next };
   listeners.forEach((l) => l());
 }
+
+// A refresh starts the setup screen empty: drop what was typed before this page load
+if (read().intake) write({ ...read(), intake: null });
 
 export function useUseCase(): Store {
   return useSyncExternalStore((l) => {
