@@ -538,3 +538,59 @@ def test_tool_results_are_capped() -> None:
         ledger.args_model.model_validate({"retailer_id": "R01", "month": MONTH})
     )
     assert len(rows) == 6 and "more rows" in str(rows[-1])
+
+
+def test_a_call_for_another_retailer_is_refused_and_counted() -> None:
+    model = FakeModel(
+        [
+            call("list_deductions", retailer_id="R02", month=MONTH),
+            final(decision="handoff", reason="could not"),
+        ]
+    )
+    out = run([finding("D0001")], [unclear_match()], model)
+    assert "not allowed" in model.seen[1][-1].content
+    assert out.blocked_calls == 1
+    assert "1 out-of-scope tool calls blocked" in out.summary
+
+
+def test_calls_inside_the_case_are_not_refused() -> None:
+    model = FakeModel(
+        [
+            call("get_visits", store_id="S014", month=MONTH),
+            call("get_agreement", agreement_id="A002"),
+            call("get_compliance", agreement_id="A001", month=MONTH),
+            final(decision="handoff", reason="could not"),
+        ]
+    )
+    out = run([finding("D0001")], [unclear_match()], model)
+    assert out.blocked_calls == 0
+    assert "not allowed" not in model.seen[3][-1].content
+
+
+def test_another_month_and_an_agreement_outside_the_case_are_refused() -> None:
+    model = FakeModel(
+        [
+            call("get_visits", store_id="S014", month="2026-04"),
+            call("get_agreement", agreement_id="A777"),
+            final(decision="handoff", reason="could not"),
+        ]
+    )
+    out = run([finding("D0001")], [unclear_match()], model)
+    assert out.blocked_calls == 2
+
+
+def test_with_permissions_off_the_same_call_runs() -> None:
+    model = FakeModel(
+        [
+            call("list_deductions", retailer_id="R02", month=MONTH),
+            final(decision="handoff", reason="could not"),
+        ]
+    )
+    out = run(
+        [finding("D0001")],
+        [unclear_match()],
+        model,
+        settings={"permissions": False},
+    )
+    assert out.blocked_calls == 0
+    assert "not allowed" not in model.seen[1][-1].content

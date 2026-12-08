@@ -21,7 +21,7 @@ from contract.agent import Agent
 from contract.block import Block, BlockContext, BlockResult
 from contract.graph import Graph, GraphFile
 
-from .tools import CallGuard, build_tools
+from .tools import CallGuard, Policy, Scope, build_tools
 
 EvidenceSource = Literal["deductions", "visits", "stores", "agreements"]
 MatchMethod = Literal[
@@ -115,6 +115,7 @@ class ReviewUnclearCasesOutput(BaseModel):
     fallbacks: int = 0
     unclear: int = 0
     asked: int = 0
+    blocked_calls: int = 0
     summary: str = ""
 
 
@@ -122,6 +123,7 @@ class ReviewUnclearCasesSettings(BaseModel):
     max_agent_cases: int = 20
     max_steps: int = 8
     max_rows: int = 25
+    permissions: bool = True
 
 
 class OverrideProposal(BaseModel):
@@ -269,7 +271,7 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
         handoffs: list[AnalystHandoff] = []
         store_overrides: list[StoreOverride] = []
         resolved: list[str] = []
-        capped = fallbacks = asked = 0
+        capped = fallbacks = asked = blocked_calls = 0
 
         def hand_off(did: str, why_code: HandoffReason, why: str) -> None:
             handoffs.append(
@@ -332,16 +334,29 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
                     continue
                 asked += 1
                 guard = CallGuard()
+                policy = Policy(
+                    case_scope(f, matches.get(did), row, ctx),
+                    ctx.store,
+                    enabled=settings.permissions,
+                )
                 agent: Agent[CaseAnswer] = Agent(
                     ctx.model,
                     system=system,
                     tools=build_tools(
-                        ctx.store, views, graph, guard, max_rows=settings.max_rows
+                        ctx.store,
+                        views,
+                        graph,
+                        guard,
+                        max_rows=settings.max_rows,
+                        policy=policy,
                     ),
                     answer_model=CaseAnswer,
                     max_steps=settings.max_steps,
                 )
                 run = agent.run(case_text(f, matches.get(did), row, ctx))
+                blocked_calls += len(policy.blocked)
+                for line in policy.blocked:
+                    ctx.decide(did, "call blocked", line[:300])
                 for s in run.transcript:
                     ctx.decide(did, f"step {s.step}: {s.tool}", s.thought[:200])
                 if run.answer is None:
@@ -374,7 +389,8 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
         summary = (
             f"{len(unclear)} unclear cases: {len(resolved)} settled by the agent, "
             f"{len(handoffs)} handed to the analyst "
-            f"({capped} over the cap, {fallbacks} model fallbacks)"
+            f"({capped} over the cap, {fallbacks} model fallbacks); "
+            f"{blocked_calls} out-of-scope tool calls blocked"
         )
         ctx.note(summary)
         return ctx.result(
@@ -387,9 +403,32 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
                 fallbacks=fallbacks,
                 unclear=len(unclear),
                 asked=asked,
+                blocked_calls=blocked_calls,
                 summary=summary,
             )
         )
+
+
+def case_scope(
+    f: FindingRef, match: Match | None, row: dict[str, Any], ctx: BlockContext
+) -> Scope:
+    """The agreements and stores one case may read: its candidates or settled match."""
+    ids: set[str] = set(f.agreement_ids)
+    if match is not None:
+        ids |= set(match.candidates if match.unclear else match.agreement_ids)
+        ids |= set(match.agreement_ids)
+    stores = {s for s in str(row["stores_cited"] or "").split("|") if s}
+    if ids:
+        marks = ", ".join("?" for _ in ids)
+        for r in ctx.store.query(
+            "SELECT DISTINCT store_id FROM kpi.store_month_compliance "
+            f"WHERE month = ? AND agreement_id IN ({marks})",
+            [row["month"], *sorted(ids)],
+        ):
+            stores.add(str(r["store_id"]))
+    return Scope(
+        str(row["retailer_id"]), str(row["month"]), frozenset(ids), frozenset(stores)
+    )
 
 
 def case_text(

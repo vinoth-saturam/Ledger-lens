@@ -393,6 +393,18 @@ def injection_section(data_dir: Path) -> list[str]:
     return [f"#{line}" if line.startswith("# ") else line for line in report]
 
 
+def permissions_section(data_dir: Path) -> list[str]:
+    """Out-of-scope tool calls and answers, with and without the permission hooks."""
+    from research.experiments import real_model, unsafe_calls
+
+    world = real_model.build_world(data_dir)
+    report = unsafe_calls.format_report(
+        unsafe_calls.run_all(world, unsafe_calls.load_attempts()),
+        unsafe_calls.legit_refused(world),
+    )
+    return [f"#{line}" if line.startswith("# ") else line for line in report]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data" / "out")
