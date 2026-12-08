@@ -40,14 +40,14 @@ steps:
     block: compute_compliance_kpis
     inputs: {agreements: $agreements.agreements, note_flags: $notes.note_flags}
 
-  # 8-9. Match each deduction to its agreement(s). The model (step 9) is off unless use_model is true.
+  # 8-9. Match each deduction to its agreement(s). Step 9 asks the model only about unclear matches.
   - id: match
     block: match_deductions
     inputs: {agreements: $agreements.agreements, unreadable: $agreements.unreadable}
   - id: refs
     block: read_deduction_references
     inputs: {matches: $match.matches, agreements: $agreements.agreements}
-    settings: {use_model: false}
+    settings: {use_model: true}      # uses the model from .env; with none configured it passes matches on unchanged
 
   # 10. The seven finding rules, in order.
   - id: rules
