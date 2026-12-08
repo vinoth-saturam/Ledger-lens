@@ -1,10 +1,10 @@
 # Scorecard
 
 - Data: `data/out`
-- Generated: 2026-12-08 15:05 UTC
+- Generated: 2026-12-08 15:57 UTC
 - Run: ok, 18 steps
 - Statement 3, seed 42; results statement 3
-- Cost $0.0000, 0 model calls, 3.9s
+- Cost $0.0000, 0 model calls, 3.4s
 
 | Record type | Measure | Value |
 |---|---|---|
@@ -73,13 +73,13 @@ Time and cost per step:
 
 | Step (block) | Seconds | Share of run | Model tokens | Cost (USD) |
 |---|---|---|---|---|
-| load (load_tables) | 1.22 | 33% | 0 | 0.0000 |
-| kpis (compute_compliance_kpis) | 0.95 | 26% | 0 | 0.0000 |
-| notes (classify_rep_notes) | 0.69 | 19% | 0 | 0.0000 |
-| parse (parse_agreement_terms) | 0.18 | 5% | 0 | 0.0000 |
-| outcomes (record_dispute_outcomes) | 0.17 | 5% | 0 | 0.0000 |
-| 13 other steps | 0.47 | 13% | 0 | 0.0000 |
-| **whole run** | 3.68 | 100% | | |
+| load (load_tables) | 1.12 | 35% | 0 | 0.0000 |
+| kpis (compute_compliance_kpis) | 0.85 | 26% | 0 | 0.0000 |
+| notes (classify_rep_notes) | 0.57 | 18% | 0 | 0.0000 |
+| outcomes (record_dispute_outcomes) | 0.15 | 5% | 0 | 0.0000 |
+| parse (parse_agreement_terms) | 0.12 | 4% | 0 | 0.0000 |
+| 13 other steps | 0.40 | 12% | 0 | 0.0000 |
+| **whole run** | 3.21 | 100% | | |
 
 No model calls in this run, so there are no call or agent-step spans.
 
@@ -96,14 +96,14 @@ No model calls in this run, so there are no call or agent-step spans.
 
 How wrong matches flow into findings (the finding rules run on each method's matches):
 
-| Data | Method | Wrong matches | ...still a right finding | Planted with right finding | Valid wrongly disputed |
-|---|---|---|---|---|---|
-| clean | A exact keys | 0 | 0 | 120/120 | 0/455 |
-| clean | B fuzzy | 129 | 0 | 106/120 | 127/455 |
-| clean | D hybrid | 0 | 0 | 119/120 | 13/455 |
-| noisy | A exact keys | 23 | 2 | 100/120 | 2/455 |
-| noisy | B fuzzy | 199 | 1 | 73/120 | 201/455 |
-| noisy | D hybrid | 13 | 2 | 99/120 | 41/455 |
+| Data | Method | Wrong matches | ...still a right finding | Planted with right finding | Valid found invalid or partial | Valid held for the analyst |
+|---|---|---|---|---|---|---|
+| clean | A exact keys | 0 | 0 | 120/120 | 0/455 | 0/455 |
+| clean | B fuzzy | 129 | 0 | 106/120 | 0/455 | 127/455 |
+| clean | D hybrid | 0 | 0 | 119/120 | 0/455 | 13/455 |
+| noisy | A exact keys | 23 | 2 | 100/120 | 2/455 | 0/455 |
+| noisy | B fuzzy | 199 | 1 | 73/120 | 2/455 | 199/455 |
+| noisy | D hybrid | 13 | 2 | 99/120 | 2/455 | 39/455 |
 
 No model was used: C is not run here, and D's model step did not run, so D leaves its unresolved deductions unclear. Run with --live for the model.
 The noisy set is the same deductions with synthetic typing errors in the id or code; it is a stress test, not the judges' data.
@@ -219,15 +219,60 @@ Scripted agent: it makes the calls an investigating agent would make and answers
 
 ## T4: tracing, one problem found and fixed
 
-The trace above shows one step taking most of the run: compute_compliance_kpis wrote its tables one row at a time from Python.
+The first traces showed one step taking about three quarters of the run: compute_compliance_kpis wrote its tables one row at a time from Python. Run health above shows the trace after the fix.
 
 | compute_compliance_kpis | Seconds | Rows written |
 |---|---|---|
-| before: row by row | 8.60 | 8106 |
-| after: bulk write | 0.90 | 8106 |
+| before: row by row | 9.54 | 8106 |
+| after: bulk write | 0.84 | 8106 |
 
-9.6x faster. Every table the step writes is identical (rows and column types).
+11.4x faster. Every table the step writes is identical (rows and column types).
 
 ## Real-model results (saved runs)
 
-No saved real-model results in research/experiments/live/.
+### Real-model run: azure:gpt-6.2-sol
+
+#### refs
+
+- 5 forced cases: 5 right, 0 wrong, 0 left unclear
+- 5 model calls, $0.0225
+
+#### agent
+
+- 5 forced cases: 5 right, 0 wrong, 0 left unclear
+- handoffs: none
+- tool calls: final_answer x5, get_agreement x10, get_deduction x5, graph_neighbors x10
+- knowledge graph calls: 10
+- 30 model calls, $0.3694
+
+
+### Context management on a real model (azure:gpt-6.2-sol), 8 Dec 2026
+
+`python -m research.experiments.context --data-dir data/out --live --limit 10` on seed 42: 10 forced hard cases, one run, placeholder price. One run only, so no spread.
+
+| Arm | Cases | Right | Wrong | Unresolved | Model calls | Input tokens | Output tokens | Tokens per case | Cost (USD) | vs ondemand |
+|---|---|---|---|---|---|---|---|---|---|---|
+| upfront | 10 | 10 | 0 | 0 | 60 | 308233 | 2460 | 31069 | 1.6027 | 2.22x |
+| ondemand | 10 | 10 | 0 | 0 | 60 | 137451 | 2351 | 13980 | 0.7460 | 1.00x |
+| compact | 10 | 10 | 0 | 0 | 60 | 126918 | 2227 | 12914 | 0.6903 | 0.92x |
+
+Real model: tokens and cost are the provider's counts at the configured price; accuracy is against the true agreement of each forced case.
+total $3.0390 of $10.00
+
+### Matching methods on a real model (azure:gpt-6.2-sol), 8 Dec 2026
+
+`python -m research.experiments.matching --data-dir data/out --live --hand-only --runs 3` on seed 42: the 100 hand-matched deductions, 3 model runs. Costs are at the placeholder price (no `MODEL_PRICE_PER_MTOK`); total $5.8711 of $10.00.
+
+| Data | Method | Right (all) | Right (with an agreement) | Right (hand-matched 100) | Left unclear | Model calls | Cost (USD) |
+|---|---|---|---|---|---|---|---|
+| clean | A exact keys | 100/100 (100.0%) | 96/96 (100.0%) | 100/100 (100.0%) | 0 | 0 | 0.0000 |
+| clean | B fuzzy | 56/100 (56.0%) | 55/96 (57.3%) | 56/100 (56.0%) | 6 | 0 | 0.0000 |
+| clean | C model | 73/100 (73.0%) | 73/96 (76.0%) (runs 76.0% to 76.0%) | 73/100 (73.0%) | 26 | 100 | 0.9060 |
+| clean | D hybrid | 95/100 (95.0%) | 94/96 (97.9%) (runs 97.9% to 97.9%) | 95/100 (95.0%) | 5 | 6 | 0.0559 |
+| noisy | A exact keys | 91/100 (91.0%) | 87/96 (90.6%) | 91/100 (91.0%) | 0 | 0 | 0.0000 |
+| noisy | B fuzzy | 42/100 (42.0%) | 41/96 (42.7%) | 42/100 (42.0%) | 8 | 0 | 0.0000 |
+| noisy | C model | 70/100 (70.0%) | 70/96 (72.9%) (runs 71.9% to 72.9%) | 70/100 (70.0%) | 27 | 100 | 0.9197 |
+| noisy | D hybrid | 89/100 (89.0%) | 88/96 (91.7%) (runs 91.7% to 91.7%) | 89/100 (89.0%) | 6 | 8 | 0.0755 |
+
+How model errors flow into findings is not measured: this run scored the finding rules on the 100 deductions alone, which hides duplicates, and the model answers were not saved. The harness is fixed since.
+

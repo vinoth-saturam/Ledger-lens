@@ -297,7 +297,14 @@ def tally(preds: dict[str, Pred], truth: dict[str, list[str]]) -> dict[str, int]
 def flow(
     world: World, preds: dict[str, Pred], key: dict[str, dict[str, Any]]
 ) -> dict[str, int]:
-    """Run the finding rules on this method's matches; score the findings against the key."""
+    """Run the finding rules on this method's matches; score the findings against the key.
+
+    A duplicate is judged against every other deduction, so when only some deductions are
+    scored (`--hand-only`) the others keep their exact-key match."""
+    others = [
+        r for r in deduction_rows(world, "clean") if r["deduction_id"] not in preds
+    ]
+    every = {**(predict("A", others, world, None) if others else {}), **preds}
     matches = [
         {
             "deduction_id": did,
@@ -306,7 +313,7 @@ def flow(
             "method": "none",
             "unclear": p.unclear,
         }
-        for did, p in preds.items()
+        for did, p in every.items()
     ]
     out = (
         ApplyFindingRules()
@@ -335,7 +342,14 @@ def flow(
         "valid_disputed": sum(
             1
             for k in valid
-            if got.get(k["deduction_id"], {}).get("finding") not in ("valid", None)
+            if got.get(k["deduction_id"], {}).get("finding") in PLANTED
+            and not preds[k["deduction_id"]].unclear
+        ),
+        "valid_held": sum(
+            1
+            for k in valid
+            if preds[k["deduction_id"]].unclear
+            or got.get(k["deduction_id"], {}).get("finding") not in ("valid", *PLANTED)
         ),
         "wrong_matches": len(wrong),
         "wrong_but_finding_right": sum(
@@ -449,8 +463,8 @@ def format_report(results: list[Result], runs: int = 1) -> list[str]:
         "",
         "How wrong matches flow into findings (the finding rules run on each method's matches):",
         "",
-        "| Data | Method | Wrong matches | ...still a right finding | Planted with right finding | Valid wrongly disputed |",
-        "|---|---|---|---|---|---|",
+        "| Data | Method | Wrong matches | ...still a right finding | Planted with right finding | Valid found invalid or partial | Valid held for the analyst |",
+        "|---|---|---|---|---|---|---|",
     ]
     for dataset in DATASETS:
         for method in METHODS:
@@ -461,7 +475,7 @@ def format_report(results: list[Result], runs: int = 1) -> list[str]:
             lines.append(
                 f"| {dataset} | {method} {NAMES[method]} | {f['wrong_matches']} | "
                 f"{f['wrong_but_finding_right']} | {f['planted_right']}/{f['planted']} | "
-                f"{f['valid_disputed']}/{f['valid']} |"
+                f"{f['valid_disputed']}/{f['valid']} | {f['valid_held']}/{f['valid']} |"
             )
     ran_model = any(r.method in ("C", "D") and r.calls for r in results)
     lines.append("")
