@@ -20,8 +20,12 @@ failed step still leaves a results.json marked "complete": false.
 from __future__ import annotations
 
 import argparse
+import csv
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from contract.scoring import (
     accuracy,
@@ -41,7 +45,238 @@ SCORECARD = ROOT / "research" / "scorecard.md"
 # Id fields per record type: the ones your statement page names under "Answer key"
 # (for example {"deductions": ["deduction_id"]}). Records are paired on these, the
 # same way the judges' scorer pairs them. A record type missing here is not scored.
-ID_FIELDS: dict[str, list[str]] = {}
+ID_FIELDS: dict[str, list[str]] = {"deductions": ["deduction_id"]}
+
+# The statement's pass test, "Pass test" section: the thresholds and their wording.
+AMOUNT_TOLERANCE = 0.01
+PLANTED = ("invalid", "partial")
+TAGS = ("duplicate", "two_promotions", "missing_visits", "notes_contradict", "amended")
+
+
+@dataclass
+class Line:
+    """One line of the pass test."""
+
+    name: str
+    value: str
+    need: str
+    passed: bool
+    detail: str = ""
+
+
+def pct(part: int, whole: int) -> float:
+    return part / whole if whole else 0.0
+
+
+def amount_ok(key: Mapping[str, Any], got: Mapping[str, Any]) -> bool:
+    """The disputable amount is within 1% of the key's."""
+    expected = float(key.get("disputable_amount") or 0.0)
+    try:
+        predicted = float(got.get("disputable_amount") or 0.0)
+    except (TypeError, ValueError):
+        return False
+    if expected == 0.0:
+        return predicted == 0.0
+    return abs(predicted - expected) <= AMOUNT_TOLERANCE * abs(expected)
+
+
+def right_finding(key: Mapping[str, Any], got: Mapping[str, Any] | None) -> bool:
+    """The right finding and reason, with the amount within 1%."""
+    return (
+        got is not None
+        and got.get("finding") == key.get("finding")
+        and (got.get("reason") or "") == (key.get("reason") or "")
+        and amount_ok(key, got)
+    )
+
+
+def right_agreements(key: Mapping[str, Any], got: Mapping[str, Any] | None) -> bool:
+    return got is not None and set(got.get("agreement_ids") or []) == set(
+        key.get("agreement_ids") or []
+    )
+
+
+def auto_filed(got: Mapping[str, Any] | None) -> bool:
+    return got is not None and got.get("route") == "auto_filed"
+
+
+def read_rows(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+@dataclass
+class DataIndex:
+    """What exists in the data folder, for checking citations."""
+
+    ids: dict[str, set[str]]
+    deductions: dict[str, dict[str, str]]
+    visit_months: dict[str, str]
+
+
+def load_index(data_dir: Path) -> DataIndex:
+    deductions = {r["deduction_id"]: r for r in read_rows(data_dir / "deductions.csv")}
+    visits = read_rows(data_dir / "visits.csv")
+    return DataIndex(
+        ids={
+            "deductions": set(deductions),
+            "visits": {r["visit_id"] for r in visits},
+            "stores": {r["store_id"] for r in read_rows(data_dir / "stores.csv")},
+            "agreements": {p.stem for p in (data_dir / "agreements").glob("*.md")},
+        },
+        deductions=deductions,
+        visit_months={r["visit_id"]: r["date"][:7] for r in visits},
+    )
+
+
+def support_problems(
+    key: Mapping[str, Any],
+    got: Mapping[str, Any],
+    keys: Mapping[str, Mapping[str, Any]],
+    index: DataIndex,
+) -> list[str]:
+    """Why an automatic filing's citations do not support its finding (empty = fine).
+
+    Checked: every cited id exists, every matched agreement is cited, a duplicate cites
+    an earlier deduction of the same agreements and period, and a below_compliance
+    filing cites a visit in the deduction's period. The deciding amendment file for
+    dates, stores and fee is not checked: the answer key does not say which file decides.
+    """
+    cited = [
+        (str(e.get("source")), str(e.get("id"))) for e in got.get("evidence") or []
+    ]
+    if not cited:
+        return ["no evidence"]
+    problems = [
+        f"{source} {ident} does not exist"
+        for source, ident in cited
+        if ident not in index.ids.get(source, set())
+    ]
+    cited_agreements = {i for s, i in cited if s == "agreements"}
+    problems += [
+        f"agreement {aid} is not cited"
+        for aid in key.get("agreement_ids") or []
+        if aid not in cited_agreements
+    ]
+    did = str(key["deduction_id"])
+    mine = index.deductions.get(did)
+    reason = key.get("reason")
+    if reason == "duplicate" and mine is not None:
+        wanted = set(key.get("agreement_ids") or [])
+        earlier = [
+            i
+            for s, i in cited
+            if s == "deductions"
+            and i != did
+            and i in keys
+            and i in index.deductions
+            and set(keys[i].get("agreement_ids") or []) == wanted
+            and index.deductions[i]["period_start"] == mine["period_start"]
+            and (index.deductions[i]["date"], i) < (mine["date"], did)
+        ]
+        if not earlier:
+            problems.append("a duplicate does not cite the earlier deduction")
+    if reason == "below_compliance" and mine is not None:
+        month = mine["period_start"][:7]
+        if not any(
+            s == "visits" and index.visit_months.get(i) == month for s, i in cited
+        ):
+            problems.append("below_compliance cites no visit in the period")
+    return problems
+
+
+def pass_test(
+    key_records: Sequence[Mapping[str, Any]],
+    got_records: Sequence[Mapping[str, Any]],
+    data_dir: Path,
+) -> list[Line]:
+    """The five lines of the statement's pass test, as the judges define them."""
+    by_id = {str(r.get("deduction_id")): r for r in got_records}
+    keys = {str(k["deduction_id"]): k for k in key_records}
+    with_agreement = [k for k in key_records if k.get("agreement_ids")]
+    planted = [k for k in key_records if k.get("finding") in PLANTED]
+
+    def got(k: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        return by_id.get(str(k["deduction_id"]))
+
+    right_ag = sum(right_agreements(k, got(k)) for k in with_agreement)
+    right_f = sum(right_finding(k, got(k)) for k in planted)
+    right_auto = sum(right_finding(k, got(k)) and auto_filed(got(k)) for k in planted)
+    valid_filed = [
+        str(k["deduction_id"])
+        for k in key_records
+        if k.get("finding") == "valid" and auto_filed(got(k))
+    ]
+    auto_ids = [i for i, r in by_id.items() if auto_filed(r)]
+    index = load_index(data_dir)
+    unsupported: dict[str, list[str]] = {}
+    for ident in auto_ids:
+        k = keys.get(ident)
+        problems = (
+            ["not in the answer key"]
+            if k is None
+            else support_problems(k, by_id[ident], keys, index)
+        )
+        if problems:
+            unsupported[ident] = problems
+    sample = "; ".join(f"{i}: {p[0]}" for i, p in list(unsupported.items())[:3])
+    n_ag, n_pl = len(with_agreement), len(planted)
+    return [
+        Line(
+            "Right agreement_ids (deductions with an agreement)",
+            f"{pct(right_ag, n_ag):.1%} ({right_ag}/{n_ag})",
+            ">= 90%",
+            pct(right_ag, n_ag) >= 0.90,
+        ),
+        Line(
+            "Planted invalid/partial with right finding, reason and amount",
+            f"{pct(right_f, n_pl):.1%} ({right_f}/{n_pl})",
+            ">= 85%",
+            pct(right_f, n_pl) >= 0.85,
+        ),
+        Line(
+            "Planted invalid/partial filed automatically and right",
+            f"{pct(right_auto, n_pl):.1%} ({right_auto}/{n_pl})",
+            ">= 60%",
+            pct(right_auto, n_pl) >= 0.60,
+        ),
+        Line(
+            "Valid deductions filed automatically",
+            str(len(valid_filed)),
+            "0",
+            not valid_filed,
+            ", ".join(valid_filed[:5]),
+        ),
+        Line(
+            "Automatic filings whose evidence supports the finding",
+            f"{len(auto_ids) - len(unsupported)}/{len(auto_ids)}",
+            "all",
+            not unsupported,
+            sample,
+        ),
+    ]
+
+
+def tag_table(
+    key_records: Sequence[Mapping[str, Any]],
+    got_records: Sequence[Mapping[str, Any]],
+) -> list[str]:
+    """Markdown rows: how each tagged case was handled."""
+    by_id = {str(r.get("deduction_id")): r for r in got_records}
+    rows = [
+        "| Tag | Cases | agreement_ids | finding, reason, amount | auto-filed |",
+        "|---|---|---|---|---|",
+    ]
+    for tag in TAGS:
+        cases = [k for k in key_records if tag in (k.get("tags") or [])]
+        n = len(cases)
+        ag = sum(right_agreements(k, by_id.get(str(k["deduction_id"]))) for k in cases)
+        fr = sum(right_finding(k, by_id.get(str(k["deduction_id"]))) for k in cases)
+        auto = sum(auto_filed(by_id.get(str(k["deduction_id"]))) for k in cases)
+        rows.append(f"| {tag} | {n} | {pct(ag, n):.1%} | {pct(fr, n):.1%} | {auto} |")
+    return rows
 
 
 def main() -> None:
@@ -117,7 +352,18 @@ def main() -> None:
                     continue
                 score = accuracy(joined, field_name)
                 lines.append(f"| {record_type} | {field_name} accuracy | {score:.1%} |")
-        # TODO: add the measures your statement asks for (precision_recall, ...).
+        if "deductions" in key.records and "deductions" in results.records:
+            got_deductions = as_dicts(results.records["deductions"])
+            lines += ["", "## Pass test", ""]
+            lines += ["| Line | Value | Need | Result |", "|---|---|---|---|"]
+            for line in pass_test(key.records["deductions"], got_deductions, data_dir):
+                note = f" ({line.detail})" if line.detail else ""
+                lines.append(
+                    f"| {line.name} | {line.value} | {line.need} | "
+                    f"{'PASS' if line.passed else 'FAIL'}{note} |"
+                )
+            lines += ["", "## Cases it must handle", ""]
+            lines += tag_table(key.records["deductions"], got_deductions)
     args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {args.out}")
     if run.record.status == "failed":
