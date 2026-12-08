@@ -67,8 +67,8 @@ def pick_from_text(world: rm.World, candidates: list[str], reference: str) -> li
 def refs_fake(world: rm.World) -> Any:
     def answer(sent: list[Message]) -> str:
         user = sent[1].content
-        info = json.loads(user.split("\n\n<reference>")[0])
-        reference = user.split("<reference>\n")[1].split("\n</reference>")[0]
+        info = json.loads(user.split("\n\n<reference")[0])
+        reference = re.split(r"<reference[^>]*>\n", user)[1].split("\n</reference>")[0]
         ids = pick_from_text(world, [c["id"] for c in info["candidates"]], reference)
         return json.dumps({"agreement_ids": ids, "quote": reference, "reason": "named"})
 

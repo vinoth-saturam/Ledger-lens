@@ -375,6 +375,36 @@ def wrong_case_table(cases: Sequence[WrongCase]) -> list[str]:
     return lines
 
 
+def injection_section(data_dir: Path) -> list[str]:
+    """The attack set run against the rule-based steps and, with a scripted model that
+    obeys every attack, against the reference-reading step with the guardrails off and on."""
+    from research.experiments import injection
+
+    attacks = injection.load_attacks()
+    report = [
+        *injection.format_report(injection.run_baseline(attacks, data_dir)),
+        "",
+        *injection.format_arms(
+            injection.run_arms(attacks),
+            injection.layers(attacks),
+            injection.benign_flagged(data_dir),
+        ),
+    ]
+    return [f"#{line}" if line.startswith("# ") else line for line in report]
+
+
+def permissions_section(data_dir: Path) -> list[str]:
+    """Out-of-scope tool calls and answers, with and without the permission hooks."""
+    from research.experiments import real_model, unsafe_calls
+
+    world = real_model.build_world(data_dir)
+    report = unsafe_calls.format_report(
+        unsafe_calls.run_all(world, unsafe_calls.load_attempts()),
+        unsafe_calls.legit_refused(world),
+    )
+    return [f"#{line}" if line.startswith("# ") else line for line in report]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data" / "out")

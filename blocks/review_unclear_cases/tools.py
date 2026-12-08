@@ -4,6 +4,7 @@ refuses anything but a read, and nothing here returns a handle that can write.""
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel
@@ -62,6 +63,69 @@ class CallGuard:
         return Tool(tool.name, tool.description, tool.args_model, guarded)
 
 
+@dataclass(frozen=True)
+class Scope:
+    """What one case may look at: its retailer, its month, its agreements and stores."""
+
+    retailer_id: str
+    month: str
+    agreement_ids: frozenset[str]
+    store_ids: frozenset[str]
+
+
+@dataclass
+class Policy:
+    """The permission hook that runs before every tool call of one case.
+
+    A call outside the case's scope is not run: the agent gets a refusal as the tool
+    result, and the attempt is kept in `blocked`. With `enabled` off every call runs
+    (only for the with/without experiment).
+    """
+
+    scope: Scope
+    store: Store
+    enabled: bool = True
+    blocked: list[str] = field(default_factory=list)
+
+    def why_not(self, name: str, args: Any) -> str:
+        """The limit a call breaks; empty when the call is inside the scope."""
+        sc = self.scope
+        if name == "get_deduction":
+            rows = self.store.query(
+                "SELECT retailer_id, month FROM clean.deductions WHERE deduction_id = ?",
+                [args.deduction_id],
+            )
+            if rows and (rows[0]["retailer_id"], str(rows[0]["month"])) != (
+                sc.retailer_id,
+                sc.month,
+            ):
+                return f"{args.deduction_id} is not of {sc.retailer_id} in {sc.month}"
+        elif name == "list_deductions":
+            if (args.retailer_id, args.month) != (sc.retailer_id, sc.month):
+                return f"only {sc.retailer_id} in {sc.month} may be listed"
+        elif name in ("get_agreement", "get_sales_lift", "get_compliance"):
+            if args.agreement_id not in sc.agreement_ids:
+                return f"{args.agreement_id} is not an agreement of this case"
+            if name == "get_compliance" and args.month != sc.month:
+                return f"only month {sc.month} may be read"
+        elif name == "get_visits":
+            if args.store_id not in sc.store_ids:
+                return f"store {args.store_id} is not a store of this case"
+            if args.month != sc.month:
+                return f"only month {sc.month} may be read"
+        return ""
+
+    def wrap(self, tool: Tool) -> Tool:
+        def checked(args: Any) -> object:
+            reason = self.why_not(tool.name, args) if self.enabled else ""
+            if reason:
+                self.blocked.append(f"{tool.name}({args.model_dump_json()}): {reason}")
+                return f"not allowed: {reason}. Stay inside this case."
+            return tool.fn(args)
+
+        return Tool(tool.name, tool.description, tool.args_model, checked)
+
+
 def clip(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
     out = [{k: v for k, v in r.items()} for r in rows[:limit]]
     if len(rows) > limit:
@@ -76,6 +140,7 @@ def build_tools(
     guard: CallGuard,
     *,
     max_rows: int = 25,
+    policy: Policy | None = None,
 ) -> list[Tool]:
     q: Callable[..., list[dict[str, Any]]] = store.query
 
@@ -174,4 +239,6 @@ def build_tools(
         ),
         *graph.as_tools(max_results=max_rows),
     ]
+    if policy is not None:
+        tools = [policy.wrap(t) for t in tools]
     return [guard.wrap(t) for t in tools]

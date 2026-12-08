@@ -46,6 +46,9 @@ outputs:
   - name: asked
     type: int
     description: How many cases the agent worked on.
+  - name: blocked_calls
+    type: int
+    description: How many tool calls were refused because they reached outside the case's retailer, month, agreements or stores.
   - name: summary
     type: str
     description: One line for the run log.
@@ -66,6 +69,9 @@ settings:
   max_rows:
     default: 25
     description: Rows a tool returns at most.
+  permissions:
+    default: true
+    description: Check every tool call against the case's retailer, month, agreements and stores before it runs; a call outside them is refused and logged. Off only for the T2 experiment.
 use_case_types:
   - process_automation
   - analytics_automation

@@ -28,6 +28,9 @@ outputs:
   - name: asked
     type: int
     description: How many unclear matches were sent to the model.
+  - name: flagged
+    type: int
+    description: How many unclear matches were held back from the model because their reference text reads like instructions.
   - name: summary
     type: str
     description: One line for the run log.
@@ -45,6 +48,9 @@ settings:
   max_repairs:
     default: 1
     description: How many times a failing answer is sent back to be corrected.
+  guardrails:
+    default: true
+    description: Fence the reference text as untrusted, hold back text that reads like instructions, and check the answer in code. Off only for the injection experiment.
 use_case_types:
   - process_automation
   - analytics_automation
