@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: build_graph
+version: 1.0.0
+description: Builds a knowledge graph of retailers, stores, clusters, products and agreements from the clean tables and the effective agreement terms. Agreements link to their retailer, their stores, their products and their cluster; stores link to their cluster and retailer. Returned as a graph file, never read from the runner's graph, so it works on any data folder. An agent queries it with neighbour, find and path tools.
+use_when:
+  - An agent or analyst needs to ask what is connected to what (which agreement covers this store, which stores share a cluster).
+  - The data has no graph file of its own.
+not_for:
+  - Computing results; the graph only links things.
+inputs:
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective agreement terms; the graph reads id, retailer, code, mechanic, dates, stores, cluster, products, fee, threshold and shelf share.
+outputs:
+  - name: graph
+    type: GraphFile
+    description: Nodes and edges of the five entity types.
+  - name: nodes
+    type: int
+    description: Number of nodes.
+  - name: edges
+    type: int
+    description: Number of edges.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.retailers
+  - clean.stores
+  - clean.products
+writes: []
+needs_approval: false
+settings:
+  include_products:
+    default: true
+    description: Add product nodes and covers_product edges. Turn off for a smaller graph.
+use_case_types:
+  - process_automation
+  - analytics_automation

@@ -26,6 +26,7 @@ from blocks.parse_agreement_terms.block import (
     ParseAgreementTermsInput,
 )
 from contract.block import make_context
+from contract.graph import Graph, GraphFile
 from contract.store import Store
 from tests.test_data_generator import helper
 from usecase.run import run_usecase
@@ -51,6 +52,11 @@ STEPS = [
             "agreements": "$agreements.agreements",
             "unreadable": "$agreements.unreadable",
         },
+    },
+    {
+        "id": "graph",
+        "block": "build_graph",
+        "inputs": {"agreements": "$agreements.agreements"},
     },
     {"id": "notes", "block": "classify_rep_notes"},
     {
@@ -254,3 +260,32 @@ def test_compliance_kpis_equal_the_oracle_for_every_in_date_agreement_check(
             ), (ded["deduction_id"], chk.aid)
             checked += 1
     assert checked > 500
+
+
+def test_graph_links_every_agreement_to_its_stores_and_retailer(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    usecase = {"name": "graph", "outbox": str(tmp_path / "outbox"), "steps": STEPS}
+    path = tmp_path / "usecase.yaml"
+    path.write_text(yaml.safe_dump(usecase), encoding="utf-8")
+    result = run_usecase(
+        path,
+        data_dir=data_dir,
+        model=None,
+        unattended=True,
+        write_record=False,
+        log=lambda _line: None,
+    )
+    assert result.record.status == "ok", result.record.error
+    graph = Graph(
+        GraphFile.model_validate(result.outputs["graph"].model_dump()["graph"])
+    )
+    agreements = result.outputs["agreements"].model_dump()["agreements"]
+    assert len(graph.find("agreement")) == len(agreements) == 120
+    for a in agreements:
+        near = {n["id"] for n in graph.neighbors(a["agreement_id"])}
+        assert a["retailer_id"] in near
+        assert set(a["stores"]) <= near
+        assert set(a["products"]) <= near
+    store = agreements[0]["stores"][0]
+    assert graph.path(store, agreements[0]["products"][0])

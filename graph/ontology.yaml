@@ -1,0 +1,50 @@
+# The ShelfGuard knowledge graph: what the nodes are and how they connect.
+# Built at run time by blocks/build_graph from the clean tables and the effective
+# agreement terms (the judged data has no graph file). tests keep this file and the block
+# in step.
+entities:
+  retailer:
+    id: "R03"
+    from: clean.retailers
+    props: [name]
+  store:
+    id: "S014"
+    from: clean.stores
+    props: [region, cluster]
+  cluster:
+    id: "R03-N1"
+    from: clean.stores (the cluster column)
+    props: [region]
+  product:
+    id: "P012"
+    from: clean.products
+    props: [brand, category, list_price]
+  agreement:
+    id: "A017"
+    from: effective agreement terms (after every amendment)
+    props: [promo_code, mechanic, start, end, monthly_fee, threshold_pct, shelf_share_pct, amendments, needs_review]
+relations:
+  in_cluster:
+    from: store
+    to: cluster
+    meaning: the store belongs to the cluster
+  of_retailer:
+    from: [store, cluster]
+    to: retailer
+    meaning: the store or cluster belongs to the retailer
+  with_retailer:
+    from: agreement
+    to: retailer
+    meaning: the agreement is with this retailer
+  covers_store:
+    from: agreement
+    to: store
+    meaning: the store is in the agreement's scope (a cluster is expanded to its stores)
+  covers_product:
+    from: agreement
+    to: product
+    meaning: the product is covered by the agreement
+  covers_cluster:
+    from: agreement
+    to: cluster
+    meaning: the agreement is written for a whole cluster
