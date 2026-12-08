@@ -413,6 +413,22 @@ def trace_section(record: RunRecord) -> list[str]:
     return trace.format_trace(trace.spans_from_record(record))
 
 
+def matching_section(data_dir: Path) -> list[str]:
+    """The research question: A exact keys, B fuzzy and D hybrid (no model) on the same
+    deductions, clean and noisy, against the answer key and the hand-matched 100."""
+    from research.experiments import matching, real_model
+
+    world = real_model.build_world(data_dir)
+    results = matching.run_all(
+        world,
+        matching.load_key(data_dir),
+        matching.load_hand(),
+        None,
+        methods=("A", "B", "D"),
+    )
+    return matching.format_report(results)
+
+
 def context_section(data_dir: Path) -> list[str]:
     """Tokens and cost of the three ways of giving the agent a case (scripted agent)."""
     from research.experiments import context, real_model
