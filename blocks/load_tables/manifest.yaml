@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: load_tables
+version: 1.0.0
+description: Turns the raw CSV tables into typed, checked clean tables and lists every row it kept out, with the reason.
+use_when:
+  - A use case starts from CSV tables loaded into raw.* and needs typed tables later blocks can trust.
+  - Bad rows must be reported, never dropped silently.
+not_for:
+  - Reading documents or free text; use a document block.
+  - Computing KPIs; a later block builds the kpi layer on top of the clean tables.
+inputs: []
+outputs:
+  - name: tables
+    type: dict[str, int]
+    description: Clean rows written, per table.
+  - name: issues
+    type: int
+    description: Number of problems listed in clean.load_issues.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - raw.retailers
+  - raw.stores
+  - raw.products
+  - raw.deductions
+  - raw.visits
+  - raw.sales_weekly
+  - meta.json as_of_date
+writes:
+  - clean.retailers
+  - clean.stores
+  - clean.products
+  - clean.deductions
+  - clean.visits
+  - clean.sales_weekly
+  - clean.load_issues
+needs_approval: false
+settings:
+  tables:
+    default: [retailers, stores, products, deductions, visits, sales_weekly]
+    description: Tables to load, in dependency order (stores need retailers; deductions need stores).
+  check_as_of:
+    default: true
+    description: Flag visits and deductions dated after as_of_date from meta.json.
+use_case_types:
+  - process_automation
+  - analytics_automation
