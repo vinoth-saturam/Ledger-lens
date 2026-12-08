@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: file_disputes
+version: 1.0.0
+description: Writes one evidence pack per automatic filing and one analyst queue file into the outbox. Nothing leaves the machine, and a dry run only records what would be written. A file is named from the deduction id, so a re-run overwrites it instead of filing twice. A valid deduction is never filed, checked again here. An optional dispute history from earlier runs stops a deduction being filed or queued twice.
+use_when:
+  - An automatic action must leave a self-contained evidence pack and a queue for a person.
+  - Re-running must never create a second filing.
+not_for:
+  - Deciding what is filed; route_by_limits does that.
+  - Sending anything to a retailer; this only writes local files.
+inputs:
+  - name: records
+    type: list[DeductionRecord]
+    description: Routed records.
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms shown in each pack.
+outputs:
+  - name: filed
+    type: list[FiledDispute]
+    description: One item per pack written, with its file name and idempotency key.
+  - name: queued
+    type: int
+    description: How many cases went into the analyst queue file.
+  - name: already_handled
+    type: int
+    description: Cases skipped because an earlier run already filed or closed them.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.deductions
+  - raw.dispute_history (optional)
+writes:
+  - outbox dispute_<deduction_id>.md
+  - outbox analyst_queue.csv
+needs_approval: false
+settings:
+  history_table:
+    default: raw.dispute_history
+    description: Optional table of earlier runs (deduction_id, status). A deduction already filed, won, lost, withdrawn or written off is skipped.
+use_case_types:
+  - process_automation
+  - analytics_automation

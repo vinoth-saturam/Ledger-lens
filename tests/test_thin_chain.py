@@ -31,7 +31,7 @@ from tests.test_data_generator import helper
 from usecase.run import run_usecase
 
 ROOT = Path(__file__).resolve().parents[1]
-STEPS = [
+STEPS: list[dict[str, Any]] = [
     {"id": "load", "block": "load_tables"},
     {"id": "parse", "block": "parse_agreement_terms"},
     {
@@ -83,6 +83,29 @@ STEPS = [
         "id": "route",
         "block": "route_by_limits",
         "inputs": {"findings": "$verify.findings"},
+    },
+    {
+        "id": "cap",
+        "block": "cap_filings_per_run",
+        "inputs": {"records": "$route.records"},
+    },
+    {
+        "id": "file",
+        "block": "file_disputes",
+        "inputs": {
+            "records": "$cap.records",
+            "agreements": "$agreements.agreements",
+        },
+    },
+    {
+        "id": "rollback",
+        "block": "record_dispute_rollback",
+        "inputs": {"filed": "$file.filed"},
+    },
+    {
+        "id": "outcomes",
+        "block": "record_dispute_outcomes",
+        "inputs": {"records": "$cap.records", "filed": "$file.filed"},
     },
 ]
 
@@ -254,3 +277,74 @@ def test_compliance_kpis_equal_the_oracle_for_every_in_date_agreement_check(
             ), (ded["deduction_id"], chk.aid)
             checked += 1
     assert checked > 500
+
+
+def run_chain(
+    data_dir: Path,
+    tmp_path: Path,
+    *,
+    dry_run: bool,
+    settings: dict[str, Any] | None = None,
+) -> Any:
+    steps: list[dict[str, Any]] = [dict(step) for step in STEPS]
+    if settings:
+        for step in steps:
+            if step["id"] in settings:
+                step["settings"] = settings[str(step["id"])]
+    path = tmp_path / "usecase.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {"name": "full", "outbox": str(tmp_path / "outbox"), "steps": steps}
+        ),
+        encoding="utf-8",
+    )
+    return run_usecase(
+        path,
+        data_dir=data_dir,
+        model=None,
+        dry_run=dry_run,
+        approve="auto",
+        unattended=dry_run,
+        write_record=False,
+        log=lambda _l: None,
+    )
+
+
+def test_a_dry_run_plans_every_pack_and_writes_nothing(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    result = run_chain(data_dir, tmp_path, dry_run=True)
+    assert result.record.status == "ok", result.record.error
+    assert not (tmp_path / "outbox").exists()
+    filed = result.outputs["file"].model_dump()["filed"]
+    assert (
+        len(filed) > 100
+    )  # the planted invalid and partial deductions within the limit
+    assert len(result.outputs["rollback"].model_dump()["rollback"]) == len(filed)
+    assert "filed" in result.outputs["outcomes"].model_dump()["summary"]
+
+
+def test_a_live_run_writes_one_pack_per_filing_and_the_three_files(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    result = run_chain(data_dir, tmp_path, dry_run=False)
+    assert result.record.status == "ok", result.record.error
+    filed = result.outputs["file"].model_dump()["filed"]
+    names = sorted(p.name for p in (tmp_path / "outbox").iterdir())
+    packs = [n for n in names if n.startswith("dispute_")]
+    assert len(packs) == len(filed) > 100
+    assert {"analyst_queue.csv", "rollback.csv", "ledger.csv"} <= set(names)
+    assert len(names) == len(packs) + 3
+    ledger = (
+        (tmp_path / "outbox" / "ledger.csv").read_text(encoding="utf-8").splitlines()
+    )
+    assert len(ledger) - 1 == len(filed) + result.outputs["file"].model_dump()["queued"]
+
+
+def test_a_cap_holds_the_newest_filings_for_the_analyst(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    result = run_chain(data_dir, tmp_path, dry_run=True, settings={"cap": {"cap": 10}})
+    assert result.record.status == "ok", result.record.error
+    assert len(result.outputs["file"].model_dump()["filed"]) == 10
+    assert result.outputs["cap"].model_dump()["held"] > 0
