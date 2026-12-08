@@ -11,7 +11,9 @@ data_dir: data/out
 graph: null                      # e.g. "{data_dir}/graph.json" or graph/graph.json
 outbox: outbox
 
-steps: []
+steps:
+  - id: load
+    block: load_tables
 
 # What goes into results.json (make eval): record type -> a list output of a step.
 # Record types and id fields are the ones in your statement's answer key.
