@@ -5,6 +5,7 @@ import LoginPage from "@/pages/Login";
 import OnboardingPage from "@/pages/Onboarding";
 import StudioPage from "@/pages/Studio";
 import { useUseCase } from "@/lib/spec";
+import { useWorkspace } from "@/lib/workspace";
 
 /** The reference page loads only when it's opened */
 const ComponentsPage = lazy(() => import("@/pages/Components"));
@@ -13,10 +14,14 @@ export default function App() {
   const path = usePathname().replace(/\/+$/, "") || "/";
   const session = useSession();
   const { spec } = useUseCase();
+  // The Studio draws once the service has said what this installation holds
+  const { ready, error } = useWorkspace(session);
   // The Studio needs someone signed in, and a use case: without one, the start screen (/new) sets one up.
   // /login is only for signing in
   const to =
-    !session && path !== "/login" && path !== "/components"
+    session === undefined || (session && !ready)
+      ? null
+      : !session && path !== "/login" && path !== "/components"
       ? "/login"
       : session && path === "/login"
         ? "/"
@@ -33,7 +38,9 @@ export default function App() {
         <ComponentsPage />
       </Suspense>
     );
+  if (session === undefined) return null;
   if (!session) return <LoginPage />;
+  if (!ready) return error ? <p role="alert" className="muted" style={{ padding: 24 }}>{error}</p> : null;
   if (path === "/login" || to) return null;
   return path === "/new" ? <OnboardingPage /> : <StudioPage />;
 }

@@ -4,7 +4,7 @@
 
 A front-end prototype where you set up a use case and design it as a flow of steps. It's built from free [affectUI](https://www.affectui.com) components in ROIzor's colours, in light and dark mode.
 
-Everything runs in the browser on mock data. There's no backend, and your draft is kept in this browser's local storage.
+In this repository the screens are connected to the ShelfGuard service: sign-in, the use case, runs, the report and the held cases come from it. Setup and what each screen shows are in [`../service/README.md`](../service/README.md). `src/data/` holds the starting structures, which `src/lib/catalog.ts` fills from the service. Parts of the walkthrough below still describe the original mock prototype.
 
 ## Quick start
 
@@ -12,14 +12,14 @@ You need Node 20.19 or newer (`.nvmrc` pins 22).
 
 ```bash
 npm install
-npm run dev
+npm run dev   # with `make api` running in another terminal
 ```
 
 Then open http://localhost:5173.
 
 | Route | What it is |
 | --- | --- |
-| `/login` | Sign in with any email (no password) |
+| `/login` | Sign in with an account's email (a password too when the service asks) |
 | `/new` | Start screen: set up a new use case |
 | `/` | The Studio |
 | `/components` | Reference page: every component the Studio uses, in each state it uses (not linked from the app) |

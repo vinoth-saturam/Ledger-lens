@@ -1,0 +1,502 @@
+"""Run the use case for the app and save what it did.
+
+Two modes, the same blocks:
+  test  a dry run, exactly what `make demo` does. Nothing is written and no case or
+        dispute is created.
+  live  packs go to the local outbox, held cases become work items and filings enter the
+        ledger. The ledger is handed back to the next live run as `dispute_history.csv`,
+        the optional production input the filing block reads, so nothing is filed twice.
+
+One run at a time, on a background thread.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import logging
+import re
+import shutil
+import traceback
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from service import audit, catalog, readiness
+from service import studio_state as studio
+from service.cases import add_event, outbox_dir
+from service.config import Config
+from service.db import SessionFactory
+from service.models import (
+    OPEN_CASE_STATUSES,
+    Case,
+    Dataset,
+    Dispute,
+    Run,
+    RunFinding,
+    RunStep,
+    utcnow,
+)
+from usecase.run import RunResult, run_usecase
+
+logger = logging.getLogger("shelfguard.runner")
+_STEP_LINE = re.compile(r"^\[(\d+)/(\d+)\] (\S+)")
+HISTORY_FILE = "dispute_history.csv"
+MAX_DECISIONS = 200
+
+
+def unsafe(run: Run) -> str:
+    """Why a dry run does not allow filing for real, or "" when it does."""
+    if run.status != "ok":
+        return "the dry run did not finish"
+    if run.summary.get("valid_auto_filed") != 0:
+        return "the dry run would file a valid deduction"
+    if run.summary.get("auto_filed_without_citation") != 0:
+        return "the dry run would file without citing the agreement"
+    return ""
+
+
+def money(value: Any) -> Decimal:
+    return Decimal(str(value or 0)).quantize(Decimal("0.01"))
+
+
+class Runner:
+    def __init__(self, config: Config, sessions: SessionFactory) -> None:
+        self.config = config
+        self.sessions = sessions
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="run")
+
+    def submit(self, run_id: int) -> None:
+        if self.config.background_runs:
+            self._pool.submit(self.execute, run_id)
+        else:
+            self.execute(run_id)
+
+    def submit_gated(self, check_id: int, live_id: int) -> None:
+        """A dry run first; the live run goes ahead only if that one is safe."""
+        if self.config.background_runs:
+            self._pool.submit(self._gated, check_id, live_id)
+        else:
+            self._gated(check_id, live_id)
+
+    def _gated(self, check_id: int, live_id: int) -> None:
+        self.execute(check_id)
+        with self.sessions.begin() as db:
+            check, live = db.get(Run, check_id), db.get(Run, live_id)
+            if check is None or live is None:
+                return
+            problem = unsafe(check)
+            if problem:
+                live.status = "failed"
+                live.finished_at = utcnow()
+                live.errors = [f"not run: {problem}"]
+                app = readiness.app_config(db)
+                app.live_enabled = False
+                studio.refused(app, f"Live run stopped: {problem}")
+                return
+        self.execute(live_id)
+
+    def close(self) -> None:
+        self._pool.shutdown(wait=False, cancel_futures=True)
+
+    def recover(self) -> None:
+        """Runs left over from a stopped service will never finish; say so."""
+        with self.sessions.begin() as db:
+            for run in db.scalars(
+                select(Run).where(Run.status.in_(("queued", "running")))
+            ):
+                run.status = "failed"
+                run.finished_at = utcnow()
+                run.errors = [*run.errors, "the service stopped during this run"]
+
+    def execute(self, run_id: int) -> None:
+        work = self.config.runs_root / "app" / str(run_id)
+        try:
+            self._execute(run_id, work)
+        except Exception as exc:  # the run is marked failed, the service goes on
+            logger.error("run %s failed\n%s", run_id, traceback.format_exc())
+            with self.sessions.begin() as db:
+                run = db.get(Run, run_id)
+                if run is not None:
+                    run.status = "failed"
+                    run.finished_at = utcnow()
+                    run.errors = [*run.errors, f"{type(exc).__name__}: {exc}"]
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def _execute(self, run_id: int, work: Path) -> None:
+        with self.sessions.begin() as db:
+            run = db.get(Run, run_id)
+            if run is None:
+                return
+            dataset = db.get(Dataset, run.dataset_id)
+            assert dataset is not None
+            live = run.mode == "live"
+            source = catalog.dataset_dir(self.config, dataset)
+            overrides = catalog.overrides(db)
+            spec = yaml.safe_load(self.config.usecase_path.read_text("utf-8"))
+            run.status = "running"
+            run.started_at = utcnow()
+            run.steps_total = len(spec["steps"])
+            run.current_step = spec["steps"][0]["id"]
+            run.settings_used = overrides
+            history = _history(db, dataset.id) if live else []
+            if live:
+                spec["outbox"] = str(outbox_dir(self.config, dataset))
+
+        work.mkdir(parents=True, exist_ok=True)
+        usecase_path = work / "usecase.yaml"
+        usecase_path.write_text(yaml.safe_dump(spec, sort_keys=False), "utf-8")
+        data_dir = _stage(source, work / "data", history) if history else source
+        lines: list[str] = []
+        step_ids = [s["id"] for s in spec["steps"]]
+
+        def log(line: str) -> None:
+            lines.append(line)
+            match = _STEP_LINE.match(line)
+            if match:
+                done = int(match.group(1))
+                with self.sessions.begin() as db:
+                    current = db.get(Run, run_id)
+                    if current is not None:
+                        current.steps_done = done
+                        current.current_step = (
+                            step_ids[done] if done < len(step_ids) else ""
+                        )
+
+        result = run_usecase(
+            usecase_path,
+            data_dir=data_dir,
+            dry_run=not live,
+            # The use case has no approval step. If one ever appears, refuse it.
+            approve="ask",
+            ask=lambda _: "n",
+            overrides=overrides,
+            runs_dir=self.config.runs_root,
+            log=log,
+        )
+        with self.sessions.begin() as db:
+            run = db.get(Run, run_id)
+            assert run is not None
+            dataset = db.get(Dataset, run.dataset_id)
+            assert dataset is not None
+            ingest(db, self.config, run, dataset, source, result)
+            run.log = "\n".join(lines).replace(str(work), "<run folder>")
+            audit.record(
+                db,
+                run.requested_by,
+                f"run.{run.status}",
+                "run",
+                run.id,
+                mode=run.mode,
+                dataset=dataset.name,
+            )
+
+
+def _history(db: Session, dataset_id: int) -> list[tuple[str, str]]:
+    """What is already settled: filed disputes and deductions a person accepted."""
+    rows = {
+        case.deduction_id: "written_off"
+        for case in db.scalars(
+            select(Case).where(Case.dataset_id == dataset_id, Case.status == "accepted")
+        )
+    }
+    for case, dispute in db.execute(
+        select(Case, Dispute)
+        .join(Dispute, Dispute.case_id == Case.id)
+        .where(Case.dataset_id == dataset_id, Case.status == "dispute_filed")
+    ):
+        rows[case.deduction_id] = dispute.status
+    return sorted(rows.items())
+
+
+def _stage(source: Path, target: Path, history: list[tuple[str, str]]) -> Path:
+    """The dataset plus dispute_history.csv, without ever touching _key/."""
+    target.mkdir(parents=True, exist_ok=True)
+    for entry in source.iterdir():
+        if entry.name.startswith((".", "_")) or entry.name == HISTORY_FILE:
+            continue
+        (target / entry.name).symlink_to(entry.resolve())
+    with (target / HISTORY_FILE).open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["deduction_id", "status"])
+        writer.writerows(history)
+    return target
+
+
+def _dump(output: BaseModel | None) -> dict[str, Any]:
+    return {} if output is None else output.model_dump(mode="json")
+
+
+def ingest(
+    db: Session,
+    config: Config,
+    run: Run,
+    dataset: Dataset,
+    source: Path,
+    result: RunResult,
+) -> None:
+    record = result.record
+    run.record_id = record.run_id
+    run.model = record.model
+    run.model_calls = record.total_model_calls
+    run.cost_usd = Decimal(str(record.total_cost_usd))
+    run.finished_at = utcnow()
+    run.steps_done = sum(1 for s in record.steps if s.status == "ok")
+    run.current_step = ""
+    for position, step in enumerate(record.steps, start=1):
+        block = step.record
+        db.add(
+            RunStep(
+                run_id=run.id,
+                position=position,
+                step_id=step.step_id,
+                block=step.block or "",
+                status=step.status,
+                seconds=step.seconds,
+                model_calls=len(block.model_calls) if block else 0,
+                cost_usd=Decimal(str(block.cost_usd if block else 0)),
+                reads=[e.model_dump(mode="json") for e in block.reads] if block else [],
+                writes=[e.model_dump(mode="json") for e in block.writes][:100]
+                if block
+                else [],
+                notes=block.notes if block else [],
+                decisions=[
+                    d.model_dump(mode="json") for d in block.decisions[:MAX_DECISIONS]
+                ]
+                if block
+                else [],
+                decision_count=len(block.decisions) if block else 0,
+                error=step.error or "",
+            )
+        )
+
+    results = result.results
+    errors = list(results.errors) if results else []
+    if record.error and record.error not in errors:
+        errors.append(record.error)
+    run.errors = errors
+    run.complete = bool(results and results.complete and record.status == "ok")
+    run.runtime_s = results.runtime_s if results else 0.0
+    run.status = "ok" if run.complete else "failed"
+
+    outputs = result.outputs
+    run.agreements = _dump(outputs.get("agreements")).get("agreements", [])
+    records = (
+        [r.model_dump(mode="json") for r in results.records.get("deductions", [])]
+        if results
+        else []
+    )
+    deductions: dict[str, dict[str, str]] = {}
+    if records:
+        with (source / "deductions.csv").open(encoding="utf-8", newline="") as handle:
+            deductions = {r["deduction_id"]: r for r in csv.DictReader(handle)}
+    findings: dict[str, RunFinding] = {}
+    for item in records:
+        raw = deductions.get(item["deduction_id"], {})
+        finding = RunFinding(
+            run_id=run.id,
+            deduction_id=item["deduction_id"],
+            retailer_id=item["retailer_id"],
+            invoice_id=raw.get("invoice_id", ""),
+            month=item["month"],
+            deducted_on=dt.date.fromisoformat(item["date"]),
+            amount_deducted=money(raw.get("amount")),
+            stores_cited=raw.get("stores_cited", ""),
+            reference_text=raw.get("reference_text", ""),
+            agreement_ids=item["agreement_ids"],
+            finding=item["finding"],
+            reason=item["reason"],
+            disputable_amount=money(item["disputable_amount"]),
+            route=item["route"],
+            exception=item.get("exception") or "",
+            decided_by=item.get("decided_by", "rules"),
+            deciding_file=item.get("deciding_file") or "",
+            calculation=item.get("calculation") or "",
+            evidence=item["evidence"],
+        )
+        db.add(finding)
+        findings[finding.deduction_id] = finding
+    db.flush()
+
+    filed = _dump(outputs.get("file")).get("filed", [])
+    run.summary = summarise(list(findings.values()), outputs, len(filed), run.mode)
+    if run.mode != "live":
+        return
+    # Packs already written are recorded even if a later step failed.
+    packs = {f["deduction_id"]: f for f in filed}
+    if findings:
+        _apply_to_cases(db, config, run, dataset, findings, packs)
+
+
+def _apply_to_cases(
+    db: Session,
+    config: Config,
+    run: Run,
+    dataset: Dataset,
+    findings: dict[str, RunFinding],
+    packs: dict[str, dict[str, Any]],
+) -> None:
+    cases = {
+        c.deduction_id: c
+        for c in db.scalars(select(Case).where(Case.dataset_id == dataset.id))
+    }
+    folder = outbox_dir(config, dataset)
+    for deduction_id, finding in findings.items():
+        case = cases.get(deduction_id)
+        pack = packs.get(deduction_id)
+        if case is None:
+            if finding.route == "none" or (finding.route == "auto_filed" and not pack):
+                continue
+            case = Case(
+                dataset_id=dataset.id,
+                deduction_id=deduction_id,
+                status="open",
+                **_latest(finding),
+            )
+            db.add(case)
+            db.flush()
+            add_event(db, case, "opened", run_id=run.id, note=_why(finding))
+        elif case.status not in (*OPEN_CASE_STATUSES, "resolved"):
+            continue  # a person or an earlier filing settled it; leave it alone
+        else:
+            before = (case.finding, case.exception, case.disputable_amount)
+            for key, value in _latest(finding).items():
+                setattr(case, key, value)
+            after = (case.finding, case.exception, case.disputable_amount)
+            if before != after:
+                add_event(
+                    db,
+                    case,
+                    "finding_changed",
+                    run_id=run.id,
+                    from_status=case.status,
+                    note=_why(finding),
+                )
+        previous = case.status
+        if finding.route == "auto_filed" and pack:
+            case.status = "dispute_filed"
+            path = folder / pack["pack_file"]
+            db.add(
+                Dispute(
+                    case_id=case.id,
+                    run_id=run.id,
+                    amount=money(pack["amount"]),
+                    pack_file=pack["pack_file"],
+                    pack_text=path.read_text("utf-8") if path.is_file() else "",
+                    idempotency_key=pack["idempotency_key"],
+                )
+            )
+            add_event(
+                db,
+                case,
+                "filed_automatically",
+                run_id=run.id,
+                from_status=previous,
+                note="within the filing limit",
+            )
+        elif finding.route == "none" and case.status in OPEN_CASE_STATUSES:
+            case.status = "resolved"
+            add_event(
+                db,
+                case,
+                "resolved_by_run",
+                run_id=run.id,
+                from_status=previous,
+                note="this run found nothing to dispute",
+            )
+        elif finding.route == "analyst" and case.status == "resolved":
+            case.status = "open"
+            add_event(
+                db, case, "opened", run_id=run.id, from_status=previous,
+                note=_why(finding),
+            )  # fmt: skip
+
+
+def _latest(finding: RunFinding) -> dict[str, Any]:
+    return {
+        "retailer_id": finding.retailer_id,
+        "month": finding.month,
+        "finding_id": finding.id,
+        "finding": finding.finding,
+        "reason": finding.reason,
+        "exception": finding.exception,
+        "amount_deducted": finding.amount_deducted,
+        "disputable_amount": finding.disputable_amount,
+    }
+
+
+def _why(finding: RunFinding) -> str:
+    text = f"{finding.finding}"
+    if finding.reason:
+        text += f" ({finding.reason})"
+    return f"{text}; held: {finding.exception}" if finding.exception else text
+
+
+def _group(findings: list[RunFinding], key: str) -> list[dict[str, Any]]:
+    counts: Counter[str] = Counter()
+    amounts: dict[str, Decimal] = {}
+    deducted: dict[str, Decimal] = {}
+    for item in findings:
+        name = str(getattr(item, key))
+        counts[name] += 1
+        amounts[name] = amounts.get(name, Decimal(0)) + item.disputable_amount
+        deducted[name] = deducted.get(name, Decimal(0)) + item.amount_deducted
+    return [
+        {
+            "key": name,
+            "count": count,
+            "disputable": float(amounts[name]),
+            "deducted": float(deducted[name]),
+        }
+        for name, count in counts.most_common()
+    ]
+
+
+def summarise(
+    findings: list[RunFinding],
+    outputs: dict[str, BaseModel],
+    filed: int,
+    mode: str,
+) -> dict[str, Any]:
+    """The figures the Report screen shows, computed once when the run is saved."""
+    agent = _dump(outputs.get("agent"))
+    graph = _dump(outputs.get("graph"))
+    autos = [f for f in findings if f.route == "auto_filed"]
+    uncited = [
+        f.deduction_id
+        for f in autos
+        if not set(f.agreement_ids)
+        <= {e["id"].split("_amend_")[0] for e in f.evidence
+            if e["source"] == "agreements"}
+    ]  # fmt: skip
+    return {
+        "deductions": len(findings),
+        "deducted": float(sum((f.amount_deducted for f in findings), Decimal(0))),
+        "disputable": float(sum((f.disputable_amount for f in findings), Decimal(0))),
+        "by_route": _group(findings, "route"),
+        "by_finding": _group(findings, "finding"),
+        "by_reason": _group([f for f in findings if f.reason], "reason"),
+        "by_exception": _group([f for f in findings if f.exception], "exception"),
+        "by_retailer": _group(findings, "retailer_id"),
+        "by_month": sorted(_group(findings, "month"), key=lambda g: g["key"]),
+        "packs_written": filed if mode == "live" else 0,
+        "packs_planned": filed,
+        "valid_auto_filed": sum(1 for f in autos if f.finding == "valid"),
+        "auto_filed_without_citation": len(uncited),
+        "agent": {
+            key: agent.get(key, 0)
+            for key in ("unclear", "asked", "capped", "fallbacks", "blocked_calls")
+        },
+        "graph": {
+            "nodes": graph.get("nodes", 0),
+            "edges": graph.get("edges", 0),
+        },
+    }

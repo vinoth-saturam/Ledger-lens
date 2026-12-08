@@ -36,6 +36,16 @@ make sample-data && make sample-demo && make sample-eval   # the organisers' wor
 
 The live demo commands are in `demo/README.md`.
 
+## Web app
+
+The same use case in ROIzor Studio's screens, with sign-in, held cases to decide and a dispute ledger. It needs PostgreSQL; nothing else in this repo does. Setup is in [`service/README.md`](service/README.md).
+
+```bash
+bash service/setup_db.sh      # once
+make app-user EMAIL=you@company.com ROLE=admin
+make app                      # http://127.0.0.1:8000
+```
+
 ## How it works
 
 Code decides what it can and computes all money. A model only reads text. The agent only takes unclear cases, with a cap, and anything it cannot settle goes to the analyst.

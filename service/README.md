@@ -1,0 +1,96 @@
+# ShelfGuard web application
+
+The use case as an application: `frontend/` (ROIzor Studio's screens) and `service/` (FastAPI) around the same blocks that `make eval` runs. PostgreSQL holds what must outlast a run.
+
+```
+browser ──► service/ (FastAPI, 127.0.0.1) ──► usecase.run.run_usecase() ──► blocks (DuckDB in memory)
+                      │                                                         │
+                      └──► PostgreSQL "shelfguard_app"                          └──► outbox/app/<dataset>/
+```
+
+The pipeline never needs the database: `make check`, `data`, `eval` and `demo` work without it.
+
+## First-time setup
+
+```bash
+make setup                      # Python packages
+make data                       # if data/out does not exist yet
+bash service/setup_db.sh        # once; asks for your sudo password, writes APP_DATABASE_URL to .env
+make app-db                     # create the tables
+make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a password
+```
+
+`setup_db.sh` assumes PostgreSQL on port 5532 (`APP_DB_PORT=5432 bash service/setup_db.sh` for another). To use a database you already have, put `APP_DATABASE_URL` in `.env` yourself.
+
+## Run
+
+| Command | What |
+|---|---|
+| `make api` and, in a second terminal, `make ui` | Development: open http://localhost:5173 |
+| `make app` | One process: builds the front end and serves everything on http://127.0.0.1:8000 |
+
+## Signing in
+
+| `APP_SIGN_IN` in `.env` | Sign-in screen | Use for |
+|---|---|---|
+| `email` (default) | Email only, as the Studio was. Only accounts made with `make app-user` get in | This machine only: anyone who knows an email gets in. The service refuses to start with other host names |
+| `password` | Email and password | Anything a client uses |
+
+## The screens and where their data comes from
+
+| Screen | What it shows or does |
+|---|---|
+| New use case | CPG, Commercial finance; the Process Automation fields are proposed from the dataset (the filing limit comes from `meta.json`) |
+| Design | The 18 pipeline steps and the analyst queue. A step's properties are its block's settings; empty means the default |
+| Test run | A dry run on the active dataset; each card shows its real time. Refused if a pipeline step is off or missing |
+| Report | Figures from the latest run, by week, month or quarter (complete periods only); held cases to decide |
+| Runs | Test, sandbox and live runs from the database |
+| Manage | Sandbox (dry runs on up to six datasets), go live, pause, switch off. A refusal is written into History with the reason |
+
+| Rule | Where |
+|---|---|
+| The server decides the stage, not the browser | `studio_api.py` |
+| A live run needs a clean dry run with today's settings: no valid deduction filed, every filing cited | `studio_api._live_jobs`, `runner.submit_gated` |
+| Findings within the limit are filed unattended; only held cases wait for a person (not an approval step) | `blocks/route_by_limits` |
+| Nothing is filed twice: the ledger goes to the filing block as `dispute_history.csv` | `runner.py` |
+| Safety settings (permissions, guardrails, hold_unclear, the limit's source) are never editable | `config.LOCKED_SETTINGS` |
+| Schedules on the trigger are run by the service while it is up, in the machine's time | `main._clock` |
+
+| In the Report | Button | Records |
+|---|---|---|
+| Over the limit, or another held case the rules found invalid or partial | Approve / Reject | Files the dispute / accepts the deduction |
+| No agreement, not enough evidence | Ask for information / Accept deduction | Case waits / accepts the deduction |
+
+| Role | May |
+|---|---|
+| Administrator | Everything, including settings and going live |
+| Deductions analyst | Edit the flow's layout, test, sandbox, decide cases |
+| Key account manager | Read everything; add notes through the API |
+
+## Not on a screen yet
+
+The API has these; the Studio has no place for them: recording a dispute as won or lost, case history and notes, managing users, adding a dataset, and the audit log. The Report lists 20 held cases at a time. The older routes `/api/usecase` and `/api/flow` are no longer used by the screens and should be removed before hand-over.
+
+## Database
+
+| Table | Holds |
+|---|---|
+| `users`, `auth_sessions` | Accounts (scrypt password hashes) and sessions (token hashes) |
+| `app_config`, `datasets`, `setting_overrides` | How this installation is set up, including the use case as the Studio saves it |
+| `runs`, `run_steps`, `run_findings` | Every run, what each step did, and all findings with evidence |
+| `cases`, `case_events` | One work item per deduction, and its full history |
+| `disputes` | The ledger: amount, status, recovered amount, evidence pack |
+| `audit_log` | Who changed what, and when |
+
+Change the schema by editing `models.py`, then adding a migration under `migrations/versions/`. Block descriptions and the flow are not copied into the database: they are read from the repo, so they cannot drift.
+
+## Security
+
+- The service listens on 127.0.0.1 only, refuses unknown host names and cross-site writes, and sends no CORS headers.
+- Sessions are HttpOnly, SameSite=Strict cookies. Five wrong passwords lock that address and email out for five minutes.
+- Safety settings (permissions, guardrails, hold_unclear, the limit's source) cannot be changed in the app.
+- The service never opens an answer key, and no model key reaches the browser.
+
+## Before a client uses it on their own network
+
+This build is for one machine. Putting it on a network needs: HTTPS in front (with `APP_COOKIE_SECURE=true` and `APP_ALLOWED_HOSTS` set), database backups, a process manager, and a shared login throttle if more than one process runs. Real client data would also need the loader and its checks reviewed; the app has only run on made-up data.

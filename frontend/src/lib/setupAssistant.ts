@@ -28,7 +28,7 @@ const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1)
 const show = (v: IntakeValue) => (Array.isArray(v) ? v.join(", ") : v) || "nothing yet";
 
 /** An example description: offered before the first question, and it drafts a whole use case */
-export const exampleDescription = "Weekly gross margin report for Finance";
+export const exampleDescription = "Dispute retailer promotion deductions that were not earned";
 
 const capabilities = ["Which kind fits?", "How does setup work?", "What's still needed?", "Which business area?", "Open the sample use case"];
 

@@ -30,7 +30,8 @@ for step_id, output in result.outputs.items():
 
 ## ShelfGuard live demo
 
-The demo runs from the command line. There is no web front end.
+The demo can be shown in the web app (see [`service/README.md`](../service/README.md)) or from
+the command line, which needs no database:
 
 ```
 make data SEED=42 OUT=data/out

@@ -68,13 +68,19 @@ export function blockInfo(type: string): BlockInfo {
   const def = blockTypes[type];
   const area = allSubjectAreas.find((s) => s.blocks.some((b) => b.id === type));
   const sb = area?.blocks.find((b) => b.id === type);
-  const how = byType[type] ?? (sb ? bySubjectType[sb.type] : byKind[def.kind]);
+  const pipeline = type.startsWith("sg-");
+  const how =
+    type === "sg-queue"
+      ? "Holds what must not be filed unattended until a person decides it. Filings within the limit never wait here."
+      : pipeline
+        ? byKind[def.kind === "check" ? "automated" : def.kind]
+        : (byType[type] ?? (sb ? bySubjectType[sb.type] : byKind[def.kind]));
   const output = Object.keys(outputExamples[type] ?? {});
   return {
     how,
     from: area ? { name: area.name, tables: area.goldTables } : null,
     settings: def.fields.map((f) => ({ label: f.label, required: "required" in f && !!f.required })),
     output: output.length ? output : def.kind === "check" ? ["passed", "flagged"] : def.kind === "ai" ? ["recommendation", "explanation"] : ["rows"],
-    runTime: runTime[def.kind],
+    runTime: pipeline ? "timed on every test run" : runTime[def.kind],
   };
 }

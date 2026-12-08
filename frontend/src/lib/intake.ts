@@ -21,6 +21,7 @@ import {
   type Template,
 } from "@/data/taxonomy";
 import { blockTypes, libraryGroups, stages as defaultStages, type PaletteGroup } from "@/data/studio-mock";
+import { ownArea, pipelineGraph } from "@/lib/catalog";
 import { COL_W, newId, type FlowEdge, type FlowNode, type Graph } from "@/lib/flow";
 import type { Spec } from "@/lib/spec";
 
@@ -62,7 +63,8 @@ const has = (q: string, re: RegExp) => re.test(q);
 /** Reads a description into a kind, a business area and field values. Whatever it can't tell stays for you */
 export function draftFromText(text: string): { kind: KindId; area: string | null; values: Record<string, IntakeValue>; found: string[] } {
   const q = text.toLowerCase();
-  const kind: KindId = has(q, /\b(optimi[sz]e|tune|tuning|towards? (a |the )?target|lift|maximi[sz]e|minimi[sz]e)\b/)
+  const deductions = has(q, /\b(deduction|dispute|short-?pa|promotion fee|trade promotion|retailer)/);
+  const kind: KindId = deductions ? "process-automation" : has(q, /\b(optimi[sz]e|tune|tuning|towards? (a |the )?target|lift|maximi[sz]e|minimi[sz]e)\b/)
     ? "process-optimization"
     : has(q, /\b(automatically|re-?order|execute|update the|apply the|set the price|unattended)\b/)
       ? "process-automation"
@@ -70,6 +72,7 @@ export function draftFromText(text: string): { kind: KindId; area: string | null
         ? "decision"
         : "analytics";
   const area =
+    (deductions && ownArea()) ||
     (has(q, /\b(campaign|roas|cac|ad spend|marketing|email|open rate|bounce|traffic|loyalty|social|promo)/) && "marketing") ||
     (has(q, /\b(stock|sell-?through|cover|transfer|markdown|merchandis|assortment)/) && "merchandising") ||
     (has(q, /\b(margin|p&l|finance|revenue|payment|budget variance)/) && "finance") ||
@@ -138,6 +141,8 @@ const edge = (from: FlowNode, to: FlowNode, port: FlowEdge["port"] = "out"): Flo
 /** The flow a new use case opens with, from its spec: the trigger, and where its results go. A kind that changes
  *  a target system also gets its approval and its write step, since nothing is written without one */
 export function starterGraph(spec: Pick<Spec, "kind" | "values">): Graph {
+  // The deduction recovery pipeline is the flow a Process Automation use case starts from
+  if (spec.kind === "process-automation") return pipelineGraph();
   const v = spec.values;
   const str = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : "");
   const list = (k: string) => (Array.isArray(v[k]) ? (v[k] as string[]) : []);
@@ -194,7 +199,7 @@ export function scopeOf(spec: Pick<Spec, "kind" | "area" | "subjects" | "values"
   const groups: ScopeGroup[] = [
     ...subjects.map((s) => ({ id: s.id, title: s.name, icon: s.icon, tables: s.goldTables, types: s.blocks.map((b) => b.id) })),
     ...coreGroups.map((g) => ({ ...g, collapsible: g.id === "core" })),
-    ...(kind.changesSystem ? [{ id: "write", title: "Write", types: ["outbox"] }] : []),
+    ...(kind.changesSystem && area?.id !== ownArea() ? [{ id: "write", title: "Write", types: ["outbox"] }] : []),
   ];
   return { kind, area, subjects, groups, stages: kind.stages, needed: countStates(kind, spec.values, spec.touched, area).needed };
 }
@@ -215,7 +220,10 @@ export function covers(subject: SubjectArea, wanted: string[]) {
 /** The subject areas that cover any of the KPIs asked for: what the left panel proposes first */
 export function suggestedSubjects(areaId: string | null, values: Record<string, IntakeValue>) {
   const wanted = Array.isArray(values.kpis) ? (values.kpis as string[]) : [];
-  return (areaOf(areaId)?.subjectAreas ?? []).filter((s) => covers(s, wanted).length > 0).map((s) => s.id);
+  const all = areaOf(areaId)?.subjectAreas ?? [];
+  // One data domain: nothing to choose between
+  if (all.length === 1) return [all[0].id];
+  return all.filter((s) => covers(s, wanted).length > 0).map((s) => s.id);
 }
 
 export type FlowKpi = { name: string; id: string; from: string | null; asked: boolean };

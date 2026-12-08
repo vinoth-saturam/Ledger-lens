@@ -21,6 +21,7 @@ This folder is the git repository (`origin`: github.com/vinoth-saturam/Ledger-le
 | `problem-statement/` | Reading copies of the handbook, Statement 3 and the 15-challenge course |
 | `README.md`, `docs/` | Team README and the planning docs (below) |
 | `contract/` | Block contract. Never change |
+| `frontend/`, `service/` | Web app: screens, FastAPI service, PostgreSQL schema. Runs the use case; holds no dispute logic. See `service/README.md` |
 | `blocks/`, `data/`, `graph/`, `usecase/`, `research/`, `demo/` | Our code, following the starter repo's folders |
 | `examples/sample_reviews/`, `tests/` | The worked sample and the contract tests |
 

@@ -21,8 +21,9 @@ import { Switch } from "@/components/ui/switch";
 import { kindOf } from "@/data/taxonomy";
 import type { FlowNode, Graph } from "@/lib/flow";
 import { AlertIcon, ArrowRightIcon, ChartColumnIcon, CircleCheckIcon, DownloadIcon, SendIcon, SparklesIcon, TrendingDownIcon, TrendingUpIcon, WorkflowIcon } from "@/lib/icons";
-import { periodLabel, reportOf, type Breakdown, type KpiFigure, type Period, type Report } from "@/lib/report";
+import { decide, fmtValue, periodLabel, reportOf, type Breakdown, type KpiFigure, type Period, type Report } from "@/lib/report";
 import type { Spec } from "@/lib/spec";
+import { refresh } from "@/lib/workspace";
 import { Insight, SectionLabel, StatTabs, TileIcon, TrendChart, tabIdOf } from "./Dashboard";
 import { kpiIcon } from "@/lib/kpiIcon";
 import { Icon } from "./Icon";
@@ -42,6 +43,7 @@ const fmtOf = (k: KpiFigure) => (v: number) => {
   const sample = k.value;
   if (sample.endsWith("pts")) return `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1)} pts`;
   if (sample.endsWith("%")) return `${v.toFixed(1)}%`;
+  if (sample.startsWith("₹")) return fmtValue(v, "money");
   if (sample.startsWith("£")) return v >= 1e6 ? `£${(v / 1e6).toFixed(2)}M` : `£${(v / 1e3).toFixed(1)}K`;
   if (sample.endsWith("×")) return `${v.toFixed(2)}×`;
   return v.toFixed(1);
@@ -95,6 +97,7 @@ export function ReportView({ spec, graph, live, onShowStep }: { spec: Spec; grap
   const [compare, setCompare] = useState(true);
   const [focus, setFocus] = useState<string | null>(null);
   const [chart, setChart] = useState<"area" | "bars">("area");
+  const [decisionError, setDecisionError] = useState<string | null>(null);
   const r = useMemo(() => reportOf(spec, graph, period), [spec, graph, period]);
   const kind = kindOf(spec.kind);
   const k = r.kpis.find((x) => x.id === focus) ?? r.kpis[0];
@@ -164,9 +167,7 @@ export function ReportView({ spec, graph, live, onShowStep }: { spec: Spec; grap
         <div className="view__note" role="note">
           {live ? <Badge tone="success" dot live>Live</Badge> : <Badge tone="info">Preview</Badge>}
           <span className="small">
-            {live
-              ? `Each run fills this in with real data${r.schedule ? ` (${r.schedule})` : ""} and sends it to ${r.recipients.join(", ") || "the recipients"}.`
-              : `Sample figures: this is what each run will produce${r.schedule ? ` (${r.schedule})` : ""}. Going live fills it with real data.`}
+            {live ? `${r.basis}${r.schedule ? ` Runs: ${r.schedule}.` : ""}` : `${r.basis} Nothing is filed until it goes live.`}
           </span>
         </div>
 
@@ -310,12 +311,20 @@ export function ReportView({ spec, graph, live, onShowStep }: { spec: Spec; grap
 
         {kind.changesSystem && r.recommendations.length > 0 && (
           <section className="report__section report__decisions" aria-labelledby="report-approvals">
-            <SectionLabel id="report-approvals" aside={`${kind.title}: each run recommends, a person approves, and only then is anything written.`}>
+            <SectionLabel id="report-approvals" aside={`${kind.title}: filings within the limit go out unattended; these were held for a person.`}>
               Waiting for approval
             </SectionLabel>
+            {decisionError && <p role="alert" className="small">{decisionError}</p>}
             <DecisionInbox
-              key={`${period}-${live}`}
-              decisions={r.recommendations.map((x) => ({ id: x.id, title: x.title, detail: `${x.detail} · ${x.impact}`, primary: "Approve", secondary: "Reject" }))}
+              key={r.recommendations.map((x) => x.id).join()}
+              decisions={r.recommendations.map((x) => ({ id: x.id, title: x.title, detail: `${x.detail} · ${x.impact}`, primary: x.primary, secondary: x.secondary }))}
+              onDecide={(d, answer) => {
+                setDecisionError(null);
+                decide(d.id, answer)
+                  .catch((e: Error) => setDecisionError(`${d.title}: ${e.message}`))
+                  // The row folds away first
+                  .finally(() => window.setTimeout(() => void refresh(), 1300));
+              }}
             />
             <span className="report__froms">
               <From node={s.approval} onShowStep={onShowStep} label="Approved in" />

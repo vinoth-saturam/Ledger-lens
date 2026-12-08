@@ -37,9 +37,9 @@ Sources of truth, in order: `problem-statement/Statement_3_CPG.md` (binding rule
 | Layer | Lives in | Judged by | Rule |
 |---|---|---|---|
 | **Core**: blocks, use case, eval | `blocks/`, `usecase/`, `research/`, `data/`, `graph/` | Gate, pass test, reuse, research, techniques | Block contract: one job per block, typed I/O and settings, manifest, dry run with a record, behaviour tests, no DB/HTTP/model clients, no agent frameworks, no imports between blocks |
-| **Demo**: command line | `demo/` (README only) | Demo | `make demo` and a live run that writes the outbox. No web front end is built |
+| **Demo**: command line and web app | `demo/`, `frontend/`, `service/` | Demo | `make demo` needs no database. The web app runs the same use case and keeps runs, cases and the ledger in PostgreSQL |
 
-The core holds all dispute logic, so any later front end only reads what a run wrote. A workbench was planned and is not built; the tasks W1, W2 and W5 below are dropped.
+The core holds all dispute logic: the web app runs the use case and shows what it produced. It replaces the planned workbench, so the tasks W1, W2 and W5 below are dropped. The analyst queue is the exception route, not an approval step.
 
 ### 1.4 Where the points come from
 

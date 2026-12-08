@@ -191,7 +191,10 @@ export type BusinessArea = {
 
 const sb = (id: string, name: string, type: SubjectBlockType, description: string): SubjectBlock => ({ id, name, type, description });
 
-export const industry = "Retail";
+export let industry = "Retail";
+export const setIndustry = (name: string) => {
+  industry = name;
+};
 
 export const businessAreas: BusinessArea[] = [
   {

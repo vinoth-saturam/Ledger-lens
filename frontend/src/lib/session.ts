@@ -1,64 +1,49 @@
 /*
- * Who's signed in. The prototype signs in with an email address only: no password, no server. The address is
- * remembered in this browser until Log out, and names the account (priya.sharma@acme.com → Priya Sharma).
+ * Who's signed in. The service checks the account and keeps the session in a cookie the page can't read.
+ * By default an account's email is enough (this machine only); with APP_SIGN_IN=password it asks for the
+ * password too.
  */
 import { useSyncExternalStore } from "react";
+import { api } from "@/lib/backend";
 
-export type Session = { email: string; name: string };
+export type Session = { email: string; name: string; role: string };
 
-const KEY = "roizor-session";
+/** undefined until the service has been asked */
+let current: Session | null | undefined;
+let asking = false;
 const listeners = new Set<() => void>();
+
+const set = (next: Session | null) => {
+  current = next;
+  listeners.forEach((l) => l());
+};
 
 /** A plausible email address: something@domain.tld */
 export const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
 
-/** "priya.sharma@acme.com" → "Priya Sharma" */
-export function nameFromEmail(email: string) {
-  return email
-    .split("@")[0]
-    .split(/[._+-]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase())
-    .join(" ");
-}
+export const signInMode = () => api<{ mode: "email" | "password" }>("/auth/mode").then((r) => r.mode);
 
-let cache: { raw: string | null; session: Session | null } = { raw: null, session: null };
-
-function read(): Session | null {
-  const raw = localStorage.getItem(KEY);
-  if (raw === cache.raw) return cache.session;
-  let session: Session | null = null;
-  try {
-    const v = raw ? (JSON.parse(raw) as { email?: unknown }) : null;
-    if (v && typeof v.email === "string" && isEmail(v.email)) session = { email: v.email, name: nameFromEmail(v.email) || v.email };
-  } catch {
-    session = null;
-  }
-  cache = { raw, session };
-  return session;
-}
-
-const notify = () => listeners.forEach((l) => l());
-
-export function signIn(email: string) {
-  localStorage.setItem(KEY, JSON.stringify({ email: email.trim().toLowerCase() }));
-  notify();
+export async function signIn(email: string, password = "") {
+  set(await api<Session>("/auth/login", "POST", { email: email.trim().toLowerCase(), password }));
 }
 
 export function signOut() {
-  localStorage.removeItem(KEY);
-  notify();
+  void api("/auth/logout", "POST").finally(() => window.location.assign("/login"));
 }
 
-export function useSession(): Session | null {
-  return useSyncExternalStore((l) => {
-    listeners.add(l);
-    // Signing in or out in another tab counts too
-    const storage = (e: StorageEvent) => e.key === KEY && l();
-    window.addEventListener("storage", storage);
-    return () => {
-      listeners.delete(l);
-      window.removeEventListener("storage", storage);
-    };
-  }, read);
+/** The session ran out */
+export const expired = () => set(null);
+
+export function useSession(): Session | null | undefined {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      if (current === undefined && !asking) {
+        asking = true;
+        api<Session>("/auth/me").then(set, () => set(null));
+      }
+      return () => void listeners.delete(l);
+    },
+    () => current,
+  );
 }

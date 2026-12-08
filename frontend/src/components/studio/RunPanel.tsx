@@ -179,7 +179,7 @@ export function RunPanel({ graph, title, spec, runs, running, onStart, onShowSte
           <div className="runpanel__pad">
             <p className="muted small runpanel__label">Test payload</p>
             <CodeBlock code={samplePayload(graph, title, kpisOf(spec).map((k) => k.id))} language="json" copyable />
-            <p className="muted small">Test runs use this sample data. Nothing is read from or written to your systems.</p>
+            <p className="muted small">Test runs read the active dataset, not this payload. Nothing is filed or sent.</p>
           </div>
         )}
 
@@ -211,7 +211,7 @@ export function RunPanel({ graph, title, spec, runs, running, onStart, onShowSte
               <li key={n.id} className="runpanel__item">
                 <Icon icon={AlertIcon} className="runs__err" />
                 <span className="runpanel__name">{n.title}</span>
-                <span className="muted small">{`${needs.join(" · ")} – ${defOf(n).kind === "trigger" ? "test runs use the sample payload; it can't go live without it" : "test runs skip it"}`}</span>
+                <span className="muted small">{`${needs.join(" · ")} – ${defOf(n).kind === "trigger" ? "test runs start without it; it can't go live without it" : "test runs skip it"}`}</span>
                 <span className="runs__grow" />
                 <Button variant="secondary" size="sm" onClick={() => onShowStep(n.id)}>
                   Go to
@@ -229,7 +229,7 @@ export function RunPanel({ graph, title, spec, runs, running, onStart, onShowSte
 
         {tab === "runs" &&
           (runs.length === 0 ? (
-            <EmptyState bare icon={PlayIcon} title="No test runs yet" text="A test run walks every step with the sample payload and times each one." />
+            <EmptyState bare icon={PlayIcon} title="No test runs yet" text="A test run runs every step on the dataset and times each one." />
           ) : (
             <ol className="runs">
               {runs.map((r, i) => (
@@ -240,7 +240,7 @@ export function RunPanel({ graph, title, spec, runs, running, onStart, onShowSte
       </ScrollArea>
 
       <footer className="runpanel__foot">
-        <span className="muted small">{running ? "Running…" : runs[0] ? `Last run ${clock(runs[0].startedAt)}${runs[0].ms != null ? ` · ${fmtMs(runs[0].ms)}` : ""}` : "Sample data only"}</span>
+        <span className="muted small">{running ? "Running…" : runs[0] ? `Last run ${clock(runs[0].startedAt)}${runs[0].ms != null ? ` · ${fmtMs(runs[0].ms)}` : ""}` : "Dry run: nothing is filed"}</span>
         <Button variant="secondary" size="sm" icon={<Icon icon={PlayIcon} />} loading={running} onClick={onStart}>
           {running ? "Running" : "Start test run"}
         </Button>

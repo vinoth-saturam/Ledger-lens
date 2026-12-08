@@ -1,11 +1,13 @@
 /*
- * The use case being made, kept as a draft in this browser so Back and reloads never lose anything.
+ * The use case. The start screen in progress is kept as a draft in this browser; once finished, the use case lives
+ * in the service's database, and this browser keeps a copy of it.
  *
  * `intake` is the start screen in progress (pick a kind, then define it). Finishing it turns it into the `spec`,
  * which the Studio opens: the kind, business area, the intake's values, the subject areas picked in the left panel,
  * and the flow on the canvas. Forms edit the spec; the canvas starts from it (src/lib/intake.ts).
  */
 import { useSyncExternalStore } from "react";
+import { api, ApiError } from "@/lib/backend";
 import type { IntakeValue, KindId } from "@/data/taxonomy";
 import type { Graph } from "@/lib/flow";
 
@@ -91,12 +93,81 @@ export function setIntake(f: (i: Intake) => Intake | null) {
   write({ ...s, intake: f(s.intake ?? emptyIntake()) });
 }
 
+/* ---------- Keeping the use case in the service ---------- */
+
+let version = 0;
+let edits = 0;
+let timer: number | undefined;
+let sending: Promise<void> = Promise.resolve();
+
+/** The stage and what happened are decided by the service; take its word for them */
+const SERVER_KEYS = ["stage", "sandboxAt", "liveAt", "paused", "history"] as const;
+
+function adopt(server: Spec | null, serverVersion: number, replace: boolean) {
+  version = serverVersion;
+  const s = read();
+  if (replace || !s.spec || !server) return write({ ...s, spec: server });
+  const spec: Spec = { ...s.spec };
+  for (const key of SERVER_KEYS) delete spec[key];
+  write({ ...s, spec: { ...spec, ...Object.fromEntries(SERVER_KEYS.filter((k) => k in server).map((k) => [k, server[k]])) } });
+}
+
+async function send() {
+  const spec = read().spec;
+  if (!spec) return;
+  const sent = edits;
+  try {
+    const r = await api<{ spec: Spec | null; version: number }>("/studio/spec", "PUT", { spec, version });
+    adopt(r.spec, r.version, false);
+    if (sent !== edits) schedule(0);
+  } catch (e) {
+    // Changed elsewhere: take the stored one. Read-only roles keep their local view
+    if (e instanceof ApiError && e.status === 409) {
+      const r = await api<{ spec: Spec | null; version: number }>("/studio/activity");
+      adopt(r.spec, r.version, true);
+    }
+  }
+}
+
+function schedule(ms: number) {
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() => void flush(), ms);
+}
+
+/** Saves what is pending now, one request at a time */
+export function flush(): Promise<void> {
+  window.clearTimeout(timer);
+  timer = undefined;
+  sending = sending.then(send, send);
+  return sending;
+}
+
+/** What the service holds: on opening, and whenever it has moved on by itself */
+export function loadSpec(spec: Spec | null, serverVersion: number, replace = false) {
+  if (!replace && (timer !== undefined || serverVersion === version)) return;
+  adopt(spec, serverVersion, replace);
+}
+
+/** Screens redraw when the service reports new runs or figures */
+export function refreshViews() {
+  const s = read();
+  write({ ...s, spec: s.spec && { ...s.spec } });
+}
+
 export function setSpec(f: (s: Spec) => Spec) {
   const s = read();
-  if (s.spec) write({ ...s, spec: f(s.spec) });
+  if (!s.spec) return;
+  const spec = f(s.spec);
+  const moved = spec.stage !== s.spec.stage || spec.paused !== s.spec.paused;
+  if (JSON.stringify(spec) === JSON.stringify(s.spec)) return;
+  edits++;
+  write({ ...s, spec });
+  schedule(moved ? 0 : 600);
 }
 
 /** Finishing the start screen: the intake becomes the use case the Studio opens */
 export function startUseCase(spec: Spec) {
+  edits++;
   write({ intake: null, spec: { createdAt: Date.now(), ...spec } });
+  void flush();
 }

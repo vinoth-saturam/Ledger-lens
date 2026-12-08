@@ -59,8 +59,8 @@ export function ManageView({ spec, graph, owner, onOwner, tested, running, onTes
   const reached = stage === "live" ? 3 : stage === "sandbox" ? 2 : tested ? 1 : 0;
   const stages = [
     { label: "Draft", text: "Designed on the canvas" },
-    { label: "Tested", text: "Ran on sample data" },
-    { label: "Sandbox", text: `Replayed on real data; nothing sent${kind.changesSystem ? " or written" : ""}` },
+    { label: "Tested", text: "Ran; filed nothing" },
+    { label: "Sandbox", text: `Dry-run on each dataset; nothing sent${kind.changesSystem ? " or written" : ""}` },
     { label: "Live", text: spec.paused ? "Paused" : "Runs on its schedule" },
   ];
 
@@ -96,8 +96,8 @@ export function ManageView({ spec, graph, owner, onOwner, tested, running, onTes
         : stage === "sandbox"
           ? "The sandbox runs look right? Go live to run it on its schedule."
           : tested
-            ? "The test run finished. The sandbox replays it on the last six scheduled slots' real data."
-            : "Run it once on sample data to see every step work.";
+            ? "The test run finished. The sandbox dry-runs it on each dataset available."
+            : "Run it once to see every step work; nothing is filed.";
 
   const history = [
     ...(spec.createdAt ? [{ at: spec.createdAt, text: `Set up as ${kind.title.toLowerCase()} in ${area?.name ?? spec.area}` }] : []),
@@ -172,7 +172,7 @@ export function ManageView({ spec, graph, owner, onOwner, tested, running, onTes
         <Card className="report__trend" id={panelId} role="tabpanel" aria-labelledby={tabIdOf(panelId, tab)}>
           {tab === "lifecycle" && (
             <>
-              <CardHeader icon={<TileIcon icon={WorkflowIcon} active />} title="Lifecycle" description="A draft, a test run on sample data, the sandbox on real data, then live." titleAs="h2" />
+              <CardHeader icon={<TileIcon icon={WorkflowIcon} active />} title="Lifecycle" description="A draft, a test run, the sandbox on each dataset, then live." titleAs="h2" />
               <CardContent>
                 <ol className="lifecycle" aria-label="Stages">
                   {stages.map((s, i) => (
@@ -260,7 +260,7 @@ export function ManageView({ spec, graph, owner, onOwner, tested, running, onTes
                   <dt className="muted small">{kind.changesSystem ? "Approver" : "Recipients"}</dt>
                   <dd>{(kind.changesSystem ? approver : recipients) || <span className="muted">Not set</span>}</dd>
                   <dt className="muted small">Kind</dt>
-                  <dd>{`${kind.title} · ${kind.changesSystem ? "writes after approval" : "read-only"}`}</dd>
+                  <dd>{`${kind.title} · ${kind.changesSystem ? "files within limits; the rest go to the analyst" : "read-only"}`}</dd>
                   <dt className="muted small">Version</dt>
                   <dd>v1</dd>
                 </dl>
@@ -335,7 +335,7 @@ export function ManageView({ spec, graph, owner, onOwner, tested, running, onTes
               <Insight>
                 {stage === "live"
                   ? `Every check passes and it's live${recipients ? `, sending to ${recipients}` : ""}.`
-                  : `Every check passes. ${stage === "sandbox" ? "Go live when the sandbox runs look right." : "Promote it to the sandbox to replay it on real data."}`}
+                  : `Every check passes. ${stage === "sandbox" ? "Go live when the sandbox runs look right." : "Promote it to the sandbox to dry-run it on each dataset."}`}
               </Insight>
             )}
           </section>

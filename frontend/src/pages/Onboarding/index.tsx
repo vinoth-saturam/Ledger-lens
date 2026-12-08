@@ -28,6 +28,7 @@ import { Logo } from "@/components/studio/Logo";
 import { useCase as sampleUseCase } from "@/data/studio-mock";
 import { areaOf, businessAreas, industry, kindOf, kinds, type IntakeValue, type Kind } from "@/data/taxonomy";
 import { ArrowRightIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, SparklesIcon } from "@/lib/icons";
+import { ownArea, ownSubject } from "@/lib/catalog";
 import { countStates, draftFromText, groupFields, resolvedValues, starterGraph, statusOf, suggestedSubjects, titleFrom, valueOf } from "@/lib/intake";
 import { navigate } from "@/lib/router";
 import { useRailOpen } from "@/lib/rail";
@@ -36,14 +37,14 @@ import { useMedia } from "@/lib/useMedia";
 import { useSession } from "@/lib/session";
 import { emptyIntake, setIntake, startUseCase, useUseCase, type Intake, type Spec } from "@/lib/spec";
 
-/** The sample use case: the weekly gross margin report, already composed */
+/** The sample use case: deduction recovery, already composed */
 export function sampleSpec(): Spec {
   return {
-    kind: "analytics",
-    area: "finance",
-    values: { goal: sampleUseCase.goal, kpis: ["Gross margin %", "Margin vs plan"], recipients: ["Finance team"], frequency: "Every Monday, 07:00", compare: "Same period last year" },
-    touched: ["goal", "kpis", "recipients"],
-    subjects: ["margin-sales"],
+    kind: "process-automation",
+    area: ownArea(),
+    values: resolvedValues(kindOf("process-automation"), { goal: sampleUseCase.goal }, areaOf(ownArea())),
+    touched: ["goal"],
+    subjects: [ownSubject()],
     subjectsPicked: true,
     title: sampleUseCase.title,
     owner: "",

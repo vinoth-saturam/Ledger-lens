@@ -104,7 +104,7 @@ function GoLivePanel({ blockers, writes, onGo, onShow, close }: { blockers: Bloc
   return (
     <div className="share">
       <strong>Go live with v1?</strong>
-      <p className="muted small">{`It runs on its schedule from now on. ${writes ? "Every change still waits for an approval before anything is written." : "It only reads data; nothing is changed."} Manage can pause it or switch it off.`}</p>
+      <p className="muted small">{`It runs on its schedule from now on. ${writes ? "Disputes within the filing limit are filed unattended; the rest wait for the analyst." : "It only reads data; nothing is changed."} Manage can pause it or switch it off.`}</p>
       <Button
         variant="primary"
         size="sm"

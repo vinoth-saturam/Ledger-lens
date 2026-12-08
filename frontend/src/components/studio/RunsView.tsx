@@ -19,7 +19,7 @@ import { areaOf, kindOf } from "@/data/taxonomy";
 import type { Graph } from "@/lib/flow";
 import { ActivityIcon, AlertIcon, ArrowRightIcon, FlaskIcon, PlayIcon, RocketIcon, ShieldCheckIcon } from "@/lib/icons";
 import { scheduleOf, stageOf } from "@/lib/lifecycle";
-import { sandboxRunsOf } from "@/lib/report";
+import { liveRunsOf, sandboxRunsOf } from "@/lib/report";
 import type { Spec } from "@/lib/spec";
 import { fmtMs, type TestRun } from "@/lib/useTestRuns";
 import { Insight, SectionLabel, StatTabs, TileIcon, TrendChart, tabIdOf } from "./Dashboard";
@@ -114,7 +114,7 @@ export function RunsView({ spec, graph, runs, running, onStart, onShowStep, onRe
                   <span className="muted small">{avg != null ? `${fmtMs(avg)} on average` : ""}</span>
                 </>
               ) : (
-                <span className="muted small">None yet – sample data</span>
+                <span className="muted small">None yet</span>
               ),
             },
             {
@@ -145,7 +145,7 @@ export function RunsView({ spec, graph, runs, running, onStart, onShowStep, onRe
         <Card className="report__trend" id={panelId} role="tabpanel" aria-labelledby={tabIdOf(panelId, tab)}>
           {tab === "test" && (
             <>
-              <CardHeader icon={<TileIcon icon={FlaskIcon} active />} title="Test runs" description="Started from Design or here. Each walks the flow step by step on the sample payload." titleAs="h2" />
+              <CardHeader icon={<TileIcon icon={FlaskIcon} active />} title="Test runs" description="Started from Design or here. Each runs the pipeline on the active dataset and files nothing." titleAs="h2" />
               <CardContent className="report__trend-body">
                 {finished.length > 0 && (
                   <>
@@ -163,7 +163,7 @@ export function RunsView({ spec, graph, runs, running, onStart, onShowStep, onRe
                   <EmptyState
                     bare
                     icon={PlayIcon}
-                    title="No test runs yet: one walks every step on sample data and times each."
+                    title="No test runs yet: one runs every step on the dataset and times each."
                     action={
                       <Button variant="primary" size="sm" icon={<Icon icon={PlayIcon} />} loading={running} onClick={onStart}>
                         {running ? "Running" : "Start test run"}
@@ -180,7 +180,7 @@ export function RunsView({ spec, graph, runs, running, onStart, onShowStep, onRe
               <CardHeader
                 icon={<TileIcon icon={ShieldCheckIcon} active />}
                 title="Sandbox runs"
-                description={`The last scheduled slots replayed on real data. Nothing is sent${kind.changesSystem ? " or written" : ""}; each run shows what it would have done.`}
+                description={`Dry runs on each dataset available. Nothing is sent${kind.changesSystem ? " or written" : ""}; each run shows what it would have done.`}
                 titleAs="h2"
               />
               <CardContent className="report__trend-body">
@@ -188,12 +188,12 @@ export function RunsView({ spec, graph, runs, running, onStart, onShowStep, onRe
                   <>
                     {sandbox.length > 1 && <TrendChart name="Run time" series={sandbox.map((r) => r.ms)} labels={sandbox.map((r) => day(r.slot))} fmt={fmtMs} type="bars" ariaLabel={`How long each of the ${sandbox.length} sandbox runs took`} />}
                     <Insight>
-                      {`${sandbox.length} replays, ${sbxAvg != null ? `${fmtMs(sbxAvg)} on average` : ""}: ${sandbox.length - held - waiting} passed${held ? `, ${held} held back by a check` : ""}${waiting ? `, ${waiting} waiting for approval` : ""}. Nothing left the sandbox.`}
+                      {`${sandbox.length} ${sandbox.length === 1 ? "replay" : "replays"}, ${sbxAvg != null ? `${fmtMs(sbxAvg)} on average` : ""}: ${sandbox.length - held - waiting} passed${held ? `, ${held} held back by a check` : ""}${waiting ? `, ${waiting} with cases for the analyst` : ""}. Nothing left the sandbox.`}
                     </Insight>
                     <ul className="runpanel__list runsview__list">
                       {sandbox.map((r) => (
                         <li key={r.id} className="runpanel__item">
-                          {r.status === "held" ? <Badge tone="warning" dot>Held back</Badge> : r.status === "waiting" ? <Badge tone="info" dot>For approval</Badge> : <Badge tone="success" dot>Passed</Badge>}
+                          {r.status === "held" ? <Badge tone="warning" dot>Held back</Badge> : r.status === "waiting" ? <Badge tone="info" dot>Cases held</Badge> : <Badge tone="success" dot>Passed</Badge>}
                           <span className="runpanel__name">{`${day(r.slot)} slot`}</span>
                           <span className="muted small">{r.note}</span>
                           <span className="runs__grow" />
@@ -210,7 +210,7 @@ export function RunsView({ spec, graph, runs, running, onStart, onShowStep, onRe
                     bare
                     icon={FlaskIcon}
                     title="No sandbox runs yet"
-                    text="Promote it to the sandbox in Manage: it replays the last six scheduled runs on real data, safely."
+                    text="Promote it to the sandbox in Manage: it dry-runs each dataset available, safely."
                     action={
                       <Button variant="secondary" size="sm" onClick={onManage}>
                         Go to Manage
@@ -226,11 +226,27 @@ export function RunsView({ spec, graph, runs, running, onStart, onShowStep, onRe
             <>
               <CardHeader icon={<TileIcon icon={RocketIcon} active />} title="Live runs" description="Real data on the trigger's schedule; each run sends its report." titleAs="h2" />
               <CardContent className="report__trend-body">
+                {liveRunsOf().length > 0 && (
+                  <ul className="runpanel__list runsview__list">
+                    {liveRunsOf().map((r) => (
+                      <li key={r.id} className="runpanel__item">
+                        {r.status === "held" ? <Badge tone="warning" dot>Not completed</Badge> : r.status === "waiting" ? <Badge tone="info" dot>Cases held</Badge> : <Badge tone="success" dot>Passed</Badge>}
+                        <span className="runpanel__name">{day(r.slot)}</span>
+                        <span className="muted small">{r.note}</span>
+                        <span className="runs__grow" />
+                        <span className="muted small mono runs__ms">{fmtMs(r.ms)}</span>
+                        <Button variant="secondary" size="sm" onClick={onReport}>
+                          Report
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {stage === "live" ? (
                   <Insight>
                     {spec.paused
                       ? "It's live but paused: no runs until you resume it in Manage."
-                      : `It runs ${schedule ? schedule.toLowerCase() : "on its trigger's schedule"}. The first live run will show here, with its report.`}
+                      : `It runs ${schedule ? schedule.toLowerCase() : "on its trigger's schedule"}. Each live run shows here, with its report.`}
                   </Insight>
                 ) : (
                   <EmptyState

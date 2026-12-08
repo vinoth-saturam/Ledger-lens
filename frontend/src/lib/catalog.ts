@@ -1,0 +1,106 @@
+/*
+ * Fills the Studio's data (src/data/*) with what the service says this installation has: the business area, one
+ * block per pipeline step with its settings, the flow, the intake's proposed values and the sample use case.
+ * The structures are filled in place, so every screen reads them exactly as before.
+ */
+import { blockTypes, kpis, outputExamples, useCase, type BlockType, type FieldDef, type StepKind } from "@/data/studio-mock";
+import { allSubjectAreas, businessAreas, coreGroups, kinds, setIndustry, templates, type SubjectBlockType } from "@/data/taxonomy";
+import { initialGraph, type Graph } from "@/lib/flow";
+import {
+  BadgePercentIcon,
+  CalendarIcon,
+  DatabaseIcon,
+  LandmarkIcon,
+  SendIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  UserCheckIcon,
+  type IconData,
+} from "@/lib/icons";
+
+export type Catalog = {
+  industry: string;
+  area: {
+    id: string;
+    name: string;
+    approverRole: string;
+    breakdowns: string[];
+    subject: { id: string; name: string; goldTables: string[]; kpis: string[]; blocks: { id: string; name: string; type: SubjectBlockType; description: string }[] };
+  };
+  blockTypes: Record<string, { kind: StepKind; title: string; description: string; fields: FieldDef[] }>;
+  queueType: string;
+  outputs: Record<string, Record<string, [string, unknown]>>;
+  graph: Graph;
+  useCase: { title: string; goal: string };
+  kpis: { id: string; title: string }[];
+  intake: Record<string, string | string[]>;
+};
+
+const iconOf: Record<StepKind, IconData> = {
+  trigger: CalendarIcon,
+  automated: DatabaseIcon,
+  ai: SparklesIcon,
+  check: ShieldCheckIcon,
+  approval: UserCheckIcon,
+  exception: ShieldCheckIcon,
+};
+
+let pipeline: Graph = { nodes: [], edges: [] };
+let area = "";
+let subject = "";
+
+/** A fresh copy of the pipeline as the canvas draws it */
+export const pipelineGraph = (): Graph => structuredClone(pipeline);
+export const ownArea = () => area;
+export const ownSubject = () => subject;
+/** The pipeline's step ids, in the order a run takes them */
+export const pipelineSteps = () => pipeline.edges.filter((e) => e.to !== "queue").map((e) => e.to);
+
+export function applyCatalog(c: Catalog) {
+  pipeline = c.graph;
+  area = c.area.id;
+  subject = c.area.subject.id;
+  setIndustry(c.industry);
+
+  for (const [type, b] of Object.entries(c.blockTypes)) {
+    const icon = type === "sg-file" ? SendIcon : iconOf[b.kind];
+    blockTypes[type] = { type, ...b, icon } satisfies BlockType;
+  }
+  Object.assign(outputExamples, c.outputs);
+  kpis.splice(0, kpis.length, ...c.kpis);
+
+  const subjectArea = { ...c.area.subject, icon: BadgePercentIcon };
+  businessAreas.splice(0, businessAreas.length, {
+    id: c.area.id,
+    name: c.area.name,
+    icon: LandmarkIcon,
+    approverRole: c.area.approverRole,
+    breakdowns: c.area.breakdowns,
+    subjectAreas: [subjectArea],
+  });
+  allSubjectAreas.splice(0, allSubjectAreas.length, subjectArea);
+  coreGroups.splice(0, coreGroups.length, { id: "core", title: "Exceptions", types: [c.queueType] });
+
+  for (const kind of kinds)
+    if (kind.id === "process-automation")
+      for (const field of kind.fields) {
+        const value = c.intake[field.key];
+        if (value !== undefined) field.value = () => value;
+      }
+
+  Object.assign(useCase, c.useCase);
+  const graph = pipelineGraph();
+  initialGraph.nodes = graph.nodes;
+  initialGraph.edges = graph.edges;
+  const column = (x: number) => Math.round(x / 376);
+  templates.splice(0, templates.length, {
+    id: "shelfguard",
+    title: c.useCase.title,
+    description: c.useCase.goal,
+    kind: "process-automation",
+    area: c.area.id,
+    subjectAreas: [c.area.subject.id],
+    steps: pipeline.nodes.map((n) => ({ id: n.id, type: n.type, column: column(n.x), y: n.y, config: n.config as Record<string, string>, title: n.title, description: n.description })),
+    edges: pipeline.edges.map((e) => [e.from, e.to]),
+  });
+}

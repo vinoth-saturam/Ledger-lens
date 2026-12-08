@@ -17,9 +17,17 @@ openai = ["openai>=1.50"]
 bedrock = [
     "anthropic[bedrock]>=0.40",
 ]
+app = [
+    "alembic>=1.13",
+    "fastapi>=0.115",
+    "psycopg[binary]>=3.2",
+    "sqlalchemy>=2.0",
+    "uvicorn>=0.30",
+]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.0",
     "mypy>=1.11",
     "pytest>=8.1",
     "ruff>=0.6",
