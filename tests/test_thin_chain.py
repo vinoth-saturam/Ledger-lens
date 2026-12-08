@@ -78,10 +78,31 @@ STEPS = [
         "inputs": {"matches": "$refs.matches", "agreements": "$agreements.agreements"},
     },
     {
+        "id": "agent",
+        "block": "review_unclear_cases",
+        "inputs": {
+            "findings": "$rules.findings",
+            "matches": "$refs.matches",
+            "agreements": "$agreements.agreements",
+            "graph": "$graph.graph",
+        },
+    },
+    {
+        "id": "final",
+        "block": "apply_finding_rules",
+        "inputs": {
+            "matches": "$agent.matches",
+            "agreements": "$agreements.agreements",
+            "store_overrides": "$agent.store_overrides",
+            "handoffs": "$agent.handoffs",
+            "resolved": "$agent.resolved",
+        },
+    },
+    {
         "id": "verify",
         "block": "verify_evidence",
         "inputs": {
-            "findings": "$rules.findings",
+            "findings": "$final.findings",
             "agreements": "$agreements.agreements",
         },
     },
@@ -289,3 +310,27 @@ def test_graph_links_every_agreement_to_its_stores_and_retailer(
         assert set(a["products"]) <= near
     store = agreements[0]["stores"][0]
     assert graph.path(store, agreements[0]["products"][0])
+
+
+def test_agent_step_reports_the_unclear_count_and_the_second_rules_run_agrees(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    usecase = {"name": "agent", "outbox": str(tmp_path / "outbox"), "steps": STEPS}
+    path = tmp_path / "usecase.yaml"
+    path.write_text(yaml.safe_dump(usecase), encoding="utf-8")
+    result = run_usecase(
+        path,
+        data_dir=data_dir,
+        model=None,
+        unattended=True,
+        write_record=False,
+        log=lambda _line: None,
+    )
+    assert result.record.status == "ok", result.record.error
+    first = result.outputs["rules"].model_dump()
+    agent = result.outputs["agent"].model_dump()
+    # seed 42 follows the schema, so the rules leave nothing unclear
+    assert agent["unclear"] == first["unclear"] == 0
+    assert agent["resolved"] == [] and agent["handoffs"] == []
+    assert "0 unclear cases" in agent["summary"]
+    assert result.outputs["final"].model_dump()["findings"] == first["findings"]

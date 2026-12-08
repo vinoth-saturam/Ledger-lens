@@ -1,0 +1,71 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: review_unclear_cases
+version: 1.0.0
+description: A capped agent for the deductions the rules could not settle. With read-only tools (deduction ledger, agreement terms, visits, compliance, sales lift, knowledge graph) it proposes corrected inputs, never a finding or an amount. For an unclear match it chooses from the candidate list and quotes the reference text. For an unclear rep note it gives one store override per store-month with the visit and a quote of the note. Code checks every proposal. A rejected proposal, a step cap, a model error, the per-run cap or a missing model becomes an analyst handoff. The rules then run again on the corrected inputs.
+use_when:
+  - Rules flag cases they cannot settle (unclear match, or a note that could be read either way) and each needs a quoted reason.
+  - Only a small, capped number of hard cases may reach a model.
+not_for:
+  - Setting a finding, an amount or a route; the rules and the limits do that.
+  - Agreements whose terms could not be read; those go straight to the analyst.
+inputs:
+  - name: findings
+    type: list[Finding]
+    description: Findings from the rules; the ones marked unclear are reviewed.
+  - name: matches
+    type: list[Match]
+    description: Matches from the earlier steps.
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms, shown to the agent through a tool.
+  - name: graph
+    type: GraphFile
+    description: The knowledge graph; the agent queries it with neighbour, find and path tools.
+outputs:
+  - name: matches
+    type: list[Match]
+    description: All matches; the ones the agent settled have method agent and a quote as evidence.
+  - name: store_overrides
+    type: list[StoreOverride]
+    description: The agent's corrected reading of unclear notes, each with a visit and a quote.
+  - name: resolved
+    type: list[str]
+    description: Deduction ids the agent settled.
+  - name: handoffs
+    type: list[AnalystHandoff]
+    description: Every other unclear deduction, with the reason it goes to the analyst.
+  - name: capped
+    type: int
+    description: Unclear cases over the per-run cap.
+  - name: fallbacks
+    type: int
+    description: Cases handed over because the model failed, ran out of budget or was missing.
+  - name: unclear
+    type: int
+    description: How many findings were unclear in this run.
+  - name: asked
+    type: int
+    description: How many cases the agent worked on.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.deductions
+  - clean.visits
+  - kpi.store_month_compliance
+  - kpi.promo_sales_lift
+writes: []
+needs_approval: false
+settings:
+  max_agent_cases:
+    default: 20
+    description: At most this many unclear cases go to the agent per run; the rest go to the analyst (a time and cost guard).
+  max_steps:
+    default: 8
+    description: Tool calls the agent may make for one case before it is stopped.
+  max_rows:
+    default: 25
+    description: Rows a tool returns at most.
+use_case_types:
+  - process_automation
+  - analytics_automation
