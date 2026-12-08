@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: consolidate_amendments
+version: 1.0.0
+description: Puts an agreement and its amendments together. The highest-numbered file that states a term wins; each term keeps the file that set it and its quoted line. A cluster is expanded to store ids. An agreement with no readable original is listed as unreadable.
+use_when:
+  - Terms live in a base file plus amendments that restate only what changed.
+  - Every effective term must point at the file that decided it.
+not_for:
+  - Reading the files; parse_agreement_terms does that.
+inputs:
+  - name: terms
+    type: list[AgreementFileTerms]
+    description: Terms of every file, base files and amendments.
+outputs:
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: One item per readable agreement.
+  - name: unreadable
+    type: list[str]
+    description: Agreement ids with no usable terms.
+  - name: problems
+    type: list[str]
+    description: Anything odd, such as a gap in amendment numbers.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.stores
+writes: []
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation
+  - analytics_automation
