@@ -2,13 +2,13 @@
 
 Source: `problem-statement/Gradient_Handbook.md`, which wins if anything here differs. Statement 3's own rules are in `docs/STATEMENT_ALIGNMENT.md`. Task ids are from `docs/BUILD_PLAN.md` §11.
 
-**Status today:** the plan covers every requirement below. Nothing is built yet: no generator, no block, no `results.json`. "Planned" means a task exists, not that it works.
+**Status today:** the plan covers every requirement below. The generator is built; no block, `results.json` or scorecard yet. "Planned" means a task exists, not that it works.
 
 ## 1. Gate (pass or fail before scoring)
 
 | Gate item | Where | Status |
 |---|---|---|
-| `make check` passes | CI (P6); every block's tests and the contract test | passes today (81 tests, no blocks yet) |
+| `make check` passes | CI (P6); every block's tests and the contract test | passes today (no blocks yet) |
 | `make eval` and `make demo` run end to end | thin chain B0, then B17; R1 | planned |
 | Every required technique present (section 2) | see section 2 | planned |
 | At least two listed techniques proven with and without | T1–T4 (four planned) | planned |
@@ -62,7 +62,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 | `make data SEED=n OUT=dir` recreates everything; no hand-edited files | D1–D7 |
 | Sizes are minimums, planted counts exact; non-planted rows need no action, checked by the generator | D4, D7 oracle |
 | Documents from a committed pool; a different seed gives different documents; no model at `make data`; documents checked against the terms | D3 |
-| `data/SCHEMA.md` agreed with the other team, same file in both repos; open rules agreed and signed by the mentor; share only the layout | P3 |
+| `data/SCHEMA.md` agreed with the other team, same file in both repos; share only the layout | P3: the organisers' v1 is committed; §13 sign-off empty |
 | `answer_key.json` format; the system never reads `_key/` | D7; blocks read only through `ctx.store`, which refuses `_key/` |
 | `results.json` from the `results:` entry, with cost, runtime, model calls, `complete`, `errors`; evidence on every record | runner + `results: deductions: $cap.records` (B17) |
 | `ID_FIELDS` in `research/eval.py` | R1 |
@@ -105,9 +105,9 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 
 | The mentor asks for | Task | Status |
 |---|---|---|
-| The generator, checked as in §6 | D1–D7 | not built |
-| The answer key | D7 | not built |
-| The hand-labelled set with its disagreement rate | D8 | not built |
+| The generator, checked as in §6 | D1–D7 | built; self-checks pass |
+| The answer key | D7 | built |
+| The hand-labelled set with its disagreement rate | D8 | tool built; not labelled |
 | A first `results.json` and scorecard, and the result on the other team's data folder | B0, R1, R3 | not built |
 | One block passing the contract test | B0 | not built |
 

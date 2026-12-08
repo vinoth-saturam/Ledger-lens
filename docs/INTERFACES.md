@@ -1,6 +1,6 @@
 # Interfaces: the shared data shapes (Statement 3, ShelfGuard)
 
-**Version 2, draft.** Task P2 in `docs/BUILD_PLAN.md`. Every block owner approves the pull request that changes this file. Values that depend on `data/SCHEMA.md` (task P3) are listed in section 8 and do not change any name here.
+**Version 3, draft.** Task P2 in `docs/BUILD_PLAN.md`. Every block owner approves the pull request that changes this file. Value formats come from `data/SCHEMA.md` version 1 (the organisers' file); section 8 lists what blocks must take from it. Version 3 changes no model, field name or value list: it changes what blocks 2 to 4 read, the examples and section 8.
 
 Blocks never import each other, so each block declares its own pydantic models. The runner links blocks by **field name**: it takes one step's output with `model_dump()` and validates it into the next block's `input_model` (`$step.field` in `usecase.yaml`). A renamed field fails at run time, not at review. So the names, types and values below are binding. Copy the models from section 3 into each block that uses them; do not import them.
 
@@ -319,9 +319,9 @@ Output fields of one step become input fields of the next; names are exact. `use
 | # | Block (`step id`) | Reads | Takes (input fields) | Returns (output fields) | Writes |
 |---|---|---|---|---|---|
 | 1 | `load_tables` (`load`) | `raw.*` | none | `tables: dict[str,int]`, `issues: int` | `clean.*` |
-| 2 | `parse_agreement_terms` (`parse`) | documents `agreements` | none | `terms: list[AgreementFileTerms]`, `unparsed: list[UnparsedFile]` | none |
-| 3 | `extract_agreement_terms` (`extract`) | documents `agreements` | `terms`, `unparsed` | `terms: list[AgreementFileTerms]` (all files), `needs_review: list[str]` | none |
-| 4 | `consolidate_amendments` (`agreements`) | `clean.stores`, `clean.retailers` | `terms` | `agreements: list[EffectiveTerms]`, `unreadable: list[str]` (agreement ids with no usable terms), `problems: list[str]` | none |
+| 2 | `parse_agreement_terms` (`parse`) | documents `agreements`, `clean.retailers`, `clean.products` | none | `terms: list[AgreementFileTerms]`, `unparsed: list[UnparsedFile]` | none |
+| 3 | `extract_agreement_terms` (`extract`) | documents `agreements`, `clean.retailers`, `clean.products` | `terms`, `unparsed` | `terms: list[AgreementFileTerms]` (all files), `needs_review: list[str]` | none |
+| 4 | `consolidate_amendments` (`agreements`) | `clean.stores` | `terms` | `agreements: list[EffectiveTerms]`, `unreadable: list[str]` (agreement ids with no usable terms), `problems: list[str]` | none |
 | 5 | `build_graph` (`graph`) | `clean.*` | `agreements` | `graph: GraphFile` | none |
 | 6 | `classify_rep_notes` (`notes`) | `clean.visits` | none | `note_flags: list[NoteFlag]`, `unclear: int` | none |
 | 7 | `compute_compliance_kpis` (`kpis`) | `clean.*` | `agreements`, `note_flags` | `tables: dict[str,int]` | `kpi.store_month_compliance`, `kpi.agreement_month_compliance`, `kpi.promo_sales_lift` |
@@ -344,7 +344,9 @@ Notes on the wiring:
 - A deduction matched to an agreement with `needs_review` gets `TERMS_NEEDS_REVIEW`. The agent cannot clear it. A deduction naming an `unreadable` agreement is `MATCH_UNCLEAR`.
 - A visit cited for `below_compliance` comes from `visit_ids` of a non-complying store, with `note_quote` when a note decided it. `note_unclear` marks a case unclear only when reading the note the other way would change the finding.
 - Evidence on every finding cites each matched agreement's base file, plus the deciding amendment file or row.
-- `dispute_history.csv` is optional. When it is missing (always, in judged data) nothing changes. When present, `file_disputes` skips any deduction already filed or closed, and `record_dispute_outcomes` keeps its earlier status. `results.json` still reports the finding and route the rules give.
+- A term's deciding file is the highest-numbered amendment that states it, otherwise the original (`data/SCHEMA.md` §10). For two agreements, `over_fee` and `wrong_stores` cite the deciding file of **both**; `outside_dates` cites the deciding file of each agreement that fails; `below_compliance` cites a visit to a non-complying store of an agreement that fails. `deciding_file` holds one of them for display; `evidence` holds them all, and `verify_evidence` checks `evidence`.
+- `agreement_ids` are always original ids (never amendment file ids), sorted.
+- `dispute_history.csv` is optional and ours alone (`docs/dispute_history_proposal.md`; it is not part of `data/SCHEMA.md`). When it is missing (always, in judged data) nothing changes. When present, `file_disputes` skips any deduction already filed or closed, and `record_dispute_outcomes` keeps its earlier status. `results.json` still reports the finding and route the rules give.
 - Outbox file names are plain names (no folders), built from the `deduction_id`, so a re-run overwrites instead of adding a second filing. A block cannot read the outbox or an earlier run.
 - `route_by_limits` sets `auto_filed` only when `finding` is `invalid` or `partial`, `disputable_amount <= limit`, `exception` is empty and `decided_by != "fallback"`. A `valid` record is never `auto_filed`: it is `none`, or `analyst` if it carries an exception.
 - `cap_filings_per_run` is off (`cap: null`) in `make eval` and `make demo`.
@@ -352,21 +354,23 @@ Notes on the wiring:
 
 ## 6. Example objects
 
-Values are made up.
+Values are made up, in the id formats of `data/SCHEMA.md` §2.
 
 ```json
-{"agreement_id": "A014", "retailer_id": "R03", "promo_code": "PRM-26-014", "mechanic": "display",
- "start": "2026-07-01", "end": "2026-12-31", "stores": ["S0101", "S0102", "S0107"], "cluster": "R03-NORTH",
+{"agreement_id": "A014", "retailer_id": "R03", "promo_code": "KMV4821", "mechanic": "display",
+ "start": "2026-07-01", "end": "2026-11-30", "stores": ["S014", "S022", "S107"], "cluster": "R03-N1",
  "products": ["P012", "P044"], "monthly_fee": 180000.0, "threshold_pct": 70.0, "shelf_share_pct": null,
  "source_file": {"end": "A014_amend_1", "monthly_fee": "A014", "stores": "A014"},
- "quotes": {"end": "The promotion period is extended to 31 December 2026."},
+ "quotes": {"end": "The agreement now ends on 30 November 2026."},
  "amendments": ["A014_amend_1"]}
 ```
 
+A match by promo code written with a hyphen, one of the allowed naming forms (section 8):
+
 ```json
-{"deduction_id": "D0457", "retailer_id": "R03", "agreement_ids": ["A014"], "method": "fuzzy",
- "score": 0.92, "named": ["PRM-26-O14"], "unclear": false, "candidates": [],
- "evidence": [{"source": "deductions", "id": "D0457", "quote": "promo fee PRM-26-O14 Oct"}]}
+{"deduction_id": "D0457", "retailer_id": "R03", "agreement_ids": ["A014"], "method": "named_code",
+ "score": 1.0, "named": ["KMV4821"], "unclear": false, "candidates": [],
+ "evidence": [{"source": "deductions", "id": "D0457", "quote": "co-op fee KMV-4821 Oct-26"}]}
 ```
 
 ```json
@@ -374,7 +378,7 @@ Values are made up.
  "agreement_ids": ["A014"], "finding": "partial", "reason": "over_fee",
  "disputable_amount": 70000.0, "route": "auto_filed", "decided_by": "rules", "deciding_file": "A014",
  "calculation": "250000.00 - 180000.00 = 70000.00",
- "evidence": [{"source": "agreements", "id": "A014", "quote": "monthly fee of INR 1,80,000"},
+ "evidence": [{"source": "agreements", "id": "A014", "quote": "Fee: Rs. 1,80,000 per month."},
               {"source": "deductions", "id": "D0457", "quote": null}]}
 ```
 
@@ -390,22 +394,31 @@ Values are made up.
 | `evidence` | (checked against the data) | auto filings: every matched agreement + the deciding id (statement, "Evidence ids") |
 | (none) | `tags` | used only for the per-tag report |
 
-## 8. Open items for `data/SCHEMA.md` (task P3)
+## 8. What blocks take from `data/SCHEMA.md` (version 1)
 
-These change values, not names. `data/SCHEMA.md` version 1 (draft) proposes an answer for each; they bind once the other team agrees and the mentor signs.
+The schema settles values, not names. It is the organisers' file; read the section named before writing the block.
 
-| Item | Affects |
-|---|---|
-| Id formats: retailer, store, product, agreement, deduction, visit, invoice; promo code format | `match_deductions` patterns, examples above |
-| How an agreement states stores (list vs cluster) and products; how dates and money are written | `parse_agreement_terms` patterns |
-| What an amendment states and how it names the term it changes | `parse_agreement_terms`, `consolidate_amendments` |
-| Rounding of `disputable_amount` (2 dp) and of `compliance_rate`; threshold compared as `<` | `apply_finding_rules` |
-| Note phrases that deny display or price (the pool both teams draw from, if shared) | `classify_rep_notes` |
-| `as_of_date` and extra columns, if any | `load_tables` |
-| Optional `dispute_history.csv` (our own production input; listed in SCHEMA as optional so neither team relies on it) | `file_disputes`, `record_dispute_outcomes` |
-| Which formatting noise still counts as the same id or code (case, spaces, dashes, zero padding, O for 0) | `match_deductions` |
-| A reference naming one known and one unknown id or code (proposed: `no_agreement`) | `match_deductions`, generator |
-| Whether agreement text names retailers and products by id or by name | `parse_agreement_terms`, `consolidate_amendments` |
+| Item | Rule | SCHEMA | Blocks |
+|---|---|---|---|
+| Ids | `R03`, `S014`, `P071`, `A017`, `A017_amend_2`, `D0412`, `V03188`, cluster `R03-N1` | §2 | all |
+| Promo code | 3 upper-case letters + 4 digits (`KMV4821`) | §2 | `parse_agreement_terms`, `match_deductions` |
+| Naming forms (only these name an agreement) | id: `A017`, `a017`, `A-017`; code: `KMV4821`, `kmv4821`, `KMV-4821`. No other spacing, no dropped zeros, no typos | §6, §12 C1 | `match_deductions`, `read_deduction_references` |
+| What a reference names | its own retailer's agreements, or only unknown ones, or nothing; never mixed; at most two; id plus code of one agreement is one match | §6 | `match_deductions` |
+| Retailer in an agreement | its name, its id, or both. The block returns `retailer_id`, looking names up in `clean.retailers` | §5 | `parse_agreement_terms`, `extract_agreement_terms` |
+| Products in an agreement | a list of ids, a brand, or a brand and a category (`personal care` means `personal_care`). The block returns product ids, expanded from `clean.products` | §5 | same two |
+| Stores in an agreement | a list of ids or one cluster id; `consolidate_amendments` expands the cluster | §5 | `consolidate_amendments` |
+| Mechanic words | closed list per mechanic | §3 | `parse_agreement_terms` |
+| Dates | `2026-03-01`, `1 March 2026` or `March 2026` (first day as a start, last day as an end); the `Signed on` date is never a term | §5 | `parse_agreement_terms` |
+| Money and percentages | Indian grouping or none, with or without `₹`, `Rs.`, `Rs`, `INR`, or `<n> lakh`; `70%`, `70 percent`, `70 per cent` | §5 | `parse_agreement_terms` |
+| Document shape | heading `# Promotion agreement A017` or `# Amendment 2 to A017`; free wording and order | §5 | `parse_agreement_terms` |
+| Amendments | state only changed terms, each as a full new value; start and end are separate terms | §5 | `consolidate_amendments` |
+| Rep notes | an overriding note says plainly the display or promo price was not there; the wording is free, so the other team's phrases differ from ours | §7 | `classify_rep_notes` |
+| Empty `out_of_stock` | not out of stock | §4, §12 C4 | `compute_compliance_kpis` |
+| Sales rows | only store and product pairs covered by an agreement, every week | §4, §12 C3 | `compute_compliance_kpis` |
+| Evidence sources | the scorer also accepts `retailers`, `products`, `sales_weekly`; we cite only the statement's four, so `EvidenceSource` is unchanged | §10, §12 | `verify_evidence` |
+| Undecided case | keeps its best finding, reason and amount, with `route` = `analyst` | §10 | `route_by_limits` |
+
+Our own choices, not in the schema: `disputable_amount` is rounded half up to 2 dp; `compliance_rate` is not rounded; below the threshold means `rate × 100 < threshold`.
 
 ## 9. Changing this file
 
