@@ -6,10 +6,28 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
+from blocks.classify_rep_notes.block import ClassifyRepNotes, ClassifyRepNotesInput
+from blocks.compute_compliance_kpis.block import (
+    ComputeComplianceKpis,
+    ComputeComplianceKpisInput,
+)
+from blocks.consolidate_amendments.block import (
+    ConsolidateAmendments,
+    ConsolidateAmendmentsInput,
+)
+from blocks.load_tables.block import LoadTables, LoadTablesInput
+from blocks.parse_agreement_terms.block import (
+    ParseAgreementTerms,
+    ParseAgreementTermsInput,
+)
+from contract.block import make_context
+from contract.store import Store
+from tests.test_data_generator import helper
 from usecase.run import run_usecase
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +50,15 @@ STEPS = [
         "inputs": {
             "agreements": "$agreements.agreements",
             "unreadable": "$agreements.unreadable",
+        },
+    },
+    {"id": "notes", "block": "classify_rep_notes"},
+    {
+        "id": "kpis",
+        "block": "compute_compliance_kpis",
+        "inputs": {
+            "agreements": "$agreements.agreements",
+            "note_flags": "$notes.note_flags",
         },
     },
     {
@@ -90,3 +117,44 @@ def test_matches_for_all_600_deductions_equal_the_answer_key(
     ]
     assert wrong == []
     assert not any(m["unclear"] for m in matches)
+
+
+def test_compliance_kpis_equal_the_oracle_for_every_in_date_agreement_check(
+    data_dir: Path,
+) -> None:
+    """Visited and complying store counts per agreement and month, as the oracle derives them."""
+    oracle = helper("oracle")
+    store = Store()
+    store.load_dir(data_dir)
+
+    def run(block: Any, inputs: Any) -> Any:
+        return block().run(inputs, make_context(store=store)).output.model_dump()
+
+    run(LoadTables, LoadTablesInput())
+    parsed = run(ParseAgreementTerms, ParseAgreementTermsInput())
+    agreements = run(
+        ConsolidateAmendments, ConsolidateAmendmentsInput(terms=parsed["terms"])
+    )["agreements"]
+    flags = run(ClassifyRepNotes, ClassifyRepNotesInput())["note_flags"]
+    run(
+        ComputeComplianceKpis,
+        ComputeComplianceKpisInput(agreements=agreements, note_flags=flags),
+    )
+    rows = {
+        (r["agreement_id"], r["month"]): r
+        for r in store.query("SELECT * FROM kpi.agreement_month_compliance")
+    }
+    world = oracle.load_world(data_dir)
+    results = oracle.evaluate(world, "eff")
+    checked = 0
+    for ded in world.deductions:
+        for chk in results[ded["deduction_id"]].checks:
+            if not chk.in_dates:
+                continue  # rule 3 decides first; compliance is not needed
+            row = rows[(chk.aid, ded["period_start"][:7])]
+            assert (row["stores_visited"], row["stores_complying"]) == (
+                chk.visited,
+                chk.complying,
+            ), (ded["deduction_id"], chk.aid)
+            checked += 1
+    assert checked > 500

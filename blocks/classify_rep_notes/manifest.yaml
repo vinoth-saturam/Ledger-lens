@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: classify_rep_notes
+version: 1.0.0
+description: Reads each visit's free-text rep note and flags whether it says the display or the promo price was not there. Phrase rules only, no model. Wording that may or may not deny is flagged unclear; notes about anything else deny nothing.
+use_when:
+  - Field or inspection notes may contradict a ticked checkbox.
+  - The phrases that count as a denial must be a setting, not code.
+not_for:
+  - Changing a checkbox or shelf share; a note only flags, and the KPI block applies it one way.
+  - Free text that needs real language understanding; unclear ones go to an agent.
+inputs: []
+outputs:
+  - name: note_flags
+    type: list[NoteFlag]
+    description: One item per visit whose note denies the display or price, or is unclear. Visits with nothing to flag are not listed.
+  - name: unclear
+    type: int
+    description: How many flagged notes are unclear.
+  - name: notes_read
+    type: int
+    description: How many non-empty notes were read.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.visits
+writes: []
+needs_approval: false
+settings:
+  deny_display_phrases:
+    default: ["no display", "display not", "display was not", "display missing", "display absent", "no end-cap", "no endcap", "no end cap", "end-cap empty", "end-cap not", "end-cap missing", "gondola end not", "floor stand missing", "no floor stand", "no gondola", "not set up", "not in place"]
+    description: Phrases that say the display was not there. A clause that names a display word and a negation also counts.
+  deny_price_phrases:
+    default: ["regular price", "normal price", "full price", "list price", "usual price", "promo price not", "no promo price", "no promotional price", "promotional price not", "price cut not", "no price cut", "price not reduced", "tpr tags missing", "no tpr", "promo tags missing"]
+    description: Phrases that say the promo price was not on the shelf.
+  hedge_words:
+    default: ["partly", "partially", "half", "later", "eventually", "delayed", "being set up", "being built", "incomplete", "damaged", "not sure", "maybe", "might", "possibly", "unsure"]
+    description: Words that make a denial doubtful; such a note is flagged unclear, not decided.
+use_case_types:
+  - process_automation
+  - analytics_automation

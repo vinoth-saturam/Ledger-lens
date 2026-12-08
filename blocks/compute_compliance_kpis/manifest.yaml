@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: compute_compliance_kpis
+version: 1.0.0
+description: For each agreement and month, decides whether each store in scope complied (more than half its visits show the agreed mechanic and no more than half are out of stock; empty never shows; a note can turn a ticked display or price box off, never the reverse; shelf share is never overridden), and rolls that up to a compliance rate per agreement-month. Every result keeps the visit ids behind it. Also writes weekly sales lift during each promotion against the weeks before, as supporting evidence only.
+use_when:
+  - Compliance must be measured per store and month from visits, with the visits kept as evidence.
+  - Free-text notes may override a checkbox in one direction only.
+not_for:
+  - Deciding a finding; the rules block reads these tables and decides.
+  - Reading the notes; classify_rep_notes does that.
+inputs:
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms; compliance reads id, mechanic, dates, stores, products, threshold and shelf share.
+  - name: note_flags
+    type: list[NoteFlag]
+    description: Notes that deny the display or price, or are unclear.
+outputs:
+  - name: tables
+    type: dict[str, int]
+    description: Rows written, per kpi table.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.visits
+  - clean.sales_weekly
+  - meta.json as_of_date
+writes:
+  - kpi.store_month_compliance
+  - kpi.agreement_month_compliance
+  - kpi.promo_sales_lift
+  - kpi.agreement_scope
+needs_approval: false
+settings:
+  include_sales_lift:
+    default: true
+    description: Also write kpi.promo_sales_lift (weekly sales during each promotion against the weeks before).
+use_case_types:
+  - process_automation
+  - analytics_automation
