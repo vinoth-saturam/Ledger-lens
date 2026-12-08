@@ -72,9 +72,17 @@ STEPS = [
         "inputs": {"matches": "$refs.matches", "agreements": "$agreements.agreements"},
     },
     {
+        "id": "verify",
+        "block": "verify_evidence",
+        "inputs": {
+            "findings": "$rules.findings",
+            "agreements": "$agreements.agreements",
+        },
+    },
+    {
         "id": "route",
         "block": "route_by_limits",
-        "inputs": {"findings": "$rules.findings"},
+        "inputs": {"findings": "$verify.findings"},
     },
 ]
 
@@ -145,6 +153,29 @@ def test_matches_for_all_600_deductions_equal_the_answer_key(
             k["reason"],
             k["disputable_amount"],
         ), f["deduction_id"]
+
+
+def test_our_own_citations_all_pass_the_evidence_check(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    path = tmp_path / "usecase.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {"name": "verify", "outbox": str(tmp_path / "o"), "steps": STEPS}
+        ),
+        encoding="utf-8",
+    )
+    result = run_usecase(
+        path,
+        data_dir=data_dir,
+        model=None,
+        unattended=True,
+        write_record=False,
+        log=lambda _l: None,
+    )
+    assert result.record.status == "ok", result.record.error
+    out = result.outputs["verify"].model_dump()
+    assert out["failed"] == 0 and len(out["findings"]) == 600
 
 
 def test_routes_file_only_invalid_and_partial_within_the_limit(
