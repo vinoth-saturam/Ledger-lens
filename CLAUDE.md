@@ -30,7 +30,7 @@ This folder is the git repository (`origin`: github.com/vinoth-saturam/Ledger-le
 |---|---|
 | Product, the 17 blocks, techniques, tasks in dependency order | `docs/BUILD_PLAN.md` |
 | Shared data shapes, value lists, store tables, how the 18 steps connect | `docs/INTERFACES.md` |
-| The data layout agreed with the other team (draft until signed) | `data/SCHEMA.md` |
+| The data layout, issued by the organisers (version 1, binding as written) | `data/SCHEMA.md` |
 | Every statement rule → block, task and check | `docs/STATEMENT_ALIGNMENT.md` |
 | Every handbook requirement → task and status | `docs/HANDBOOK_ALIGNMENT.md` |
 | How the blocks map to the ROIzor platform | `docs/ROIZOR_ALIGNMENT.md` |
@@ -45,7 +45,7 @@ These decide the pass test. Full wording is in the statement.
 | File automatically only if the finding is `invalid` or `partial` **and** `disputable_amount ≤ auto_file_limit_inr` | `route_by_limits`; the limit comes from `ctx.store.meta["params"]["auto_file_limit_inr"]`, never a constant |
 | A `valid` deduction is never `auto_filed` | checked in `route_by_limits` and again in `file_disputes` |
 | Finding rules in the statement's order, the first that applies decides: no_agreement, duplicate, outside_dates, wrong_stores, insufficient_evidence, below_compliance, over_fee; else valid | `apply_finding_rules` |
-| Matching: every named agreement; fit by retailer, all cited stores and amended dates **only** when nothing is named; a name found in no agreement of the retailer = no agreement | `match_deductions`; only the formatting noise in `data/SCHEMA.md` §5 counts as the same name |
+| Matching: every named agreement; fit by retailer, all cited stores and amended dates **only** when nothing is named; a name found in no agreement of the retailer = no agreement | `match_deductions`; only the naming forms in `data/SCHEMA.md` §6 count as naming an agreement |
 | Amendments: the highest-numbered wins per term, for every period; keep the file that set each term | `consolidate_amendments` |
 | A store complies only if **more than half** its visits that month show the mechanic and **no more than half** are out of stock; exactly half is not more than half; empty never shows | `compute_compliance_kpis` |
 | Notes turn a true checkbox false, never the reverse; shelf share is never overridden | `classify_rep_notes` |
@@ -80,7 +80,7 @@ These decide the pass test. Full wording is in the statement.
 ## Changing shared things
 
 - `docs/INTERFACES.md`: one pull request that changes the file and every block using the changed model; bump the version; every affected block owner approves.
-- `data/SCHEMA.md`: only by agreement with the other Statement 3 team; the mentor signs the open rules. Share only the layout, never data, answer keys or seeds.
+- `data/SCHEMA.md`: the organisers' file, committed unchanged; switch a "Choice made for you" (§12) only with the other Statement 3 team by Tue 8 Dec 12:00. Share only the layout, never data, answer keys or seeds.
 
 ## Rules for working here
 

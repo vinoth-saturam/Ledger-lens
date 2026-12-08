@@ -1,0 +1,71 @@
+{
+  "_about": "Rep note pool (data/SCHEMA.md section 7). override_* say plainly the display or promo price was not there. Nothing else in the pool may contain an override phrase. No note mentions stock unless out_of_stock is true.",
+  "override_display": [
+    "no end-cap set up",
+    "display was not there",
+    "no display in the store",
+    "end-cap empty, display not set up",
+    "gondola end not built",
+    "floor stand missing",
+    "display not in place"
+  ],
+  "override_price": [
+    "regular price on shelf",
+    "promo price not on shelf",
+    "no promotional price shown",
+    "shelf still at the normal price",
+    "price cut not applied on shelf",
+    "TPR tags missing, regular price on shelf"
+  ],
+  "pos_display": [
+    "end-cap built and facing the entrance",
+    "display up and tidy",
+    "gondola end in place",
+    "floor stand set at the aisle end",
+    "display looks good"
+  ],
+  "pos_price": [
+    "promo price tags in place",
+    "temporary price reduction visible on shelf",
+    "price cut tags on every facing",
+    "promotional price shown clearly"
+  ],
+  "pos_shelf": [
+    "planogram followed",
+    "shelf space held as agreed",
+    "shelf placement matches the plan",
+    "facings neat and aligned"
+  ],
+  "neutral": [
+    "visited in the morning",
+    "store manager was friendly",
+    "busy Saturday crowd",
+    "new signage near the entrance",
+    "staff rotated this week",
+    "billing counter queue was short",
+    "competitor brand also promoting nearby",
+    "photos taken for the file",
+    "visit took twenty minutes",
+    "aisle was being cleaned",
+    "met the assistant manager",
+    "next visit planned for next week"
+  ],
+  "decoy_neg": [
+    "no parking near the entrance",
+    "no manager available to sign off",
+    "no complaints from shoppers",
+    "no staff at the customer desk",
+    "no change since last visit",
+    "no lift working in the building",
+    "no feedback from the store team"
+  ],
+  "decoy_shelf_low": [
+    "shelf share looked low this visit",
+    "share of the shelf seemed low",
+    "our shelf share looked low compared with last week"
+  ],
+  "oos_notes": [
+    "gap on the shelf, out of stock",
+    "stock-out noted at the facing"
+  ]
+}

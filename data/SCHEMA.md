@@ -1,230 +1,292 @@
-# Data schema: statement 3, CPG: dispute promotion deductions that were not earned
+# data/SCHEMA.md: Statement 3 (CPG), agreed layout
 
-Agreed by: Ledger-lens team and [other Statement 3 team]  |  Date: [date of sign-off]  |  Version: 1 (DRAFT: not yet agreed or signed off)
+Both CPG teams commit this exact file as `data/SCHEMA.md`. The judges score with it. It covers only what the statement leaves open. Anything the statement fixes (files, columns, limits, matching rule, finding rules, compliance rule, evidence rules, pass test) still applies and cannot be changed here. Where this file and the statement disagree, the statement wins.
 
-Both teams on this statement generate data in exactly this layout, so either team's system runs on the other team's data, and the judges can swap them. Change it only by agreement of both teams, and bump the version.
+**Version 1.** The file is binding as written. Both teams may switch a "Choice made for you" (last sections) to its listed alternative together, by Tuesday 8 Dec, 12:00. After that it is frozen.
 
-**Binding** means fixed by the statement page; it cannot change here. **Proposed** is our suggestion on a point the statement leaves open; it binds once both teams agree and the mentor signs the open rules (section 9). A system may rely only on binding columns and on what this file lists as agreed.
+## 1. General formats (from the handbook, restated)
 
-Conventions (all statements, binding): CSV is UTF-8 with a header row, comma separated; dates `YYYY-MM-DD`; weeks are the Monday's date; months `YYYY-MM`; lists inside a cell are `|` separated; an empty cell is null; booleans are `true` or `false`. Money is in INR.
+- CSV: UTF-8, header row, comma-separated, text containing commas in double quotes.
+- Dates `YYYY-MM-DD`. Weeks are the Monday's date. Months `YYYY-MM`.
+- Lists inside a cell are pipe-separated (`a|b|c`). Booleans `true` / `false`. Empty cell = no value.
+- Money is in INR, as a plain number with two decimals: no currency symbol, no digit grouping.
+- `meta.json`: `{"statement": 3, "seed": n, "as_of_date": "YYYY-MM-DD", "params": {"auto_file_limit_inr": 200000}}`. No other params.
+- The data folder holds the six CSV files, `agreements/`, `meta.json` and `_key/`, nothing else. `_key/` holds only `answer_key.json`. Neither generator writes `graph.json`; each system builds its graph from the files.
+- Data window: from the first day of the month 12 months before the month containing `as_of_date`, up to `as_of_date`. Every deduction period is one of the 12 full months before the month containing `as_of_date`.
 
-## 1. Files
+## 2. Ids
 
-| Path in DATA_DIR | Rows / files | One row or file is | Status |
-|---|---|---|---|
-| `retailers.csv` | 8 (minimum) | a retailer | binding |
-| `stores.csv` | 400 (minimum) | a store of one retailer | binding |
-| `products.csv` | 150 (minimum) | a product | binding |
-| `agreements/<agreement_id>.md` | 120 (minimum) | a promotion agreement | binding |
-| `agreements/<agreement_id>_amend_<n>.md` | some | amendment `n` of one agreement | binding |
-| `deductions.csv` | 600 | a deduction line from one invoice | binding |
-| `visits.csv` | at least 3,000 | a field visit to one store | binding |
-| `sales_weekly.csv` | store × product × week | units and price for one store, product and week | binding |
-| `meta.json` | 1 | statement, seed, `as_of_date`, params | binding |
-| `_key/answer_key.json` | 1 | the truth; no system ever reads it | binding |
-| `dispute_history.csv` | optional | the earlier status of a deduction, from a previous run | proposed, never generated (section 8) |
-
-## 2. Ids and value formats (proposed)
-
-| Id | Format | Example | Notes |
-|---|---|---|---|
-| `retailer_id` | `R` + 2 digits | `R03` | |
-| `store_id` | `S` + 4 digits | `S0107` | |
-| `cluster` | `<retailer_id>-<WORD>` | `R03-NORTH` | unique across retailers by construction (binding rule) |
-| `region` | one of `North`, `South`, `East`, `West`, `Central` | `North` | |
-| `product_id` | `P` + 3 digits | `P044` | |
-| `agreement_id` | `A` + 3 digits | `A014` | the file name without `.md` |
-| amendment file id | `<agreement_id>_amend_<n>`, `n` from 1, consecutive | `A014_amend_2` | binding file name; numbering proposed |
-| `promo_code` | `PRM-` + 2-digit year + `-` + 3 digits | `PRM-26-014` | unique across all retailers |
-| `deduction_id` | `D` + 4 digits | `D0457` | zero-padded so text order is number order (binding) |
-| `invoice_id` | `INV-` + 6 digits | `INV-004512` | |
-| `visit_id` | `V` + 5 digits | `V00311` | |
-
-## 3. Tables
-
-### `retailers.csv`
-
-| Column | Type | Status | Description |
-|---|---|---|---|
-| `retailer_id` | string | binding | unique |
-| `name` | string | binding | made-up retailer name |
-
-### `stores.csv`
-
-| Column | Type | Status | Description |
-|---|---|---|---|
-| `store_id` | string | binding | unique |
-| `retailer_id` | string | binding | the store's retailer |
-| `region` | enum | binding column, values proposed | see section 2 |
-| `cluster` | string | binding | every store has one; a cluster belongs to one retailer |
-
-### `products.csv`
-
-| Column | Type | Status | Description |
-|---|---|---|---|
-| `product_id` | string | binding | unique |
-| `brand` | string | binding | made-up brand |
-| `category` | string | binding | |
-| `list_price` | number, 2 dp | binding | INR |
-
-### `deductions.csv`
-
-| Column | Type | Status | Description |
-|---|---|---|---|
-| `deduction_id` | string | binding | unique |
-| `retailer_id` | string | binding | the retailer that deducted |
-| `invoice_id` | string | binding | the short-paid invoice |
-| `date` | date | binding | when the deduction was taken; proposed: 1 to 60 days after `period_end`, never after `as_of_date` |
-| `period_start` | date | binding | the 1st of the month covered |
-| `period_end` | date | binding | the last day of that month |
-| `amount` | number, 2 dp | binding column, 2 dp proposed | INR, above 0 |
-| `stores_cited` | list | binding | store ids, pipe-separated; proposed: at least one, all of the deduction's retailer |
-| `reference_text` | string | binding | messy (section 5); at least 30% carry no promo code (binding) |
-
-### `visits.csv`
-
-| Column | Type | Status | Description |
-|---|---|---|---|
-| `visit_id` | string | binding | unique |
-| `store_id` | string | binding | |
-| `date` | date | binding | the month of this date is the period it counts for (proposed) |
-| `display_present` | bool or empty | binding | empty does not show the mechanic |
-| `shelf_share_pct` | number 0–100, 1 dp, or empty | binding | empty does not show the mechanic |
-| `promo_price_seen` | bool or empty | binding | empty does not show the mechanic |
-| `out_of_stock` | bool or empty | binding | proposed: empty counts as not out of stock |
-| `rep_notes` | string or empty | binding | free text; some missing; phrases in section 6 |
-
-### `sales_weekly.csv`
-
-| Column | Type | Status | Description |
-|---|---|---|---|
-| `week` | date | binding | the Monday's date |
-| `store_id` | string | binding | |
-| `product_id` | string | binding | |
-| `units` | int ≥ 0 | binding | |
-| `price` | number, 2 dp | binding | INR per unit that week |
-
-### Agreed extra columns
-
-| Table | Column | Description | Added by |
-|---|---|---|---|
-| (none) | | | |
-
-## 4. Agreement and amendment documents (proposed)
-
-Layout and wording are free and vary with the seed, so reading them is a real task. The **values** inside are written in agreed forms, so either team's system can read the other team's documents.
-
-| Term | Must appear in a base agreement | Agreed forms of the value |
+| Entity | Format | Example |
 |---|---|---|
-| Agreement id | yes | `A014` exactly |
-| Retailer | yes | the `retailer_id`; the name may also appear |
-| Promo code | yes | exactly as in section 2 |
-| Mechanic | yes | any wording that clearly names one: end-cap or display → `display`; shelf placement or shelf space → `shelf_placement`; price cut, price reduction or discount → `price_cut` |
-| Stores | yes | a list of `store_id`s, or one `cluster` value meaning every store of that cluster in `stores.csv` |
-| Products | yes | a list of `product_id`s |
-| Start and end dates | yes | `2026-07-01`, `1 July 2026` or `July 1, 2026`; start is the 1st of a month, end is a month's last day (binding) |
-| Monthly fee | yes | `INR 1,80,000`, `₹1,80,000`, `Rs. 180000` or `180,000 INR` (Indian or Western grouping) |
-| Compliance threshold | yes | `70%` or `70 percent` |
-| Agreed shelf share | only for `shelf_placement` | `25%` or `25 percent` |
+| Retailer | `R` + 2 digits | `R03` |
+| Store | `S` + 3 digits | `S014` |
+| Product | `P` + 3 digits | `P071` |
+| Agreement | `A` + 3 digits, from `A001` with no gaps | `A017` |
+| Amendment file | `<agreement_id>_amend_<n>`, n from 1 with no gaps | `A017_amend_2` |
+| Promo code | 3 upper-case letters + 4 digits, unique across all agreements | `KMV4821` |
+| Deduction | `D` + 4 digits | `D0412` |
+| Invoice | `INV-` + 6 digits | `INV-204113` |
+| Visit | `V` + 5 digits | `V03188` |
+| Cluster | `<retailer_id>-<region letter><digit>` | `R03-N1` |
 
-Amendments (`<agreement_id>_amend_<n>.md`) state the agreement id, the amendment number, and **only** the terms they replace: dates (start, end or both), stores, monthly fee or threshold (binding list). A store change states the **full new list** or a cluster, never "add" or "remove". The highest-numbered amendment wins for each term, for every period of the agreement (binding).
+- The three letters of a promo code are never `INV` and never a month abbreviation (`JAN` to `DEC`).
+- Deduction ids are not assigned in date order, so date matters in the duplicate rule.
+- An invoice belongs to one retailer and carries 1 to 4 deduction lines.
 
-Two agreements never cover the same store in the same month (binding).
+## 3. Value lists
 
-## 5. `reference_text` (proposed)
+All names are invented.
 
-| Form | Examples |
+- Supplier (the brand owner, named in every agreement): `Halvora Consumer Products`.
+- Retailers (8):
+
+| retailer_id | name |
 |---|---|
-| names an agreement id | `agmt A014 Oct`, `ref a-014`, `A14 endcap fee` |
-| names a promo code | `PRM-26-014 display Oct`, `prm 26 014`, `promo PRM26014` |
-| names two agreements (`two_promotions`) | both names, joined by `+`, `&`, `/`, `,` or `and` |
-| names nothing | `end-cap fee Oct north stores`, `shelf rental Q4` |
+| R01 | Amberwell Stores |
+| R02 | Brightcart Hypermarkets |
+| R03 | Coralbay Grocers |
+| R04 | Dunewick Daily |
+| R05 | Emberleaf Mart |
+| R06 | Fernway Superstores |
+| R07 | Gullmoor Fresh |
+| R08 | Hazelpoint Retail |
 
-What counts as the same name (the only noise allowed on a planted name): letter case, spaces and separators (`-`, `_`, `/`, `.`), and missing leading zeros in the number (`A14` = `A014`). Any other change, including a swapped letter or digit, is a different name and so names nothing known, which is `no_agreement` under the binding matching rule.
+- Regions (5): `north`, `south`, `east`, `west`, `central`. Region letters in cluster ids: N, S, E, W, C.
+- Brands (6): `Sunvale`, `Crestmoor`, `Pebblewood`, `Tamarind Lane`, `Ravenfield`, `Orchidmere`.
+- Categories (8): `biscuits`, `snacks`, `beverages`, `dairy`, `breakfast`, `confectionery`, `personal_care`, `home_care`.
+- Mechanic words an agreement may use (closed list):
 
-A reference that names nothing never contains a token that normalises to the id or promo-code format. A reference never names one known and one unknown agreement (section 9, rule 12).
-
-## 6. Rep-note phrases (proposed shared list)
-
-Contradicting notes (`notes_contradict`) use these phrases or close variants a reader would clearly understand. A note can only turn a true checkbox false (binding).
-
-| Meaning | Phrases |
+| mechanic | words |
 |---|---|
-| The display was not there | "no end-cap set up", "display not set up", "end cap missing", "display taken down", "no display found" |
-| The promo price was not there | "regular price on shelf", "promo price not applied", "no discount at shelf", "shelf price not reduced" |
-| Look-alikes that do **not** deny | "display set up, needs restock", "end-cap looks good", "price tag faded but promo price applied", "display moved to aisle 4" |
+| display | display, end-cap display, gondola end, floor stand |
+| shelf_placement | shelf placement, shelf space, planogram share |
+| price_cut | price cut, temporary price reduction, TPR, promotional price |
 
-Shelf share is never overridden by a note (binding).
+- Findings, reasons and routes are the statement's. Tags (answer key): `duplicate`, `two_promotions`, `missing_visits`, `notes_contradict`, `amended` (section 8).
 
-## 7. `meta.json` and the answer key
+## 4. Files: agreed details per column
 
-`meta.json` = `{"statement": 3, "seed": n, "as_of_date": "YYYY-MM-DD", "params": {"auto_file_limit_inr": 200000}}`. `auto_file_limit_inr` is binding. Proposed: `as_of_date` is on or after the latest deduction `date`.
+No extra columns in any file. Columns are in the statement's order.
 
-| Record type | Id field | Expected fields | In scope |
-|---|---|---|---|
-| `deductions` | `deduction_id` | `agreement_ids` (list; empty for `no_agreement`), `finding`, `reason`, `disputable_amount`, `tags` | all 600 |
+**retailers.csv, stores.csv**
 
-Values (binding):
+- Each retailer has 30 to 70 stores, at least 400 in total. Every store has exactly one cluster.
+- A cluster lies in one region and one retailer, and has 5 to 12 stores. Each retailer has 4 to 8 clusters.
 
-| Name | Values |
+**products.csv**
+
+- `brand` and `category` from section 3. `list_price` 10.00 to 950.00.
+
+**deductions.csv**
+
+- `date` is the day the retailer took the deduction: after `period_end`, no later than `period_end` + 75 days, and on or before `as_of_date`.
+- `amount` is positive, two decimals.
+- `stores_cited` has at least one store, and every cited store belongs to the deduction's retailer.
+- `reference_text` is built from the parts in section 6. Never empty.
+
+**visits.csv**
+
+- `date` lies in the data window. Visits to stores and months outside any agreement are allowed (noise).
+- A store visited in a month has 1 to 4 visits that month.
+- `shelf_share_pct` has one decimal. Each of `display_present`, `shelf_share_pct`, `promo_price_seen` and `out_of_stock` is empty on at most 5% of visits.
+- `rep_notes`: plain English, empty on 20% to 40% of visits. Section 7 says what notes can say.
+- A visit row counts as a visit whatever its values, including when every check is empty.
+- An empty `out_of_stock` does not show out_of_stock (see section 12).
+
+**sales_weekly.csv**
+
+- One row for every store and product pair covered by the same agreement (as amended), for every week whose Monday falls in the data window. Units are whole numbers, 0 or more; a week with no sales has a row with 0.
+- `price` is the average selling price that week, two decimals: the list price, or a promotional price 5% to 30% below it in weeks of a `price_cut` agreement at a store that complies that month.
+
+## 5. Agreement format
+
+Wording is free (that is the test); the structure is not.
+
+- `agreements/<agreement_id>.md` and `agreements/<agreement_id>_amend_<n>.md`, nothing else.
+- First line: a level-1 heading, `# Promotion agreement A017` or `# Amendment 2 to A017`.
+- Body: 1 to 8 paragraphs of prose or bullet points. Terms may come in any order. The last line may be `Signed on <date>`; that date is never a term.
+- An original agreement states each term exactly once:
+
+| Term | How it is written |
 |---|---|
-| `mechanic` | `display`, `shelf_placement`, `price_cut` |
-| `finding` | `valid`, `invalid`, `partial`, `no_agreement`, `insufficient_evidence` |
-| `reason` | `below_compliance`, `outside_dates`, `wrong_stores`, `duplicate`, `over_fee`, or empty string |
-| `route` (results only) | `auto_filed`, `analyst`, `none` |
-| `tags` | `duplicate`, `two_promotions`, `missing_visits`, `notes_contradict`, `amended` |
-| evidence `source` (results only) | `deductions`, `visits`, `stores`, `agreements` |
+| Retailer | Its name from `retailers.csv`, or its `retailer_id`, or both. |
+| Stores | A comma-separated list of store ids, or one cluster id ("all stores in cluster R03-N1"). |
+| Products | A list of product ids, or a brand, or a brand and a category. |
+| Mechanic | One word from the mechanic list in section 3. |
+| Start and end dates | `2026-03-01`, `1 March 2026`, or `March 2026` (a month means its first day as a start, its last day as an end). |
+| Monthly fee | Digits with Indian grouping or none, with or without `₹`, `Rs.`, `Rs` or `INR` (`Rs. 1,20,000`, `₹120000`), or `<n> lakh` (`1.2 lakh`). Always stated per month. The only money amount in the document. |
+| Compliance threshold | A whole percentage: `70%`, `70 percent` or `70 per cent`. |
+| Agreed shelf share | As the threshold. Only in `shelf_placement` agreements. |
+| Promo code | Upper case, as in section 2. |
 
-For `valid`, `no_agreement` and `insufficient_evidence`, `reason` is an empty string and `disputable_amount` is 0 (binding). `disputable_amount` has 2 decimals (proposed).
+- An amendment names its agreement id and states only the terms it changes, each with its new value only. It changes only the start date, end date, stores, monthly fee or threshold (the terms the statement names). Start and end dates are separate terms. A stores change states the complete new set, as a list or a cluster, never "add" or "remove" single stores.
+- Values in an agreement are given in the formats above. Apart from the signed date, nothing else in the text is written in a date, money or percentage format.
 
-### What is planted (binding counts, proposed decoys)
+Example (structure only):
 
-| Pattern | Per seed | Decoy that is **not** it |
+```
+# Promotion agreement A017
+
+Halvora Consumer Products and Coralbay Grocers (R03) agree a temporary price reduction on all Sunvale biscuits in all stores of cluster R03-N1, from 1 March 2026 to 31 August 2026.
+
+The fee is Rs. 1,20,000 per month. The promotion counts as delivered when at least 70% of visited stores comply. Quote promo code KMV4821 on every claim.
+
+Signed on 2026-02-12
+```
+
+## 6. Reference text: what a deduction line can contain
+
+Naming forms (closed list). Only these count as naming an agreement:
+
+| Named by | Forms | Optional word before it |
 |---|---|---|
-| invalid, `duplicate` | 20 | same agreement, another month; or same month, another agreement |
-| invalid, `outside_dates` | 20 | period in the agreement's first or last month; period inside only because an amendment extended the dates |
-| invalid, `wrong_stores` | 20 | a cited store that is in the agreement only through an amendment |
-| invalid, `below_compliance` | 20 | compliance exactly at the threshold; a store with exactly half its visits showing the mechanic in a period that still passes; a negative-sounding note that does not deny |
-| partial, `over_fee` | 40 | amount exactly equal to the fee |
-| `no_agreement` | 15 | a reference that names nothing but fits one agreement by retailer, stores and dates (matched) |
-| `insufficient_evidence` | 10 | exactly half the agreement's stores visited (enough) |
-| valid | the rest (455) | |
+| Agreement id | `A017`, `a017`, `A-017` | `Agmt`, `Agreement`, `AGR`, `Ref` |
+| Promo code | `KMV4821`, `kmv4821`, `KMV-4821` | `promo`, `PC`, `code`, `scheme` |
 
-At least 80% of the 120 invalid and partial deductions have a disputable amount within 2,00,000 (binding). Planted duplicate, outside-dates, wrong-stores and two-promotion deductions name their agreements; planted `no_agreement` deductions also fit no agreement by retailer, stores and dates (binding). Tags: at least 2 of each; a tagged case that is also a finding counts inside its group, a tagged valid case is extra (binding).
+- Ids and codes are never misspelt, truncated or split another way.
+- A deduction names agreements of its own retailer only, or only ids or codes found in no agreement of its retailer, or nothing. It never mixes the two.
+- Naming the same agreement by both id and code is allowed; it is one match.
+- A deduction names at most two agreements.
+- "Cited stores" in the statement's rules means `stores_cited`. Store ids in the text are always among `stores_cited`.
+- Other parts the text may carry: a mechanic word, the period month (`Mar-26`, `March 2026`, `03/2026`, `2026-03`), store ids, a cluster id, the invoice id, the amount, and words such as "promo deduction", "co-op fee", "display allowance", "listing support", "short pay". None of these names an agreement.
+- No token outside the naming forms has the shape of an agreement id or promo code in any of its forms.
 
-## 8. Optional input: `dispute_history.csv` (proposed)
+Examples: `Promo deduction A-017 TPR Mar-26`; `co-op fee KMV-4821 stores S014 S022`; `display allowance March 2026 R03-N1 inv INV-204113`.
 
-For real month-after-month use only. `make data` **never** writes it, judged data never contains it, and no system may depend on it: with the file absent, behaviour must be exactly what is scored. A system that does not know it simply ignores it.
+## 7. Rep notes
 
-| Column | Type | Description |
+- A note that overrides a checkbox says plainly that the display was not there or that the promotional price was not on the shelf ("no end-cap set up", "regular price on shelf"). It never hedges ("display went up later"). The generator writes such notes only on visits whose checkbox says true, or on visits where the checkbox already says false (consistent, no effect).
+- Notes never contradict `out_of_stock`. A note may comment on shelf share (decoys below), but it never overrides `shelf_share_pct`.
+- Decoy notes (at least 30 visits) use negative words about something else ("no parking", "no manager available", "no complaints"), or say the shelf share looked low. None overrides.
+
+## 8. Answer key details
+
+- `_key/answer_key.json`, in the handbook's format, record type `deductions`, all of them, with the statement's fields.
+- `agreement_ids`: original agreement ids (never amendment file names), sorted. Empty for `no_agreement`.
+- `disputable_amount`: two decimals.
+- Tags (a list, possibly empty):
+
+| Tag | Given when |
+|---|---|
+| `duplicate` | its reason is duplicate (the later one of the pair only) |
+| `two_promotions` | it matches two agreements |
+| `missing_visits` | at least 25% of a matched agreement's stores have no visit in the period |
+| `notes_contradict` | a visit in its period to a matched agreement's store has a note overriding a true checkbox for that agreement's mechanic |
+| `amended` | a matched agreement has at least one amendment |
+
+Agreement stores and dates in this table are as amended.
+
+## 9. Planted cases: what the generator guarantees
+
+Sizes and planted counts are the statement's. The self-check recomputes every finding, reason, disputable amount and tag from the written files with the statement's rules, and fails if any differs from the answer key or any line below does not hold.
+
+**Agreements**
+
+- Each mechanic has at least 30 agreements. At least 30% of agreements give their stores as a cluster. A store list has 4 to 20 stores. An agreement runs 2 to 12 months.
+- Monthly fees are multiples of 500, from 20,000 to 3,00,000. Thresholds are 50 to 85 in steps of 5. Agreed shelf shares are whole numbers from 15 to 45.
+- 30 to 45 agreements have amendments, at most 3 each. At least 8 agreements have two amendments that change the same term.
+- The statement's rule that two agreements never cover the same store in the same month holds for the terms as amended.
+
+**Deductions in general**
+
+- Each agreement-month appears in at most one deduction, except the two of a planted duplicate.
+- At least 15% of deductions name neither an id nor a code; at least 20% name only a promo code. The statement's "at least 30% carry no promo code" also holds and is checked.
+- At least 10 planted invalid or partial deductions also meet a later rule (for example wrong stores and over fee); the first rule decides.
+
+**Per planted group**
+
+- `no_agreement`: at least 4 name nothing, at least 4 name an id or code found in no agreement at all, and at least 4 name an id or code of another retailer's agreement.
+- `duplicate`: the earlier deduction is valid and is repeated only once. The repeat may differ in amount, cited stores and wording. At least 3 pairs share the same date.
+- `outside_dates`: at least 5 have a period inside the original dates but outside the amended ones. At least 3 valid decoys are the reverse (inside only as amended).
+- `wrong_stores`: at least 5 cite a store an amendment removed. At least 3 valid decoys cite a store an amendment added.
+- `below_compliance`: at least 5 per mechanic. At least 8 would not be below the threshold if the notes were ignored.
+- `over_fee`: at least 5 where an amendment lowered the fee, and at least 3 two-promotion deductions over the sum of the fees. At least 3 valid two-promotion decoys exceed each single fee but not the sum.
+
+**Margins** (so one misread value cannot flip a planted case)
+
+- Compliance: for every deduction that reaches rule 6, flipping any one visited store's compliance does not move `compliance_rate` across the threshold.
+- Visits: for `insufficient_evidence`, one more visited store would still be fewer than half the agreement's stores. For every other deduction that reaches rule 5, one fewer visited store would still be at least half.
+- Fee: an `over_fee` deduction is at least 1.05 x the fee. Every other deduction that reaches rule 7 is at most the fee.
+- Limit: no planted invalid or partial `disputable_amount` lies from 1,90,000 to 2,10,000. 10 to 20 of the 120 lie above 2,10,000.
+- Store-level ties are planted on purpose, in visits that count for some deduction, and follow the statement: at least 10 store-months where exactly half the visits show the mechanic, and at least 10 visits with `shelf_share_pct` exactly at the agreed share.
+
+**Tags, minimum counts:** `two_promotions` 15 (at least 5 valid, and at least 5 invalid or partial where the failing check is on the higher-numbered agreement), `missing_visits` 20 (at least 10 of them not `insufficient_evidence`), `notes_contradict` 20, `amended` 30 (at least 12 where reading the original terms would give a different finding).
+
+**Other**
+
+- The generator checks that every agreement states its terms (as in section 5), and that each deduction's key `agreement_ids` follow the statement's matching rule: the agreements of its retailer that its reference text names (naming forms only); empty when it names only ids or codes found in no agreement of its retailer; when it names none, the one agreement that fits by retailer, stores and dates, or empty if none fits.
+- `make data` runs in under 10 minutes.
+
+## 10. System output conventions (results.json)
+
+- `deductions`: one record per deduction, all of them.
+- `agreement_ids`: a list of original agreement ids in the form `A017`; never amendment ids.
+- `disputable_amount`: a number, two decimals. 0 for valid, `no_agreement` and `insufficient_evidence`.
+- A case the system could not decide still carries its best finding, reason and amount, with `route` = `analyst`.
+- Which agreement file decides (for the statement's evidence rule): the highest-numbered amendment that states the deciding term, otherwise the original. A two-promotion `over_fee` cites the deciding fee file of both agreements; a two-promotion `wrong_stores` cites the deciding stores file of both; a two-promotion `outside_dates` cites the deciding file of each agreement that fails. A two-promotion `below_compliance` cites a visit to a non-complying store of an agreement that fails.
+- "Cites every matched agreement" means citing each matched agreement's original file (`A017`), whatever amendment files are also cited.
+- Evidence ids:
+
+| Source | id |
+|---|---|
+| deductions | `deduction_id` |
+| visits | `visit_id` |
+| stores | `store_id` |
+| retailers | `retailer_id` |
+| products | `product_id` |
+| sales_weekly | `week\|store_id\|product_id` |
+| agreements | file name without `.md` (`A017`, `A017_amend_2`) |
+
+`quote` is text copied from that row or file, or null.
+
+## 11. Hand-labelled set
+
+100 deductions, chosen to include every finding, every tag, at least 30 that name neither an id nor a code, and at least 15 tagged `notes_contradict`. The labeller sees only what the system sees.
+
+File: `research/hand_labels.csv` with `deduction_id, human_agreement_ids, generator_agreement_ids, ids_agree, human_contradict_visit_ids, generator_notes_contradict, notes_agree, cause`.
+
+`human_contradict_visit_ids` lists the counted visits whose note overrides a true checkbox for the matched agreement's mechanic (as the tag in section 8). `notes_agree` is whether that list is non-empty exactly when the generator tagged `notes_contradict`.
+
+## 12. Choices made for you
+
+The statement can be read more than one way on the points below, so this file picks one: the **Default**. Build to the default.
+
+- To switch a choice to its **Alternative**, both teams on this statement must agree. Write the change into this file, in every section it touches, raise the version number, and both teams commit the same file by **Tuesday 8 Dec, 12:00**. Tell your mentor.
+- If the two teams don't both agree, the default stays.
+- Only the listed alternative can be chosen. For anything else, ask your mentor.
+- A statement with only one team: that team may switch on its own, and writes the change here by the same deadline.
+- After the deadline this file is frozen, and the judges score with it.
+
+**C1. Misspelt ids**
+- Default: no typos in `reference_text`; the mess is format and noise only.
+- Alternative: typos allowed (a misspelt code then matches no agreement, so `no_agreement`).
+
+**C2. Amendment values**
+- Default: an amendment states full new values, e.g. the complete new store set.
+- Alternative: an amendment may say "add store S014" or "remove store S014".
+
+**C3. `sales_weekly.csv` grain**
+- Default: only store and product pairs covered by an agreement.
+- Alternative: every store, product and week.
+
+**C4. Empty `out_of_stock`**
+- Default: an empty value does not count as showing out_of_stock.
+- Alternative: the generator never leaves it empty.
+
+**C5. The `amended` tag**
+- Default: on any amended agreement, including one whose only amendment changes the threshold.
+- Alternative: only where the amendment changes dates, stores or fee.
+
+Fixed by the organisers (how the judges score; not open to change):
+
+- An undecided case keeps its best finding, with `route` = `analyst`.
+- Two-promotion evidence: `over_fee` and `wrong_stores` cite the deciding file of both agreements; `outside_dates` cites each failing agreement's file; `below_compliance` cites a non-complying store of a failing agreement.
+- The judges' scorer accepts evidence from `retailers`, `products` and `sales_weekly` as well as the statement's sources.
+
+## 13. Sign-off
+
+| Role | Name | Date |
 |---|---|---|
-| `deduction_id` | string | a deduction handled in an earlier run |
-| `status` | enum | `filed`, `queued`, `open`, `won`, `lost`, `withdrawn`, `written_off` |
-| `decided_by` | enum | `system` or `analyst` |
-| `updated_on` | date | when the status last changed |
-
-When present, a deduction whose status is `filed`, `won`, `lost`, `withdrawn` or `written_off` is not filed or queued again. `results.json` still reports the finding and route the rules give.
-
-## 9. Open rules (proposed; mentor to sign off)
-
-| # | Question the statement leaves open | Proposed answer |
-|---|---|---|
-| 1 | Largest valid amount | At most the monthly fee (sum of fees for two agreements); above it is `over_fee` |
-| 2 | A store with no visits in the period | Not visited, but counts in the agreement's store total |
-| 3 | "Fewer than half the stores visited" | Strict: `visited × 2 < stores in the agreement`; exactly half is enough |
-| 4 | Stores a cluster agreement covers | Every store of that cluster in `stores.csv`, as of the amended terms |
-| 5 | Wrong stores | Any cited store not in the effective store list (two agreements: their lists combined) |
-| 6 | Several copies of one deduction | Each later one is a duplicate of the earliest |
-| 7 | Rounding | `disputable_amount` to 2 dp, half up; `compliance_rate` is not rounded; below means `rate × 100 < threshold` |
-| 8 | Shelf share equal to the agreed share | Shows the mechanic ("at or above", binding) |
-| 9 | A note denies, but the checkbox is empty | Not shown either way; the note changes nothing |
-| 10 | Which period a visit counts for | The month of its `date` |
-| 11 | Empty `out_of_stock` | Not out of stock |
-| 12 | A reference naming one known and one unknown agreement | Never generated; if met, `no_agreement` |
-| 13 | Formatting noise that keeps a name the same | Case, spaces, separators, missing leading zeros (section 5) |
-| 14 | Promo code uniqueness | Unique across all retailers |
-| 15 | Duplicate comparison key | Same set of matched agreement ids and the same `period_start` |
-
-## 10. Not shared between the teams
-
-Generated data, `_key/` files, seeds and generator code stay private to each team. Only this layout is shared.
+| CPG team A | | |
+| CPG team B | | |
+| Mentor (told of any change) | | |
