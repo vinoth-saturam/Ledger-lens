@@ -1158,3 +1158,29 @@ h1, h2, h3, h4 { margin: 0; }
 .progress { padding: 0; max-height: 260px; overflow: auto; }
 .tableitem { display: grid; gap: 6px; min-width: 0; }
 .tableitem__rows { margin-left: 8px; }
+
+/* The Report screen's tabs, and the client reports' tables */
+.reporthub { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.reporthub__tabs { padding: 8px 24px 0; overflow-x: auto; border-bottom: 1px solid var(--page-line); display: flex; justify-content: center; }
+.reporthub__tabs > * { flex: none; margin: 0 auto; }
+.rtable { container-type: inline-size; overflow: auto; border: 1px solid var(--page-line); border-radius: var(--aui-radius, 10px); max-width: 100%; }
+.rtable table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rtable th, .rtable td { padding: 7px 10px; text-align: left; vertical-align: top; white-space: nowrap; }
+.rtable th { font-size: 11px; font-weight: 600; color: var(--page-muted); background: var(--page-bg); border-bottom: 1px solid var(--page-line); }
+.rtable tbody tr + tr td { border-top: 1px solid var(--page-line); }
+.rtable [data-num] { text-align: right; font-variant-numeric: tabular-nums; }
+.rtable td[data-long] { white-space: normal; min-width: 220px; overflow-wrap: anywhere; }
+.rtable tr[data-open] td { background: var(--page-bg); }
+.rtable__detail > td { padding: 0; white-space: normal; background: var(--page-bg); }
+.rtable__open { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.rtable__open:hover { text-decoration: underline; }
+.rtable__open:focus-visible { outline: 2px solid var(--page-focus); outline-offset: 2px; border-radius: 2px; }
+/* What is behind a row keeps to the width on screen, also when the table above it scrolls sideways */
+.rtable__behind { position: sticky; left: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px 12px; width: 100cqw; box-sizing: border-box; }
+.rtable__behind h4, .rtable__behind p { margin: 0; }
+.rtable__behind .rtable { background: var(--page-surface); }
+.rtable__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rtable__export { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--page-line); border-radius: var(--aui-radius, 10px); color: var(--page-ink); text-decoration: none; }
+.rtable__export:hover { background: var(--page-bg); }
+.rtable__export:focus-visible { outline: 2px solid var(--page-focus); outline-offset: 2px; }
+.palette-group__reports { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -213,7 +213,7 @@ export function KpisView({ onReport }: { onReport: () => void }) {
           })}
         </ul>
       </Section>
-      <Section icon={DatabaseIcon} title="The run's KPI layer" text="Tables each run builds in memory to decide findings. They are rebuilt every run and not kept.">
+      <Section icon={DatabaseIcon} title="The run's KPI layer" text="Tables each run builds to decide findings. Compliance and sales lift are kept for the Store compliance and Sales lift reports.">
         <ul className="places">
           {kpis.run.map((k) => (
             <Row key={k.id}>

@@ -27,9 +27,10 @@ from typing import Any
 
 import yaml
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
+from contract.store import Store, StoreError
 from service import audit, catalog, notify, readiness
 from service import studio_state as studio
 from service.cases import add_event, outbox_dir
@@ -41,8 +42,11 @@ from service.models import (
     Dataset,
     Dispute,
     Run,
+    RunCompliance,
     RunFinding,
+    RunSalesLift,
     RunStep,
+    RunStoreCompliance,
     UseCase,
     utcnow,
 )
@@ -55,6 +59,14 @@ MAX_DECISIONS = 200
 SAMPLE_ITEMS = 3
 SAMPLE_INNER = 50  # lists inside a shown record, so a record is not seen cut short
 SAMPLE_TEXT = 300
+# The run's KPI tables the reports show; the in-memory store is discarded after the run.
+KPI_TABLES: tuple[
+    tuple[str, type[RunCompliance | RunStoreCompliance | RunSalesLift]], ...
+] = (
+    ("kpi.agreement_month_compliance", RunCompliance),
+    ("kpi.store_month_compliance", RunStoreCompliance),
+    ("kpi.promo_sales_lift", RunSalesLift),
+)
 
 
 def unsafe(run: Run) -> str:
@@ -171,6 +183,7 @@ class Runner:
                 overrides = {
                     k: v for k, v in overrides.items() if k in ids[: len(spec["steps"])]
                 }
+            run_until = run.until_step
             run.status = "running"
             run.started_at = utcnow()
             run.steps_total = len(spec["steps"])
@@ -200,6 +213,12 @@ class Runner:
                             step_ids[done] if done < len(step_ids) else ""
                         )
 
+        tables: dict[str, list[dict[str, Any]]] = {}
+
+        def keep(store: Store) -> None:
+            if not run_until:  # a step run is only for looking at one step
+                tables.update(read_kpis(store))
+
         result = run_usecase(
             usecase_path,
             data_dir=data_dir,
@@ -210,6 +229,7 @@ class Runner:
             overrides=overrides,
             runs_dir=self.config.runs_root,
             log=log,
+            on_store=keep,
         )
         with self.sessions.begin() as db:
             run = db.get(Run, run_id)
@@ -217,6 +237,7 @@ class Runner:
             dataset = db.get(Dataset, run.dataset_id)
             assert dataset is not None
             ingest(db, self.config, run, dataset, source, result)
+            save_kpis(db, run.id, tables)
             run.log = "\n".join(lines).replace(str(work), "<run folder>")
             db.flush()
             self._tell(db, run)
@@ -229,6 +250,40 @@ class Runner:
                 mode=run.mode,
                 dataset=dataset.name,
             )
+
+
+def read_kpis(store: Store) -> dict[str, list[dict[str, Any]]]:
+    """The KPI tables a run built. One that was never built is left out."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for name, _ in KPI_TABLES:
+        try:
+            out[name] = store.query(f"SELECT * FROM {name}")  # fixed names above
+        except StoreError:
+            logger.info("run built no %s", name)
+        except Exception:  # a missing report table never fails a run
+            logger.warning("could not read %s\n%s", name, traceback.format_exc())
+    return out
+
+
+def save_kpis(
+    db: Session, run_id: int, tables: dict[str, list[dict[str, Any]]]
+) -> None:
+    for name, model in KPI_TABLES:
+        columns = {c.name for c in model.__table__.columns} - {"id", "run_id"}
+        rows = [
+            {
+                "run_id": run_id,
+                **{k: v for k, v in row.items() if k in columns},
+                **(
+                    {"note_quote": row["note_quote"] or ""}
+                    if "note_quote" in row
+                    else {}
+                ),
+            }
+            for row in tables.get(name, [])
+        ]
+        if rows:
+            db.execute(insert(model), rows)
 
 
 def _history(db: Session, dataset_id: int) -> list[tuple[str, str]]:

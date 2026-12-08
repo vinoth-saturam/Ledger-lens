@@ -10,33 +10,42 @@ import {
   BadgePercentIcon,
   CalendarIcon,
   DatabaseIcon,
+  FileTextIcon,
+  InboxIcon,
   LandmarkIcon,
   SendIcon,
   ShieldCheckIcon,
   SparklesIcon,
+  StoreIcon,
+  TrendingUpIcon,
   UserCheckIcon,
+  UsersIcon,
   type IconData,
 } from "@/lib/icons";
 
 export type ReportKpi = { id: string; name: string; unit: string; definition: string; source: string };
 export type RunKpi = { id: string; table: string; block: string; definition: string; used_for: string };
-export type KpiDefinitions = { report: ReportKpi[]; run: RunKpi[] };
+export type KpiDefinitions = { report: ReportKpi[]; run: RunKpi[]; areas: ReportKpi[] };
 
-let definitions: KpiDefinitions = { report: [], run: [] };
+let definitions: KpiDefinitions = { report: [], run: [], areas: [] };
 
 /** The KPIs as the knowledge graph defines them (graph/ontology.yaml) */
 export const kpiDefinitions = () => definitions;
-export const kpiNamed = (name: string) => definitions.report.find((k) => k.name.toLowerCase() === name.trim().toLowerCase());
+export const kpiNamed = (name: string) => [...definitions.report, ...definitions.areas].find((k) => k.name.toLowerCase() === name.trim().toLowerCase());
+
+type CatalogSubject = {
+  id: string;
+  name: string;
+  goldTables: string[];
+  kpis: string[];
+  blocks: { id: string; name: string; type: SubjectBlockType; description: string }[];
+  reports: { id: string; title: string }[];
+};
 
 export type Catalog = {
   industry: string;
-  area: {
-    id: string;
-    name: string;
-    approverRole: string;
-    breakdowns: string[];
-    subject: { id: string; name: string; goldTables: string[]; kpis: string[]; blocks: { id: string; name: string; type: SubjectBlockType; description: string }[] };
-  };
+  /** The first area's first subject area is the use case's own: the whole pipeline */
+  areas: { id: string; name: string; approverRole: string; breakdowns: string[]; subjects: CatalogSubject[] }[];
   blockTypes: Record<string, { kind: StepKind; title: string; description: string; fields: FieldDef[] }>;
   queueType: string;
   outputs: Record<string, Record<string, [string, unknown]>>;
@@ -59,18 +68,35 @@ const iconOf: Record<StepKind, IconData> = {
 let pipeline: Graph = { nodes: [], edges: [] };
 let area = "";
 let subject = "";
+let areaIds = new Set<string>();
+let reports: { id: string; title: string }[] = [];
+const areaIcons: Record<string, IconData> = { "commercial-finance": LandmarkIcon, "key-account-management": UsersIcon };
+const subjectIcons: Record<string, IconData> = {
+  "promotion-deductions": BadgePercentIcon,
+  "dispute-recovery": InboxIcon,
+  "promotion-agreements": FileTextIcon,
+  "store-execution": StoreIcon,
+  "sales-performance": TrendingUpIcon,
+};
 
 /** A fresh copy of the pipeline as the canvas draws it */
 export const pipelineGraph = (): Graph => structuredClone(pipeline);
 export const ownArea = () => area;
 export const ownSubject = () => subject;
+/** Whether the service offers this business area: its blocks write nowhere but the pipeline's own outbox */
+export const isOwnArea = (id: string | undefined) => !!id && areaIds.has(id);
+/** Every client report, once, in the order the areas offer them */
+export const reportList = () => reports;
 /** The pipeline's step ids, in the order a run takes them */
 export const pipelineSteps = () => pipeline.edges.filter((e) => e.to !== "queue").map((e) => e.to);
 
 export function applyCatalog(c: Catalog) {
   pipeline = c.graph;
-  area = c.area.id;
-  subject = c.area.subject.id;
+  const home = c.areas[0];
+  area = home.id;
+  subject = home.subjects[0].id;
+  areaIds = new Set(c.areas.map((a) => a.id));
+  reports = [...new Map(c.areas.flatMap((a) => a.subjects.flatMap((s) => s.reports)).map((r) => [r.id, r])).values()];
   setIndustry(c.industry);
 
   for (const [type, b] of Object.entries(c.blockTypes)) {
@@ -81,16 +107,16 @@ export function applyCatalog(c: Catalog) {
   definitions = c.kpiDefinitions;
   kpis.splice(0, kpis.length, ...c.kpis);
 
-  const subjectArea = { ...c.area.subject, icon: BadgePercentIcon };
-  businessAreas.splice(0, businessAreas.length, {
-    id: c.area.id,
-    name: c.area.name,
-    icon: LandmarkIcon,
-    approverRole: c.area.approverRole,
-    breakdowns: c.area.breakdowns,
-    subjectAreas: [subjectArea],
-  });
-  allSubjectAreas.splice(0, allSubjectAreas.length, subjectArea);
+  businessAreas.splice(
+    0,
+    businessAreas.length,
+    ...c.areas.map(({ subjects, ...a }) => ({
+      ...a,
+      icon: areaIcons[a.id] ?? LandmarkIcon,
+      subjectAreas: subjects.map((s) => ({ ...s, icon: subjectIcons[s.id] ?? DatabaseIcon })),
+    })),
+  );
+  allSubjectAreas.splice(0, allSubjectAreas.length, ...businessAreas.flatMap((a) => a.subjectAreas));
   coreGroups.splice(0, coreGroups.length, { id: "core", title: "Exceptions", types: [c.queueType] });
 
   for (const kind of kinds)
@@ -110,8 +136,8 @@ export function applyCatalog(c: Catalog) {
     title: c.useCase.title,
     description: c.useCase.goal,
     kind: "process-automation",
-    area: c.area.id,
-    subjectAreas: [c.area.subject.id],
+    area: home.id,
+    subjectAreas: [home.subjects[0].id],
     steps: pipeline.nodes.map((n) => ({ id: n.id, type: n.type, column: column(n.x), y: n.y, config: n.config as Record<string, string>, title: n.title, description: n.description })),
     edges: pipeline.edges.map((e) => [e.from, e.to]),
   });

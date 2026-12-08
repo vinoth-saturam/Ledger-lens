@@ -44,18 +44,44 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 | New use case | CPG, Commercial finance; the Process Automation fields are proposed from the dataset (the filing limit comes from `meta.json`) |
 | Design | The 18 pipeline steps and the analyst queue. A step's properties are its block's settings; empty means the default |
 | Test run | A dry run on the active dataset; each card shows its real time. Refused if a pipeline step is off or missing |
-| Report | Figures from the latest run, by week, month or quarter (complete periods only); held cases to decide |
+| Report, Overview | Figures from the latest run, by week, month or quarter (complete periods only); held cases to decide |
+| Report, other tabs | The six client reports below |
 | Runs | Test, sandbox and live runs from the database |
 | Manage | Sandbox (dry runs on up to six datasets), go live, run now, pause, switch off. A refusal is written into History with the reason |
 | Message at the bottom | After Go live, Sandbox, Run now, Pause or Switch off: the refusal, or the run's progress and result |
 | A step's properties | "Last run": status, time, model calls, notes, reads, writes, decisions and a sample of its output. "Run up to this step" is a dry run that stops there and never counts as a test run |
 | Runs, "Results" | Every deduction of one run with its finding, route, calculation and evidence (open a citation to read it), and the run log |
-| Library, Data | The active dataset's tables with row counts and their first rows |
+| Library, Blocks and Data | Two business areas and their subject areas (below); the active dataset's tables with row counts and their first rows; buttons to the area's reports |
 | Rail: Deployments | Every use case; open one or start another |
 | Rail: Monitor | Runs of every use case, notifications, and the audit trail (admins) |
 | Rail: KPIs, Configure | The measures from the latest run with their definitions (from `graph/ontology.yaml`); datasets (an admin picks the active one), model, email set-up and users |
 
 Playground and Automation studio on the rail are not built.
+
+## Business areas and reports
+
+One use case and one pipeline. A subject area is a view of it: its tables, its steps and its reports. They are listed in `studio.business_areas`.
+
+| Business area (user) | Subject area | Reports |
+|---|---|---|
+| Commercial finance (deductions analyst) | Promotion deductions (the whole pipeline) | Retailer scorecard, Analyst queue |
+| | Dispute recovery | Dispute ledger, Analyst queue |
+| Key account management (key account manager) | Promotion agreements | Agreement register |
+| | Store execution | Store compliance |
+| | Sales performance | Promotion sales lift |
+
+| Report | From | Behind a row |
+|---|---|---|
+| Retailer scorecard | Findings of the latest run; the ledger | That retailer's deductions with their calculation |
+| Analyst queue | Open cases (made by live runs) | The case's evidence |
+| Dispute ledger | Disputes (made by live runs and approvals) | The evidence pack |
+| Agreement register | `consolidate_amendments`' output of the latest run | Each term, the file that set it and the line |
+| Store compliance | `kpi.agreement_month_compliance`, `kpi.store_month_compliance` | Each store, its visit ids and any rep note that overrode a tick |
+| Promotion sales lift | `kpi.promo_sales_lift` (supporting evidence only) | Week by week |
+
+`reports.py` only counts, adds up and lays out what the blocks produced. Every table exports to CSV; text that a spreadsheet would run as a formula is escaped. Any signed-in role can read the reports.
+
+The run's store is discarded when it ends, so the runner copies the three KPI tables into the database first (`run_usecase(on_store=...)`). A step run does not keep them. A run made before migration 0004 has none: run the use case again.
 
 ## Several use cases
 
@@ -119,6 +145,7 @@ The API has these; the Studio has no place for them: recording a dispute as won 
 | `use_cases` | Each use case as the Studio saves it, with its settings and whether it is live |
 | `notifications` | Every notification: to whom, written or sent or failed, and why |
 | `runs`, `run_steps`, `run_findings` | Every run, what each step did, and all findings with evidence |
+| `run_compliance`, `run_store_compliance`, `run_sales_lift` | Each run's KPI tables, for the reports. About 8,000 rows a run on the made-up data; nothing deletes old ones yet |
 | `cases`, `case_events` | One work item per deduction, and its full history |
 | `disputes` | The ledger: amount, status, recovered amount, evidence pack |
 | `audit_log` | Who changed what, and when |

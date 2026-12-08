@@ -177,6 +177,8 @@ export type SubjectArea = {
   goldTables: string[];
   kpis: string[];
   blocks: SubjectBlock[];
+  /** The client reports that show this area's data */
+  reports?: { id: string; title: string }[];
 };
 
 export type BusinessArea = {

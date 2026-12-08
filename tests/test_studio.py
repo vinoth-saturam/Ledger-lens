@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -19,15 +21,24 @@ pytest.importorskip("fastapi", reason="install the app extra: make setup")
 
 from alembic import command  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import select, text  # noqa: E402
+from sqlalchemy import delete, select, text  # noqa: E402
 
 from contract.model import FakeModel, ModelError  # noqa: E402
-from service import notify, studio, studio_api  # noqa: E402
+from service import notify, reports, studio, studio_api  # noqa: E402
 from service.config import ROOT, Config, Email, from_env  # noqa: E402
 from service.db import make_engine, make_sessions  # noqa: E402
 from service.main import create_app  # noqa: E402
 from service.manage import alembic_config, create_user, migrate  # noqa: E402
-from service.models import UseCase  # noqa: E402
+from service.models import (  # noqa: E402
+    OPEN_CASE_STATUSES,
+    Case,
+    Dispute,
+    Run,
+    RunCompliance,
+    RunFinding,
+    RunSalesLift,
+    UseCase,
+)
 
 HEADERS = {"X-Requested-With": "shelfguard"}
 
@@ -275,6 +286,31 @@ def test_kpi_definitions_match_what_is_computed() -> None:
     }
     # agreement_scope is a working table for the sales lift, not a KPI
     assert {k["table"] for k in kpis["run"]} == written - {"kpi.agreement_scope"}
+    # every figure a subject area names has its wording
+    named = {k["name"] for k in kpis["areas"]} | set(studio.KPIS)
+    for area in studio.business_areas([]):
+        for subject in area["subjects"]:
+            assert set(subject["kpis"]) <= named, subject["id"]
+
+
+def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None:
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    areas = {a["id"]: [s["id"] for s in a["subjects"]] for a in catalog["areas"]}
+    assert areas == {
+        "commercial-finance": ["promotion-deductions", "dispute-recovery"],
+        "key-account-management": [
+            "promotion-agreements", "store-execution", "sales-performance",
+        ],
+    }  # fmt: skip
+    subjects = [s for a in catalog["areas"] for s in a["subjects"]]
+    types = set(catalog["blockTypes"])
+    assert all(
+        s["blocks"] and {b["id"] for b in s["blocks"]} <= types for s in subjects
+    )
+    # the first subject area is the whole pipeline, and every report has a home
+    assert len(subjects[0]["blocks"]) == 18
+    shown = {r["id"] for s in subjects for r in s["reports"]}
+    assert shown == set(reports.REPORTS) == set(studio.REPORT_TITLES)
 
 
 def test_rupees_use_indian_grouping() -> None:
@@ -365,6 +401,8 @@ def test_tables_and_set_up_never_show_secrets(world: dict[str, Any]) -> None:
     rows = ok(admin.get("/api/studio/tables/deductions"))
     assert rows["total"] == 600 and len(rows["rows"]) == 5
     assert admin.get("/api/studio/tables/_key").status_code == 404
+    files = ok(admin.get("/api/studio/tables/agreements"))
+    assert files["total"] >= 120 and files["rows"][0]["file"].endswith(".md")
     assert admin.get("/api/studio/tables/..").status_code == 404
     setup = ok(admin.get("/api/studio/configure"))
     assert "password" not in json.dumps(setup["email"]).replace("hasPassword", "")
@@ -398,6 +436,159 @@ def test_a_live_run_tells_the_people_named(world: dict[str, Any]) -> None:
     names = [part.get_filename() for part in message.iter_attachments()]
     assert len(names) == 1 and str(names[0]).endswith("_findings.csv")
     change(admin, ident, stage="draft")
+
+
+def rows_of(report: dict[str, Any], section: str) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = next(
+        s["rows"] for s in report["sections"] if s["id"] == section
+    )
+    return found
+
+
+def test_the_reports_agree_with_the_run_and_the_ledger(world: dict[str, Any]) -> None:
+    admin = world["admin"]
+    ident = new_use_case(world, 105)["id"]
+    empty = ok(admin.get(f"/api/studio/reports/compliance?useCase={ident}"))
+    assert empty["sections"] == [] and "Nothing has run" in empty["empty"]
+    ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+
+    def get(name: str) -> dict[str, Any]:
+        found: dict[str, Any] = ok(
+            admin.get(f"/api/studio/reports/{name}?useCase={ident}")
+        )
+        return found
+
+    def detail(name: str, key: str) -> dict[str, Any]:
+        found: dict[str, Any] = ok(
+            admin.get(
+                f"/api/studio/reports/{name}/detail",
+                params={"key": key, "useCase": ident},
+            )
+        )
+        return found
+
+    with world["app"].state.sessions() as db:
+        run = db.scalars(
+            select(Run).where(Run.use_case_id == ident).order_by(Run.id.desc())
+        ).first()
+        assert run is not None
+        findings = list(
+            db.scalars(select(RunFinding).where(RunFinding.run_id == run.id))
+        )
+        disputes = list(db.scalars(select(Dispute)))
+        open_cases = list(
+            db.scalars(select(Case).where(Case.status.in_(OPEN_CASE_STATUSES)))
+        )
+
+    retailers = rows_of(get("retailers"), "retailers")
+    assert sum(r["deductions"] for r in retailers) == len(findings) == 600
+    assert sum(r["disputable"] for r in retailers) == pytest.approx(
+        float(sum(f.disputable_amount for f in findings))
+    )
+    assert sum(r["filed"] for r in retailers) == pytest.approx(
+        float(sum(d.amount for d in disputes))
+    )
+    behind = detail("retailers", retailers[0]["_key"])["rows"]
+    assert sum(r["disputable"] for r in behind) == pytest.approx(
+        retailers[0]["disputable"]
+    )
+
+    ledger = rows_of(get("ledger"), "disputes")
+    assert len(ledger) == len(disputes) > 0
+    assert detail("ledger", ledger[0]["_key"])["text"].strip()
+
+    queue = get("queue")
+    assert len(rows_of(queue, "cases")) == len(open_cases) > 0
+    assert sum(r["cases"] for r in rows_of(queue, "why")) == len(open_cases)
+    assert detail("queue", rows_of(queue, "cases")[0]["_key"])["rows"]
+
+    # Whatever the rules found below compliance, the report shows below threshold.
+    months = {r["_key"]: r for r in rows_of(get("compliance"), "months")}
+    low = [
+        f
+        for f in findings
+        if f.reason == "below_compliance" and f.decided_by == "rules"
+    ]
+    assert low
+    for f in low:
+        found = [months[f"{a}|{f.month}"]["verdict"] for a in f.agreement_ids]
+        assert "below threshold" in found, f.deduction_id
+    thin = [f for f in findings if f.finding == "insufficient_evidence"]
+    for f in thin:
+        found = [months[f"{a}|{f.month}"]["verdict"] for a in f.agreement_ids]
+        assert "not enough visits" in found, f.deduction_id
+    key = f"{low[0].agreement_ids[0]}|{low[0].month}"
+    stores = detail("compliance", key)["rows"]
+    assert len(stores) == months[key]["stores"]
+    assert (
+        sum(1 for r in stores if r["result"] == "complies") == months[key]["complying"]
+    )
+
+    register = rows_of(get("agreements"), "agreements")
+    assert len(register) == 120
+    amended = next(r for r in register if "Monthly fee" in r["changed"])
+    terms = detail("agreements", amended["_key"])["rows"]
+    fee = next(r for r in terms if r["term"] == "Monthly fee")
+    assert "_amend_" in fee["file"] and fee["quote"]
+    assert all(r["file"] for r in terms)
+    assert fee["value"].startswith("₹")
+
+    sales_report = get("sales")
+    assert "never decide" in sales_report["note"]
+    lift = rows_of(sales_report, "lift")
+    assert detail("sales", lift[0]["_key"])["rows"]
+
+    for name in reports.REPORTS:
+        reply = admin.get(f"/api/studio/reports/{name}.csv?useCase={ident}")
+        assert reply.status_code == 200, name
+        assert "attachment" in reply.headers["content-disposition"]
+    exported = admin.get(f"/api/studio/reports/ledger.csv?useCase={ident}").text
+    assert len(list(csv.reader(io.StringIO(exported)))) == len(ledger) + 1
+
+    manager, stranger = world["account_manager"], TestClient(world["app"])
+    assert manager.get("/api/studio/reports/ledger").status_code == 200
+    assert stranger.get("/api/studio/reports/ledger").status_code == 401
+    assert stranger.get("/api/studio/reports/ledger.csv").status_code == 401
+    assert admin.get("/api/studio/reports/nothing").status_code == 404
+    assert (
+        admin.get("/api/studio/reports/compliance/detail?key=A999|2026-01").json()[
+            "rows"
+        ]
+        == []
+    )
+
+    # A run made before the tables were kept says what to do instead of showing zeros.
+    with world["app"].state.sessions.begin() as db:
+        db.execute(delete(RunCompliance).where(RunCompliance.run_id == run.id))
+        db.execute(delete(RunSalesLift).where(RunSalesLift.run_id == run.id))
+    for name in ("compliance", "sales"):
+        old = get(name)
+        assert old["sections"] == [] and "Run the use case again" in old["empty"]
+
+
+def test_a_step_run_keeps_no_report_tables(world: dict[str, Any]) -> None:
+    admin = world["admin"]
+    ident = new_use_case(world, 106)["id"]
+    ok(admin.post(f"/api/studio/test-run?useCase={ident}&until=kpis"), 202)
+    with world["app"].state.sessions() as db:
+        run = db.scalars(select(Run).where(Run.use_case_id == ident)).one()
+        assert run.status == "ok"
+        assert not db.scalars(
+            select(RunCompliance).where(RunCompliance.run_id == run.id)
+        ).first()
+    assert ok(admin.get(f"/api/studio/reports/compliance?useCase={ident}"))["empty"]
+
+
+def test_exported_text_cannot_run_as_a_formula() -> None:
+    report = {
+        "sections": [
+            {"id": "x", "columns": [{"key": "a", "label": "A", "type": "text"},
+                                    {"key": "b", "label": "B", "type": "money"}],
+             "rows": [{"a": "=HYPERLINK(1)", "b": -5.0}]},
+        ]
+    }  # fmt: skip
+    text_out = reports.as_csv(report, None)
+    assert text_out is not None and "'=HYPERLINK(1),-5.0" in text_out
 
 
 def test_email_is_sent_only_when_switched_on_and_allowed(

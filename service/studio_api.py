@@ -12,13 +12,13 @@ import json
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from contract.model import ModelError
-from service import audit, draft, notify, readiness, studio, studio_state
+from service import audit, draft, notify, readiness, reports, studio, studio_state
 from service.api import Body, Cfg, Db, Me, _user, require
 from service.config import Config
 from service.models import Dataset, Run, UseCase, User
@@ -141,6 +141,60 @@ def table(name: str, db: Db, user: Me, config: Cfg) -> dict[str, Any]:
     if preview is None:
         raise HTTPException(404, "No such table in the active dataset")
     return preview
+
+
+def _current(db: Session, use_case_id: int | None) -> int | None:
+    """The use case asked for, or the one worked on last, as the other screens do."""
+    found = _find(db, use_case_id)
+    return found.id if found else None
+
+
+@router.get("/reports/{name}.csv")
+def report_csv(
+    name: str,
+    db: Db,
+    user: Me,
+    config: Cfg,
+    useCase: int | None = None,
+    section: str | None = None,
+) -> Response:
+    found = reports.build(db, config, name, _current(db, useCase))
+    if found is None:
+        raise HTTPException(404, "No such report")
+    text = reports.as_csv(found, section)
+    if text is None:
+        raise HTTPException(404, "This report has nothing to export yet")
+    part = f"-{section}" if section and section != name else ""
+    return Response(
+        text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}{part}.csv"'},
+    )
+
+
+@router.get("/reports/{name}")
+def client_report(
+    name: str, db: Db, user: Me, config: Cfg, useCase: int | None = None
+) -> dict[str, Any]:
+    found = reports.build(db, config, name, _current(db, useCase))
+    if found is None:
+        raise HTTPException(404, "No such report")
+    return found
+
+
+@router.get("/reports/{name}/detail")
+def report_detail(
+    name: str,
+    db: Db,
+    user: Me,
+    config: Cfg,
+    key: str,
+    useCase: int | None = None,
+) -> dict[str, Any]:
+    found = reports.detail(db, config, name, key, _current(db, useCase))
+    if found is None:
+        raise HTTPException(404, "Nothing behind that row")
+    return found
 
 
 @router.get("/monitor")

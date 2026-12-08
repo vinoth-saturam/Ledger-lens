@@ -3,6 +3,7 @@
 Configuration:   users, auth_sessions, app_config, datasets, setting_overrides, use_cases
 Messages:        notifications
 Pipeline runs:   runs, run_steps, run_findings
+Run KPI tables:  run_compliance, run_store_compliance, run_sales_lift
 Business work:   cases, case_events, disputes
 History:         audit_log
 
@@ -22,6 +23,7 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -266,6 +268,61 @@ class RunFinding(Base):
     deciding_file: Mapped[str] = mapped_column(String(80), default="")
     calculation: Mapped[str] = mapped_column(Text, default="")
     evidence: Mapped[list[Any]] = mapped_column(Json, default=list)
+
+
+class RunCompliance(Base):
+    """kpi.agreement_month_compliance as one run built it."""
+
+    __tablename__ = "run_compliance"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"), index=True
+    )
+    agreement_id: Mapped[str] = mapped_column(String(40))
+    month: Mapped[str] = mapped_column(String(7))
+    stores_in_scope: Mapped[int] = mapped_column(Integer)
+    stores_visited: Mapped[int] = mapped_column(Integer)
+    stores_complying: Mapped[int] = mapped_column(Integer)
+    threshold_pct: Mapped[float] = mapped_column(Float)
+    enough_visits: Mapped[bool] = mapped_column(Boolean)
+
+
+class RunStoreCompliance(Base):
+    """kpi.store_month_compliance as one run built it."""
+
+    __tablename__ = "run_store_compliance"
+    __table_args__ = (
+        Index("ix_run_store_compliance_key", "run_id", "agreement_id", "month"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    agreement_id: Mapped[str] = mapped_column(String(40))
+    month: Mapped[str] = mapped_column(String(7))
+    store_id: Mapped[str] = mapped_column(String(40))
+    visits: Mapped[int] = mapped_column(Integer)
+    mechanic_shown: Mapped[int] = mapped_column(Integer)
+    out_of_stock: Mapped[int] = mapped_column(Integer)
+    complies: Mapped[bool] = mapped_column(Boolean)
+    visit_ids: Mapped[str] = mapped_column(Text, default="")
+    override_visit_ids: Mapped[str] = mapped_column(Text, default="")
+    note_quote: Mapped[str] = mapped_column(Text, default="")
+
+
+class RunSalesLift(Base):
+    """kpi.promo_sales_lift as one run built it, one row per week."""
+
+    __tablename__ = "run_sales_lift"
+    __table_args__ = (Index("ix_run_sales_lift_key", "run_id", "agreement_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    agreement_id: Mapped[str] = mapped_column(String(40))
+    week: Mapped[dt.date] = mapped_column(Date)
+    units: Mapped[int] = mapped_column(Integer)
+    baseline_units: Mapped[float | None] = mapped_column(Float)
+    lift_pct: Mapped[float | None] = mapped_column(Float)
 
 
 class Case(Base):

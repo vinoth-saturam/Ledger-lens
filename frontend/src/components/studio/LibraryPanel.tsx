@@ -124,7 +124,7 @@ export function PaletteSection({ group, onAdd, onInspect, inspected, compact, op
       )}
       {g.tables && !compact && (
         <ul className="palette-group__tables" aria-label={`Tables in ${group.title}`}>
-          {g.tables.map((t) => <li key={t}>{t}</li>)}
+          {g.tables.map((t) => <li key={t}>{t === "raw.agreements" ? "agreements/*.md" : t}</li>)}
         </ul>
       )}
       {shown && (
@@ -396,6 +396,8 @@ function SubjectRow({ area, selected, onPick, onOpen, suggested }: { area: Subje
 /** A table in the Data tab: its row count in the active dataset; open it to see its first rows */
 function TableItem({ table }: { table: string }) {
   const name = table.replace(/^raw\./, "");
+  // The agreements are text files, not a table
+  const [label, unit] = name === "agreements" ? ["agreements/*.md", "files"] : [table, "rows"];
   const rows = activity().dataset?.rows[name];
   const [preview, setPreview] = useState<string | null>(null);
   const toggle = () => {
@@ -407,11 +409,11 @@ function TableItem({ table }: { table: string }) {
   };
   return (
     <div className="tableitem">
-      <Button variant="secondary" size="sm" className="palette-item" aria-expanded={preview !== null} onClick={toggle} aria-label={`${table}: show its first rows`}>
+      <Button variant="secondary" size="sm" className="palette-item" aria-expanded={preview !== null} onClick={toggle} aria-label={`${label}: show its first ${unit}`}>
         <span className="palette-item__who">
           <Icon icon={TableIcon} />
-          <span className="mono">{table}</span>
-          {rows !== undefined && <span className="muted small tableitem__rows">{`${rows.toLocaleString()} rows`}</span>}
+          <span className="mono">{label}</span>
+          {rows !== undefined && <span className="muted small tableitem__rows">{`${rows.toLocaleString()} ${unit}`}</span>}
         </span>
       </Button>
       {preview !== null && <CodeBlock code={preview} language="json" maxHeight={220} />}
@@ -419,7 +421,7 @@ function TableItem({ table }: { table: string }) {
   );
 }
 
-export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, section, onSection, spec, onSpec }: {
+export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, section, onSection, spec, onSpec, onReport }: {
   flow: Flow;
   onAdd: (type: string) => void;
   useCase: UseCase;
@@ -431,6 +433,8 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
   /** The use case's spec: its kind, business area, subject areas and intake values */
   spec: Spec;
   onSpec: (f: (s: Spec) => Spec) => void;
+  /** Open one of the picked subject area's reports */
+  onReport: (id: string) => void;
 }) {
   const tab = tabOfSection[section];
   const setTab = (t: string) => onSection(sectionOfTab[t]);
@@ -625,6 +629,15 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
                         ))}
                       </div>
                       <p className="muted small">{`KPIs: ${s.kpis.join(" · ")}`}</p>
+                      {s.reports && (
+                        <div className="palette-group__reports">
+                          {s.reports.map((r) => (
+                            <Button key={r.id} variant="secondary" size="sm" iconRight={<Icon icon={ArrowRightIcon} />} onClick={() => onReport(r.id)}>
+                              {r.title}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
                     </PanelSection>
                   ))}
                   <PanelSection title="KPIs in this use case" aside={<Badge tone="warning" dot>{`${flowKpis.length}`}</Badge>}>

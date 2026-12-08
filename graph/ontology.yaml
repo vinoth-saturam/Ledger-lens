@@ -95,3 +95,45 @@ run_kpis:
     block: record_dispute_outcomes
     definition: One row for each deduction the run filed or sent to the analyst, with its status.
     used_for: following up disputes
+# The figures the other subject areas of the web app show, in their reports.
+area_kpis:
+  disputes_filed:
+    name: Disputes filed
+    unit: disputes
+    definition: Disputes in the ledger, filed automatically or by a person.
+    source: the app's dispute ledger
+  amount_filed:
+    name: Amount filed
+    unit: INR
+    definition: Sum of the amounts of the disputes in the ledger.
+    source: the app's dispute ledger
+  cases_waiting:
+    name: Cases waiting
+    unit: cases
+    definition: Cases held for the analyst and not yet decided.
+    source: the app's analyst queue
+  agreements:
+    name: Agreements
+    unit: agreements
+    definition: Agreements with one set of terms in force after every amendment.
+    source: consolidate_amendments
+  amended_agreements:
+    name: Amended agreements
+    unit: agreements
+    definition: Agreements with at least one amendment file.
+    source: consolidate_amendments
+  compliance:
+    name: Stores complying
+    unit: percent
+    definition: Complying store months divided by visited store months.
+    source: kpi.agreement_month_compliance
+  below_threshold:
+    name: Below threshold
+    unit: agreement months
+    definition: Agreement months with enough visits whose compliance rate is under the agreed threshold.
+    source: kpi.agreement_month_compliance
+  sales_lift:
+    name: Sales lift
+    unit: percent
+    definition: Average weekly units while the promotion ran, against the average week before it started. Supporting evidence only.
+    source: kpi.promo_sales_lift

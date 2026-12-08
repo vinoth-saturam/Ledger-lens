@@ -19,6 +19,7 @@ import { LibraryPanel, type UseCase } from "@/components/studio/LibraryPanel";
 import { RunPanel, type RunTab } from "@/components/studio/RunPanel";
 import { PropertiesPanel } from "@/components/studio/PropertiesPanel";
 import { TopBar, type Mode } from "@/components/studio/TopBar";
+import { ReportHub } from "@/components/studio/ReportHub";
 import { ReportView } from "@/components/studio/ReportView";
 import { RunsView } from "@/components/studio/RunsView";
 import { ManageView } from "@/components/studio/ManageView";
@@ -27,6 +28,7 @@ import { StageToast, watchFor, type Watch } from "@/components/studio/StageToast
 import { api } from "@/lib/backend";
 import { clearProgress, useProgress } from "@/lib/progress";
 import { takePlace } from "@/lib/place";
+import { showReport } from "@/lib/reportSection";
 import { refresh } from "@/lib/workspace";
 import { blockersOf, stageOf } from "@/lib/lifecycle";
 import type { AssistantAction } from "@/lib/assistant";
@@ -395,7 +397,7 @@ function Studio({ spec }: { spec: Spec }) {
       ) : place === "configure" ? (
         page(<ConfigureView />)
       ) : mode === "report" ? (
-        page(<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} />)
+        page(<ReportHub useCase={spec.id} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} />} />)
       ) : mode === "runs" ? (
         page(
           <RunsView
@@ -453,6 +455,10 @@ function Studio({ spec }: { spec: Spec }) {
               onSection={setRail}
               spec={spec}
               onSpec={setSpec}
+              onReport={(id) => {
+                showReport(id);
+                setMode("report");
+              }}
             />
           </aside>
         </ResizablePanel>

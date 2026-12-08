@@ -55,6 +55,8 @@ COLUMNS = (
 )
 AREA_ID = "commercial-finance"
 SUBJECT_ID = "promotion-deductions"
+KAM_AREA_ID = "key-account-management"
+ACCOUNT_MANAGER = "Key account manager"
 TITLE = "ShelfGuard: dispute unearned promotion deductions"
 GOAL = (
     "Check every retailer promotion deduction against its signed agreement and the "
@@ -62,6 +64,15 @@ GOAL = (
 )
 KPIS = ("Deducted", "Disputable", "Auto-filed", "Held")
 ONTOLOGY = ROOT / "graph" / "ontology.yaml"
+# What each report is called on screen; service/reports.py builds them.
+REPORT_TITLES = {
+    "retailers": "Retailer scorecard",
+    "queue": "Analyst queue",
+    "ledger": "Dispute ledger",
+    "compliance": "Store compliance",
+    "agreements": "Agreement register",
+    "sales": "Promotion sales lift",
+}
 APPROVER = "Deductions analyst"
 
 
@@ -119,7 +130,85 @@ def kpi_definitions() -> dict[str, list[dict[str, str]]]:
     return {
         "report": [{"id": k, **v} for k, v in ontology["report_kpis"].items()],
         "run": [{"id": k, **v} for k, v in ontology["run_kpis"].items()],
+        "areas": [{"id": k, **v} for k, v in ontology["area_kpis"].items()],
     }
+
+
+def business_areas(blocks: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """The statement's two users, and the data each looks at. One use case and one
+    pipeline: a subject area is a view of it, with its tables, steps and reports. The
+    first subject area is the whole pipeline."""
+    names = {k["id"]: k["name"] for k in kpi_definitions()["areas"]}
+
+    def subject(
+        id_: str,
+        name: str,
+        tables: tuple[str, ...],
+        kpis: tuple[str, ...],
+        steps: tuple[str, ...],
+        reports: tuple[str, ...],
+    ) -> dict[str, Any]:
+        wanted = {PREFIX + s for s in steps}
+        return {
+            "id": id_,
+            "name": name,
+            "goldTables": [f"raw.{t}" for t in tables],
+            "kpis": [names.get(k, k) for k in kpis],
+            "blocks": [b for b in blocks if not steps or b["id"] in wanted],
+            "reports": [{"id": r, "title": REPORT_TITLES[r]} for r in reports],
+        }
+
+    return [
+        {
+            "id": AREA_ID,
+            "name": "Commercial finance",
+            "approverRole": APPROVER,
+            "breakdowns": ["retailer", "reason"],
+            "subjects": [
+                subject(
+                    SUBJECT_ID, "Promotion deductions",
+                    ("deductions", "visits", "sales_weekly", "stores"), KPIS,
+                    (), ("retailers", "queue"),
+                ),
+                subject(
+                    "dispute-recovery", "Dispute recovery",
+                    ("deductions", "retailers"),
+                    ("disputes_filed", "amount_filed", "cases_waiting"),
+                    ("route", "cap", "file", "rollback", "outcomes"),
+                    ("ledger", "queue"),
+                ),
+            ],
+        },
+        {
+            "id": KAM_AREA_ID,
+            "name": "Key account management",
+            "approverRole": ACCOUNT_MANAGER,
+            "breakdowns": ["retailer", "mechanic"],
+            "subjects": [
+                subject(
+                    "promotion-agreements", "Promotion agreements",
+                    ("agreements", "retailers", "stores", "products"),
+                    ("agreements", "amended_agreements"),
+                    ("parse", "extract", "agreements", "graph", "match", "refs"),
+                    ("agreements",),
+                ),
+                subject(
+                    "store-execution", "Store execution",
+                    ("visits", "stores"),
+                    ("compliance", "below_threshold"),
+                    ("load", "notes", "kpis", "rules"),
+                    ("compliance",),
+                ),
+                subject(
+                    "sales-performance", "Sales performance",
+                    ("sales_weekly", "products", "stores"),
+                    ("sales_lift",),
+                    ("load", "kpis"),
+                    ("sales",),
+                ),
+            ],
+        },
+    ]  # fmt: skip
 
 
 def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
@@ -222,24 +311,9 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
     dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
     limit = dataset.filing_limit if dataset else None
     limit_text = f"INR {limit:,.0f}" if limit is not None else "the limit in meta.json"
-    tables = [
-        f"raw.{name}" for name in ("deductions", "visits", "sales_weekly", "stores")
-    ]
     return {
         "industry": "CPG",
-        "area": {
-            "id": AREA_ID,
-            "name": "Commercial finance",
-            "approverRole": APPROVER,
-            "breakdowns": ["retailer", "reason"],
-            "subject": {
-                "id": SUBJECT_ID,
-                "name": "Promotion deductions",
-                "goldTables": tables,
-                "kpis": list(KPIS),
-                "blocks": subject_blocks,
-            },
-        },
+        "areas": business_areas(subject_blocks),
         "blockTypes": block_types,
         "queueType": QUEUE,
         "outputs": outputs,
@@ -590,6 +664,19 @@ def _decision(case: Case, finding: RunFinding, retailer: str) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def latest_good_run(
+    db: Session, dataset_id: int, use_case_id: int | None
+) -> Run | None:
+    """The run the reports read: the newest finished one that went through every step."""
+    good = select(Run).where(
+        Run.dataset_id == dataset_id,
+        Run.status == "ok",
+        Run.use_case_id == use_case_id,
+        Run.mode != "step",
+    )
+    return db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
+
+
 def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
     app = app_config(db)
     dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
@@ -598,13 +685,7 @@ def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, An
     }  # fmt: skip
     if dataset is None:
         return empty
-    good = select(Run).where(
-        Run.dataset_id == dataset.id,
-        Run.status == "ok",
-        Run.use_case_id == use_case_id,
-        Run.mode != "step",
-    )
-    run = db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
+    run = latest_good_run(db, dataset.id, use_case_id)
     if run is None:
         return empty
     findings = list(db.scalars(select(RunFinding).where(RunFinding.run_id == run.id)))
@@ -815,8 +896,19 @@ def table_preview(
     """The first rows of one table of the active dataset. Only the listed tables."""
     app = app_config(db)
     dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
-    if dataset is None or name not in dataset.row_counts or name == "agreements":
+    if dataset is None or name not in dataset.row_counts:
         return None
+    if name == "agreements":
+        folder = catalog.dataset_dir(config, dataset) / "agreements"
+        files = sorted(folder.glob("*.md"))[:limit]
+        return {
+            "name": name,
+            "total": dataset.row_counts[name],
+            "columns": ["file", "text"],
+            "rows": [
+                {"file": f.name, "text": f.read_text("utf-8")[:300]} for f in files
+            ],
+        }
     path = catalog.dataset_dir(config, dataset) / f"{name}.csv"
     if not path.is_file():
         return None

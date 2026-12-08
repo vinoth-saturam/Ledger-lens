@@ -22,7 +22,7 @@ import {
 } from "@/data/taxonomy";
 import { blockTypes, libraryGroups, stages as defaultStages, type PaletteGroup } from "@/data/studio-mock";
 import { api } from "@/lib/backend";
-import { ownArea, pipelineGraph } from "@/lib/catalog";
+import { isOwnArea, ownArea, pipelineGraph } from "@/lib/catalog";
 import { COL_W, newId, type FlowEdge, type FlowNode, type Graph } from "@/lib/flow";
 import type { Spec } from "@/lib/spec";
 
@@ -220,7 +220,7 @@ export function scopeOf(spec: Pick<Spec, "kind" | "area" | "subjects" | "values"
   const groups: ScopeGroup[] = [
     ...subjects.map((s) => ({ id: s.id, title: s.name, icon: s.icon, tables: s.goldTables, types: s.blocks.map((b) => b.id) })),
     ...coreGroups.map((g) => ({ ...g, collapsible: g.id === "core" })),
-    ...(kind.changesSystem && area?.id !== ownArea() ? [{ id: "write", title: "Write", types: ["outbox"] }] : []),
+    ...(kind.changesSystem && !isOwnArea(area?.id) ? [{ id: "write", title: "Write", types: ["outbox"] }] : []),
   ];
   return { kind, area, subjects, groups, stages: kind.stages, needed: countStates(kind, spec.values, spec.touched, area).needed };
 }
