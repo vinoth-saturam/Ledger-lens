@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: record_dispute_outcomes
+version: 1.0.0
+description: Keeps the run's outcomes ledger. One row per deduction the run filed (status filed) or sent to the analyst (status queued); deductions that are not disputed are not listed. Written as the table kpi.dispute_ledger in every run and as ledger.csv in the outbox (only in a live run). An earlier status from an optional dispute history is carried over, because a person changes a status after filing. Returns a one-line summary of counts and amounts by status.
+use_when:
+  - A claims or recovery process needs a ledger of what was filed, queued and recovered.
+  - Later runs must keep the status a person gave a case.
+not_for:
+  - Changing a finding or an amount; the ledger only records.
+inputs:
+  - name: records
+    type: list[DeductionRecord]
+    description: Routed records for every deduction.
+  - name: filed
+    type: list[FiledDispute]
+    description: The disputes filed in this run.
+outputs:
+  - name: ledger
+    type: list[LedgerRow]
+    description: One row per filed or queued deduction.
+  - name: summary
+    type: str
+    description: One line with counts and amounts by status, printed at the end of a demo.
+data_needed:
+  - meta.json as_of_date
+  - raw.dispute_history (optional)
+writes:
+  - kpi.dispute_ledger
+  - outbox ledger.csv
+needs_approval: false
+settings:
+  history_table:
+    default: raw.dispute_history
+    description: Optional table of earlier runs (deduction_id, status). A listed status is carried into this run's ledger.
+use_case_types:
+  - process_automation
+  - analytics_automation

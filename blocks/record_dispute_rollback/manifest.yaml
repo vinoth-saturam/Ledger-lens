@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: record_dispute_rollback
+version: 1.0.0
+description: Records a way back for every filing. One row per filed dispute with the action that reverses it (withdraw the dispute) and the same idempotency key as the filing, written to the outbox as rollback.csv. In a dry run the rows are returned but the file is only planned.
+use_when:
+  - A system takes actions on its own and each one must be reversible.
+not_for:
+  - Reversing a filing; a person or a later process acts on these rows.
+inputs:
+  - name: filed
+    type: list[FiledDispute]
+    description: The disputes filed in this run.
+outputs:
+  - name: rollback
+    type: list[RollbackRow]
+    description: One row per filed dispute with its reverse action.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed: []
+writes:
+  - outbox rollback.csv
+needs_approval: false
+settings: {}
+use_case_types:
+  - process_automation
+  - analytics_automation

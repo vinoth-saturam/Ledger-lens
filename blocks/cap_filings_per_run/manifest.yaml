@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: cap_filings_per_run
+version: 1.0.0
+description: A hard limit on unattended writes. With a cap set, keeps the oldest automatic filings up to N and holds the newest ones, which go to the analyst with the exception PER_RUN_CAP, keeping their finding and amount. With no cap, nothing changes.
+use_when:
+  - A system may act on its own, and a single run must never act more than N times.
+  - Held cases must reach a person with a clear reason, not vanish.
+not_for:
+  - Deciding what may be filed; route_by_limits does that.
+inputs:
+  - name: records
+    type: list[DeductionRecord]
+    description: Routed records.
+outputs:
+  - name: records
+    type: list[DeductionRecord]
+    description: The same records; held ones are routed to the analyst with PER_RUN_CAP.
+  - name: held
+    type: int
+    description: How many filings were held.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed: []
+writes: []
+needs_approval: false
+settings:
+  cap:
+    default: null
+    description: Most automatic filings in one run. Unset means no cap.
+use_case_types:
+  - process_automation
+  - analytics_automation
