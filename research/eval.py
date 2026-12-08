@@ -413,6 +413,14 @@ def trace_section(record: RunRecord) -> list[str]:
     return trace.format_trace(trace.spans_from_record(record))
 
 
+def context_section(data_dir: Path) -> list[str]:
+    """Tokens and cost of the three ways of giving the agent a case (scripted agent)."""
+    from research.experiments import context, real_model
+
+    world = real_model.build_world(data_dir)
+    return context.format_report(context.run_scripted(world, 10))
+
+
 def kpi_write_section(data_dir: Path) -> list[str]:
     """The slowest step, run with the row-by-row write and with the bulk write."""
     from research.experiments import kpi_write

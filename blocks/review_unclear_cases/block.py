@@ -21,6 +21,7 @@ from contract.agent import Agent
 from contract.block import Block, BlockContext, BlockResult
 from contract.graph import Graph, GraphFile
 
+from .context import CompactingModel, dossier
 from .tools import CallGuard, Policy, Scope, build_tools
 
 EvidenceSource = Literal["deductions", "visits", "stores", "agreements"]
@@ -124,6 +125,9 @@ class ReviewUnclearCasesSettings(BaseModel):
     max_steps: int = 8
     max_rows: int = 25
     permissions: bool = True
+    context_mode: Literal["ondemand", "compact", "upfront"] = "ondemand"
+    keep_results: int = 2
+    summary_chars: int = 240
 
 
 class OverrideProposal(BaseModel):
@@ -339,21 +343,34 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
                     ctx.store,
                     enabled=settings.permissions,
                 )
+                tools = build_tools(
+                    ctx.store,
+                    views,
+                    graph,
+                    guard,
+                    max_rows=settings.max_rows,
+                    policy=policy,
+                )
+                brief = case_text(f, matches.get(did), row, ctx)
+                if settings.context_mode == "upfront":
+                    brief += "\n\nFull case file:\n" + dossier(tools, policy.scope, did)
+                model = (
+                    CompactingModel(
+                        ctx.model,
+                        keep=settings.keep_results,
+                        chars=settings.summary_chars,
+                    )
+                    if settings.context_mode == "compact"
+                    else ctx.model
+                )
                 agent: Agent[CaseAnswer] = Agent(
-                    ctx.model,
+                    model,
                     system=system,
-                    tools=build_tools(
-                        ctx.store,
-                        views,
-                        graph,
-                        guard,
-                        max_rows=settings.max_rows,
-                        policy=policy,
-                    ),
+                    tools=tools,
                     answer_model=CaseAnswer,
                     max_steps=settings.max_steps,
                 )
-                run = agent.run(case_text(f, matches.get(did), row, ctx))
+                run = agent.run(brief)
                 blocked_calls += len(policy.blocked)
                 for line in policy.blocked:
                     ctx.decide(did, "call blocked", line[:300])
