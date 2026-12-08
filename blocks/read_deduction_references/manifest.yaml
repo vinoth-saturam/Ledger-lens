@@ -1,35 +1,50 @@
 # yaml-language-server: $schema=../../contract/manifest.schema.json
 name: read_deduction_references
-version: 0.1.0
-description: Thin version. Returns every deduction match unchanged and counts the unclear ones. A later version will ask a model to resolve unclear references, limited to the candidate list.
+version: 1.0.0
+description: For unclear deduction matches that have candidate agreements, the model reads the reference text and chooses from the candidate list only (at most two ids), quoting the part of the text that points to its choice. The answer is checked in code (ids inside the list, quote found in the text) and repaired once; otherwise the match stays unclear for the agent or the analyst. Capped per run, and off unless use_model is set. Without a model nothing changes.
 use_when:
-  - Matches may contain unclear cases and the chain must still run.
+  - Some deductions have messy reference text the rules could not turn into an agreement, and a short list of candidate agreements exists.
+  - Every choice must carry a quote that really is in the reference text.
 not_for:
-  - Resolving an unclear reference; this version does not.
+  - Matches the rules already settled; they pass through unchanged.
+  - Cases with no candidates; those go to the agent or the analyst.
 inputs:
   - name: matches
     type: list[Match]
     description: Matches from match_deductions.
   - name: agreements
     type: list[AgreementRef]
-    description: Agreements (only agreement_id is read).
+    description: Agreements; the model sees id, promo code, mechanic, dates and stores or cluster of each candidate.
 outputs:
   - name: matches
     type: list[Match]
-    description: All matches, unchanged in this version.
+    description: All matches; unclear ones the model settled have method model and a quote as evidence.
   - name: still_unclear
     type: int
     description: How many matches are still unclear.
+  - name: resolved
+    type: int
+    description: How many unclear matches the model settled.
+  - name: asked
+    type: int
+    description: How many unclear matches were sent to the model.
   - name: summary
     type: str
     description: One line for the run log.
-data_needed: []
+data_needed:
+  - clean.deductions
 writes: []
 needs_approval: false
 settings:
   use_model:
     default: false
-    description: Reserved. A later version resolves unclear references with the model when true.
+    description: Resolve unclear references with the model. Off keeps every match unchanged.
+  max_cases:
+    default: 20
+    description: Send at most this many unclear matches to the model per run (a cost guard).
+  max_repairs:
+    default: 1
+    description: How many times a failing answer is sent back to be corrected.
 use_case_types:
   - process_automation
   - analytics_automation
