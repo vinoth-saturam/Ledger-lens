@@ -31,6 +31,7 @@ import { ArrowRightIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, SparklesI
 import { ownArea, ownSubject } from "@/lib/catalog";
 import { countStates, draftFromText, draftWithModel, groupFields, resolvedValues, starterGraph, statusOf, suggestedSubjects, titleFrom, valueOf } from "@/lib/intake";
 import { navigate } from "@/lib/router";
+import { askFor } from "@/lib/place";
 import { useRailOpen } from "@/lib/rail";
 import { answerSetup, exampleDescription, setupSuggestions, type SetupAction } from "@/lib/setupAssistant";
 import { useMedia } from "@/lib/useMedia";
@@ -436,7 +437,7 @@ export default function OnboardingPage() {
       <div className="onb__body" data-assistant={(assistantOpen && !narrow) || undefined} data-rail={railOpen || undefined}>
         <aside className="surface onb__rail" aria-label="Sections">
           {/* ROIzor's navigation; this is the Optimization studio. Its other places open once the use case is set up */}
-          <IconRail expanded={railOpen} onToggle={toggleRail} active="optimization" onChange={() => spec && navigate("/")} locked={!spec} />
+          <IconRail expanded={railOpen} onToggle={toggleRail} active="optimization" onChange={(id) => { if (spec) { askFor(id); navigate("/"); } }} locked={!spec} />
         </aside>
         <main className="surface onb__main">
           <div className="onb__grid">

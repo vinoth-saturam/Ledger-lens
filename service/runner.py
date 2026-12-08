@@ -1,6 +1,7 @@
 """Run the use case for the app and save what it did.
 
-Two modes, the same blocks:
+The same blocks in every mode:
+  step  a dry run that stops after one step, to look at what that step does.
   test  a dry run, exactly what `make demo` does. Nothing is written and no case or
         dispute is created.
   live  packs go to the local outbox, held cases become work items and filings enter the
@@ -29,7 +30,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from service import audit, catalog, readiness
+from service import audit, catalog, notify, readiness
 from service import studio_state as studio
 from service.cases import add_event, outbox_dir
 from service.config import Config
@@ -42,6 +43,7 @@ from service.models import (
     Run,
     RunFinding,
     RunStep,
+    UseCase,
     utcnow,
 )
 from usecase.run import RunResult, run_usecase
@@ -50,6 +52,8 @@ logger = logging.getLogger("shelfguard.runner")
 _STEP_LINE = re.compile(r"^\[(\d+)/(\d+)\] (\S+)")
 HISTORY_FILE = "dispute_history.csv"
 MAX_DECISIONS = 200
+SAMPLE_ITEMS = 3
+SAMPLE_TEXT = 300
 
 
 def unsafe(run: Run) -> str:
@@ -98,8 +102,15 @@ class Runner:
                 live.finished_at = utcnow()
                 live.errors = [f"not run: {problem}"]
                 app = readiness.app_config(db)
-                app.live_enabled = False
-                studio.refused(app, f"Live run stopped: {problem}")
+                use_case = (
+                    db.get(UseCase, live.use_case_id) if live.use_case_id else None
+                )
+                if use_case is None:  # a run started outside the Studio
+                    app.live_enabled = False
+                else:
+                    studio.refused(use_case, f"Live run stopped: {problem}")
+                    studio.sync_live(db, app)
+                self._tell(db, live)
                 return
         self.execute(live_id)
 
@@ -116,6 +127,14 @@ class Runner:
                 run.finished_at = utcnow()
                 run.errors = [*run.errors, "the service stopped during this run"]
 
+    def _tell(self, db: Session, run: Run) -> None:
+        """A notification that cannot be written never fails the run."""
+        try:
+            with db.begin_nested():
+                notify.after_run(db, self.config, run)
+        except Exception:
+            logger.error("notification failed\n%s", traceback.format_exc())
+
     def execute(self, run_id: int) -> None:
         work = self.config.runs_root / "app" / str(run_id)
         try:
@@ -128,6 +147,7 @@ class Runner:
                     run.status = "failed"
                     run.finished_at = utcnow()
                     run.errors = [*run.errors, f"{type(exc).__name__}: {exc}"]
+                    self._tell(db, run)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
@@ -140,8 +160,16 @@ class Runner:
             assert dataset is not None
             live = run.mode == "live"
             source = catalog.dataset_dir(self.config, dataset)
-            overrides = catalog.overrides(db)
+            use_case = db.get(UseCase, run.use_case_id) if run.use_case_id else None
+            overrides = dict(use_case.settings) if use_case else catalog.overrides(db)
             spec = yaml.safe_load(self.config.usecase_path.read_text("utf-8"))
+            if run.until_step:
+                ids = [s["id"] for s in spec["steps"]]
+                spec["steps"] = spec["steps"][: ids.index(run.until_step) + 1]
+                spec.pop("results", None)
+                overrides = {
+                    k: v for k, v in overrides.items() if k in ids[: len(spec["steps"])]
+                }
             run.status = "running"
             run.started_at = utcnow()
             run.steps_total = len(spec["steps"])
@@ -189,6 +217,8 @@ class Runner:
             assert dataset is not None
             ingest(db, self.config, run, dataset, source, result)
             run.log = "\n".join(lines).replace(str(work), "<run folder>")
+            db.flush()
+            self._tell(db, run)
             audit.record(
                 db,
                 run.requested_by,
@@ -235,6 +265,26 @@ def _dump(output: BaseModel | None) -> dict[str, Any]:
     return {} if output is None else output.model_dump(mode="json")
 
 
+def _cut(value: Any) -> Any:
+    """A few items of every list and mapping, so a step's output can be looked at."""
+    if isinstance(value, list):
+        return [_cut(v) for v in value[:SAMPLE_ITEMS]]
+    if isinstance(value, dict):
+        keys = list(value)[: SAMPLE_ITEMS * 8]
+        return {k: _cut(value[k]) for k in keys}
+    if isinstance(value, str) and len(value) > SAMPLE_TEXT:
+        return value[:SAMPLE_TEXT] + "..."
+    return value
+
+
+def sample_output(output: BaseModel | None) -> dict[str, Any] | None:
+    if output is None:
+        return None
+    data = output.model_dump(mode="json")
+    counts = {k: len(v) for k, v in data.items() if isinstance(v, list | dict)}
+    return {"counts": counts, "sample": _cut(data)}
+
+
 def ingest(
     db: Session,
     config: Config,
@@ -275,6 +325,7 @@ def ingest(
                 else [],
                 decision_count=len(block.decisions) if block else 0,
                 error=step.error or "",
+                output=sample_output(result.outputs.get(step.step_id)),
             )
         )
 
@@ -283,8 +334,12 @@ def ingest(
     if record.error and record.error not in errors:
         errors.append(record.error)
     run.errors = errors
-    run.complete = bool(results and results.complete and record.status == "ok")
-    run.runtime_s = results.runtime_s if results else 0.0
+    run.complete = record.status == "ok" and (
+        bool(results and results.complete) or bool(run.until_step)
+    )
+    run.runtime_s = (
+        results.runtime_s if results else round(sum(s.seconds for s in record.steps), 3)
+    )
     run.status = "ok" if run.complete else "failed"
 
     outputs = result.outputs

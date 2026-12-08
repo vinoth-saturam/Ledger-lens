@@ -12,6 +12,8 @@ import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ArrowRightIcon, GripI
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/ui/code-block";
+import { activity, api } from "@/lib/backend";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
@@ -285,8 +287,8 @@ export function SubjectDetails({ area, areaName, covered, action, onClose }: {
           })}
         </ul>
       </section>
-      <section className="details__group" aria-label="Gold tables">
-        <h4 className="details__label">Gold tables</h4>
+      <section className="details__group" aria-label="Tables">
+        <h4 className="details__label">Tables</h4>
         <ul className="details__list">
           {area.goldTables.map((t) => (
             <li key={t} className="details__row">
@@ -389,28 +391,29 @@ function SubjectRow({ area, selected, onPick, onOpen, suggested }: { area: Subje
   );
 }
 
-/** A gold table in the Data tab: drag it onto the canvas as a source */
+/** A table in the Data tab: its row count in the active dataset; open it to see its first rows */
 function TableItem({ table }: { table: string }) {
+  const name = table.replace(/^raw\./, "");
+  const rows = activity().dataset?.rows[name];
+  const [preview, setPreview] = useState<string | null>(null);
+  const toggle = () => {
+    if (preview !== null) return setPreview(null);
+    api<{ rows: unknown[]; total: number }>(`/studio/tables/${name}`).then(
+      (r) => setPreview(JSON.stringify(r.rows, null, 2)),
+      (e: unknown) => setPreview(e instanceof Error ? e.message : String(e)),
+    );
+  };
   return (
-    <Button
-      variant="secondary"
-      size="sm"
-      className="palette-item"
-      iconRight={<Icon icon={GripIcon} />}
-      draggable
-      onDragStart={(e) => {
-        // A source block that reads this table
-        e.dataTransfer.setData(DRAG_MIME, `browse|table=${encodeURIComponent(table)}`);
-        e.dataTransfer.setData("text/plain", table);
-        e.dataTransfer.effectAllowed = "copy";
-      }}
-      aria-label={`${table}: drag onto the canvas to read this table`}
-    >
-      <span className="palette-item__who">
-        <Icon icon={TableIcon} />
-        <span className="mono">{table}</span>
-      </span>
-    </Button>
+    <div className="tableitem">
+      <Button variant="secondary" size="sm" className="palette-item" aria-expanded={preview !== null} onClick={toggle} aria-label={`${table}: show its first rows`}>
+        <span className="palette-item__who">
+          <Icon icon={TableIcon} />
+          <span className="mono">{table}</span>
+          {rows !== undefined && <span className="muted small tableitem__rows">{`${rows.toLocaleString()} rows`}</span>}
+        </span>
+      </Button>
+      {preview !== null && <CodeBlock code={preview} language="json" maxHeight={220} />}
+    </div>
   );
 }
 
@@ -602,7 +605,7 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
                 <div className="panel__pad">
                   <EmptyState
                     title="Pick a subject area first"
-                    text="Its gold tables show here, ready to drag onto the canvas as sources."
+                    text="Its tables show here, with their rows in the active dataset."
                     action={
                       <Button variant="secondary" size="sm" onClick={() => onSection("blocks")}>
                         Pick a subject area
@@ -613,7 +616,7 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
               ) : (
                 <>
                   {scope.subjects.map((s) => (
-                    <PanelSection key={s.id} title={s.name} aside={<span className="small muted">{plural(s.goldTables.length, "gold table")}</span>}>
+                    <PanelSection key={s.id} title={s.name} aside={<span className="small muted">{plural(s.goldTables.length, "table")}</span>}>
                       <div className="palette-group__list">
                         {s.goldTables.map((t) => (
                           <TableItem key={t} table={t} />
@@ -622,7 +625,7 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
                       <p className="muted small">{`KPIs: ${s.kpis.join(" · ")}`}</p>
                     </PanelSection>
                   ))}
-                  <PanelSection title="KPIs in this use case" aside={<Badge tone="warning" dot>{`${flowKpis.length} in gold`}</Badge>}>
+                  <PanelSection title="KPIs in this use case" aside={<Badge tone="warning" dot>{`${flowKpis.length}`}</Badge>}>
                     {flowKpis.map((k) => (
                       <KpiCard key={k.id} id={k.id} name={k.name} title={k.from ? `${k.name} · ${k.from}` : `${k.name} · not in the subject area`} />
                     ))}

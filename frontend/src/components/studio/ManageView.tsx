@@ -26,7 +26,7 @@ const when = (t: number) => new Date(t).toLocaleString([], { day: "numeric", mon
 
 type Tab = "lifecycle" | "readiness" | "settings" | "history";
 
-export function ManageView({ spec, graph, owner, onOwner, tested, running, onTest, onSandbox, onGoLive, onPause, onSwitchOff, onFix }: {
+export function ManageView({ spec, graph, owner, onOwner, tested, running, onTest, onSandbox, onGoLive, onRunNow, onPause, onSwitchOff, onFix }: {
   spec: Spec;
   graph: Graph;
   owner: string;
@@ -37,6 +37,7 @@ export function ManageView({ spec, graph, owner, onOwner, tested, running, onTes
   onTest: () => void;
   onSandbox: () => void;
   onGoLive: () => void;
+  onRunNow: () => void;
   onPause: (paused: boolean) => void;
   onSwitchOff: () => void;
   /** Go to what fixes a check: a step id, "spec:<field>", "blocks", "subjects" or "test" */
@@ -196,6 +197,9 @@ export function ManageView({ spec, graph, owner, onOwner, tested, running, onTes
                   {stage === "live" ? (
                     <>
                       <Switch size="sm" label="Paused" checked={!!spec.paused} onChange={(e) => onPause(e.target.checked)} />
+                      <Button variant="primary" size="sm" icon={<Icon icon={PlayIcon} />} disabled={!!spec.paused} loading={running} onClick={onRunNow}>
+                        Run now
+                      </Button>
                       <Button variant="secondary" size="sm" onClick={onSwitchOff}>
                         Switch off
                       </Button>

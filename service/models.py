@@ -1,6 +1,7 @@
 """The application database.
 
-Configuration:   users, auth_sessions, app_config, datasets, setting_overrides
+Configuration:   users, auth_sessions, app_config, datasets, setting_overrides, use_cases
+Messages:        notifications
 Pipeline runs:   runs, run_steps, run_findings
 Business work:   cases, case_events, disputes
 History:         audit_log
@@ -37,7 +38,8 @@ Json = JSON().with_variant(JSONB(), "postgresql")
 Money = Numeric(14, 2)
 
 ROLES = ("admin", "analyst", "account_manager")
-RUN_MODES = ("test", "sandbox", "live")
+# "step" runs the pipeline up to one step, for looking at it: it never counts as a test.
+RUN_MODES = ("test", "sandbox", "live", "step")
 RUN_STATUSES = ("queued", "running", "ok", "failed")
 CASE_STATUSES = (
     "open",
@@ -104,7 +106,7 @@ class AppConfig(Base):
     )
     setup_done: Mapped[bool] = mapped_column(Boolean, default=False)
     live_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    # The use case as the Studio edits it (its own shape), and its edit counter.
+    # Until migration 0003 the one use case lived here. Kept, unused, so nothing is lost.
     studio: Mapped[dict[str, Any] | None] = mapped_column(Json, default=None)
     studio_version: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[dt.datetime] = mapped_column(
@@ -140,12 +142,55 @@ class SettingOverride(Base):
     )
 
 
+class UseCase(Base):
+    """One use case as the Studio edits it (its own shape), with its edit counter."""
+
+    __tablename__ = "use_cases"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), default="")
+    owner: Mapped[str] = mapped_column(String(160), default="")
+    spec: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    # Block settings an admin set on this use case's canvas: {step_id: {key: value}}.
+    settings: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    live_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class Notification(Base):
+    """An email about a run: written to the outbox, and sent only if switched on."""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    use_case_id: Mapped[int | None] = mapped_column(ForeignKey("use_cases.id"))
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id"))
+    at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    recipients: Mapped[list[str]] = mapped_column(Json, default=list)
+    subject: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(10))  # written | sent | failed
+    file: Mapped[str] = mapped_column(String(200), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+
+
 class Run(Base):
     __tablename__ = "runs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"), index=True)
     mode: Mapped[str] = mapped_column(String(8))
+    use_case_id: Mapped[int | None] = mapped_column(
+        ForeignKey("use_cases.id"), index=True
+    )
+    until_step: Mapped[str] = mapped_column(String(60), default="")
     status: Mapped[str] = mapped_column(String(8), default="queued")
     record_id: Mapped[str] = mapped_column(String(40), default="")
     requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
@@ -190,6 +235,8 @@ class RunStep(Base):
     decisions: Mapped[list[Any]] = mapped_column(Json, default=list)
     decision_count: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str] = mapped_column(Text, default="")
+    # What the step handed on, cut short: {"counts": {...}, "sample": {...}}.
+    output: Mapped[dict[str, Any] | None] = mapped_column(Json, default=None)
 
 
 class RunFinding(Base):

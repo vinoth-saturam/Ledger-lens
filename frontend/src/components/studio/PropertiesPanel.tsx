@@ -23,6 +23,7 @@ import { useScope } from "@/lib/intake";
 import { defOf, isStep, kindLabel, needsOf, outputOf, runOrder, stageIndexOf, unsetOf, type ConfigValue, type FieldDef, type FlowEdge, type FlowNode } from "@/lib/flow";
 import type { Flow } from "@/lib/useFlow";
 import { Icon } from "./Icon";
+import { StepActivity, TestNotification, useStepDetail } from "./StepActivity";
 import { KindTile } from "./StepNode";
 
 /** A side panel's header: the thing's icon on a tile, its name and a quiet line, then actions */
@@ -136,6 +137,8 @@ function ConnectionRow({ edge, other, direction, onGo, onRemove }: { edge: FlowE
   );
 }
 
+const kindOfNodeIs = (node: FlowNode, kind: string) => defOf(node).kind === kind;
+
 export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: FlowNode; onClose: () => void }) {
   const { graph } = flow;
   const [output, setOutput] = useState<"schema" | "example">("schema");
@@ -149,6 +152,9 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
   const outgoing = graph.edges.filter((e) => e.from === node.id);
   const connectable = graph.nodes.filter((n) => n.id !== node.id && !outgoing.some((e) => e.to === n.id));
   const out = outputOf(node);
+  const stepId = node.type.startsWith("sg-") && node.type !== "sg-queue" ? node.type.slice(3) : null;
+  const detail = useStepDetail(stepId);
+  const real = detail?.output ? JSON.stringify(detail.output, null, 2) : null;
   // Back and Next walk the steps in run order, the trigger and the exception path included
   const order = runOrder(graph);
   const at = order.findIndex((n) => n.id === node.id);
@@ -199,6 +205,9 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
             ))}
           </PanelSection>
         )}
+
+        {kindOfNodeIs(node, "trigger") && <TestNotification />}
+        {stepId && <StepActivity stepId={stepId} detail={detail} />}
 
         <PanelSection title="About this step">
           <TextField size="sm" label="Display name" value={node.title} onChange={(e) => flow.update(node.id, { title: e.target.value })} />
@@ -252,10 +261,19 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
                 onChange={setOutput}
                 options={[
                   { value: "schema", label: "Schema" },
-                  { value: "example", label: "Example data" },
+                  { value: "example", label: "Last output" },
                 ]}
               />
-              <CodeBlock code={output === "schema" ? out.schema : out.example} language="json" wrap maxHeight={320} />
+              {output === "schema" ? (
+                <CodeBlock code={out.schema} language="json" wrap maxHeight={320} />
+              ) : real ? (
+                <>
+                  <p className="muted small">{`How many of each, and the first few, from run ${detail!.run.id}.`}</p>
+                  <CodeBlock code={real} language="json" wrap maxHeight={320} copyable />
+                </>
+              ) : (
+                <p className="muted small">Run this step to see what it really hands on.</p>
+              )}
             </div>
           </details>
         </section>

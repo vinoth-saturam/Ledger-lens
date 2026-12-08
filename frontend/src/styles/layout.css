@@ -1139,3 +1139,21 @@ h1, h2, h3, h4 { margin: 0; }
 }
 .actions__more:hover { text-decoration: underline; }
 .actions__more:focus-visible { outline: 2px solid var(--page-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* ---------- Step logs, run results, the rail's places and the stage message ---------- */
+.loglines { margin: 0; padding-left: 16px; display: grid; gap: 4px; max-height: 240px; overflow: auto; overflow-wrap: anywhere; }
+.places, .results { list-style: none; margin: 0; padding: 0; border: 1px solid var(--page-line); border-radius: var(--aui-radius, 10px); }
+.places__row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-width: 0; }
+.places__row + .places__row, .results__item + .results__item { border-top: 1px solid var(--page-line); }
+.places__main { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.results__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.results__bar > :first-child { min-width: 220px; }
+.results__amount { min-width: 84px; text-align: right; }
+.results__more { display: grid; gap: 8px; padding: 4px 12px 12px 36px; }
+.results__more p { margin: 0; }
+.results__cites { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 220px; overflow: auto; }
+.stagetoast > button { flex: none; }
+.stagetoast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 12px; max-width: min(720px, calc(100vw - 32px)); padding: 10px 14px; border: 1px solid var(--page-line); border-radius: var(--aui-radius, 10px); background: var(--page-bg); color: var(--page-ink); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+.stagetoast__text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.tableitem { display: grid; gap: 6px; min-width: 0; }
+.tableitem__rows { margin-left: 8px; }

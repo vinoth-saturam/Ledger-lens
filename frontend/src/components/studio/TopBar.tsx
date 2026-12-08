@@ -18,7 +18,9 @@ import { Separator } from "@/components/ui/separator";
 import { TextField } from "@/components/ui/text-field";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { Graph } from "@/lib/flow";
-import { blockersOf, stageLabel, type Blocker } from "@/lib/lifecycle";
+import { blockersOf, scheduleOf, stageLabel, type Blocker } from "@/lib/lifecycle";
+import { activity } from "@/lib/backend";
+import { modeName, when } from "@/lib/format";
 import type { Spec, Stage } from "@/lib/spec";
 import { kindOf } from "@/data/taxonomy";
 import { Icon } from "./Icon";
@@ -47,14 +49,14 @@ function PopoverButton({ trigger, label, width, align = "end", children }: {
   );
 }
 
-/** Share: copy a link to this use case */
-function SharePanel({ title }: { title: string }) {
+/** Share: copy a link that opens this use case */
+function SharePanel({ title, id }: { title: string; id?: number }) {
   const [copied, setCopied] = useState(false);
-  const link = `${window.location.origin}/?use-case=${encodeURIComponent(title.toLowerCase().replace(/\s+/g, "-"))}`;
+  const link = `${window.location.origin}/${id ? `?useCase=${id}` : ""}`;
   return (
     <div className="share">
       <strong>Share “{title}”</strong>
-      <p className="muted small">Anyone in your ROIzor workspace with the link can view this draft. They can't change it.</p>
+      <p className="muted small">Someone with a sign-in here opens this use case with the link. What they can change depends on their role.</p>
       <TextField size="sm" aria-label="Link" value={link} readOnly />
       <Button
         variant="secondary"
@@ -119,6 +121,24 @@ function GoLivePanel({ blockers, writes, onGo, onShow, close }: { blockers: Bloc
   );
 }
 
+/** Live already: when it runs, what the last run did, and run it now */
+function LivePanel({ spec, schedule, onRunNow, onResults, close }: { spec: Spec; schedule: string | null; onRunNow: () => void; onResults: () => void; close: () => void }) {
+  const last = activity().latest;
+  return (
+    <div className="share">
+      <strong>{spec.paused ? "Live, paused" : "Live"}</strong>
+      <p className="muted small">{spec.paused ? "No runs until it's resumed in Manage." : !schedule || schedule === "On demand" ? "Runs when you ask for it." : `Runs ${schedule.toLowerCase()}, while the service is up.`}</p>
+      {last && <p className="muted small">{`Last: ${modeName[last.mode].toLowerCase()} ${last.id}, ${when(last.at)}${last.mode === "live" && last.state === "ok" ? ` · ${last.filed} filed, ${last.held} held` : ` · ${last.state}`}`}</p>}
+      <Button variant="primary" size="sm" disabled={spec.paused} onClick={() => { onRunNow(); close(); }}>
+        Run now
+      </Button>
+      <Button variant="secondary" size="sm" onClick={() => { onResults(); close(); }}>
+        See results
+      </Button>
+    </div>
+  );
+}
+
 /** The use case's name in the breadcrumb, with a pencil to rename it in place */
 function UseCaseName({ title, onRename }: { title: string; onRename: (t: string) => void }) {
   const [editing, setEditing] = useState(false);
@@ -177,13 +197,15 @@ export type TopBarProps = {
   spec: Spec;
   stage: Stage;
   onGoLive: () => void;
+  onRunNow: () => void;
+  onResults: () => void;
   onShowStep: (id: string) => void;
   /** The Assistant opens on the right, where the step properties are */
   assistantOpen: boolean;
   onAssistant: () => void;
 };
 
-export function TopBar({ mode, onModeChange, title, onRename, owner, graph, spec, stage, onGoLive, onShowStep, assistantOpen, onAssistant }: TopBarProps) {
+export function TopBar({ mode, onModeChange, title, onRename, owner, graph, spec, stage, onGoLive, onRunNow, onResults, onShowStep, assistantOpen, onAssistant }: TopBarProps) {
   const blockers = blockersOf(graph, owner, spec);
   const live = stage === "live";
   return (
@@ -226,18 +248,24 @@ export function TopBar({ mode, onModeChange, title, onRename, owner, graph, spec
             </Button>
           )}
         >
-          {() => <SharePanel title={title} />}
+          {() => <SharePanel title={title} id={spec.id} />}
         </PopoverButton>
         <PopoverButton
           label="Go live"
           width={320}
           trigger={(open, toggle) => (
-            <Button variant="primary" size="sm" aria-haspopup="dialog" aria-expanded={open} onClick={toggle} disabled={live}>
+            <Button variant="primary" size="sm" aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
               {live ? "Live" : "Go live"}
             </Button>
           )}
         >
-          {(close) => <GoLivePanel blockers={blockers} writes={kindOf(spec.kind).changesSystem} onGo={onGoLive} onShow={onShowStep} close={close} />}
+          {(close) =>
+            live ? (
+              <LivePanel spec={spec} schedule={scheduleOf(graph)} onRunNow={onRunNow} onResults={onResults} close={close} />
+            ) : (
+              <GoLivePanel blockers={blockers} writes={kindOf(spec.kind).changesSystem} onGo={onGoLive} onShow={onShowStep} close={close} />
+            )
+          }
         </PopoverButton>
       </div>
     </header>

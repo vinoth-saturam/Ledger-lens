@@ -22,13 +22,18 @@ import { TopBar, type Mode } from "@/components/studio/TopBar";
 import { ReportView } from "@/components/studio/ReportView";
 import { RunsView } from "@/components/studio/RunsView";
 import { ManageView } from "@/components/studio/ManageView";
+import { ConfigureView, DeploymentsView, KpisView, MonitorView } from "@/components/studio/Places";
+import { StageToast, watchFor, type Watch } from "@/components/studio/StageToast";
+import { api } from "@/lib/backend";
+import { takePlace } from "@/lib/place";
+import { refresh } from "@/lib/workspace";
 import { blockersOf, stageOf } from "@/lib/lifecycle";
 import type { AssistantAction } from "@/lib/assistant";
 import type { RunState } from "@/components/studio/StepNode";
 import { needInputText, needsOf, runOrder } from "@/lib/flow";
 import { useFlow } from "@/lib/useFlow";
 import { ScopeContext, kpisOf, scopeOf, templateGraph } from "@/lib/intake";
-import { setSpec, useUseCase, type Spec } from "@/lib/spec";
+import { flush, setSpec, useUseCase, type Spec } from "@/lib/spec";
 import type { Template } from "@/data/taxonomy";
 import { useTestRuns } from "@/lib/useTestRuns";
 
@@ -68,11 +73,20 @@ function focusWhenReady(selectors: string[]) {
 /** The Studio opens the use case set up on the start screen (App sends you there when there's none) */
 export default function StudioPage() {
   const { spec } = useUseCase();
-  return spec ? <Studio spec={spec} /> : null;
+  // A different use case starts the screen afresh: its own canvas, name and panels
+  return spec ? <Studio key={spec.createdAt ?? spec.id} spec={spec} /> : null;
 }
 
 function Studio({ spec }: { spec: Spec }) {
-  const [mode, setMode] = useState<Mode>("design");
+  const [mode, setModeOnly] = useState<Mode>("design");
+  /** The rail's place: the Studio's own modes show under "optimization" */
+  const [place, setPlace] = useState<RailId>(takePlace);
+  const setMode = (m: Mode) => {
+    setPlace("optimization");
+    setModeOnly(m);
+  };
+  /** The last thing asked of the service, so its outcome is said on screen */
+  const [watch, setWatch] = useState<Watch | null>(null);
   const [rail, setRail] = useState("blocks");
   const [validated, setValidated] = useState(false);
   /** The run panel under the canvas, and its tab */
@@ -104,11 +118,24 @@ function Studio({ spec }: { spec: Spec }) {
   const scope = scopeOf(spec);
   const stage = stageOf(spec);
   const live = stage === "live";
-  const logged = (text: string) => [...(spec.history ?? []), { at: Date.now(), text }];
-  const goLive = () => setSpec((s) => ({ ...s, stage: "live", liveAt: Date.now(), paused: false, history: logged("Went live") }));
-  const toSandbox = () => setSpec((s) => ({ ...s, stage: "sandbox", sandboxAt: Date.now(), history: logged("Promoted to the sandbox: replayed the last six scheduled runs on real data") }));
-  const pause = (paused: boolean) => setSpec((s) => ({ ...s, paused, history: logged(paused ? "Paused" : "Resumed") }));
-  const switchOff = () => setSpec((s) => ({ ...s, stage: "draft", paused: false, liveAt: undefined, sandboxAt: undefined, history: logged("Switched off: back to a draft") }));
+  // The service decides and writes the history; the screen only asks, then says what came back
+  const ask = (asked: string, change: (s: Spec) => Spec) => {
+    setWatch(watchFor(asked));
+    setSpec(change);
+    void flush().then(refresh);
+  };
+  const goLive = () => ask("Going live", (s) => ({ ...s, stage: "live", paused: false }));
+  const toSandbox = () => ask("Promoting to the sandbox", (s) => ({ ...s, stage: "sandbox" }));
+  const pause = (paused: boolean) => ask(paused ? "Pausing" : "Resuming", (s) => ({ ...s, paused }));
+  const switchOff = () => ask("Switching off", (s) => ({ ...s, stage: "draft", paused: false }));
+  const runNow = () => {
+    const asked = watchFor("Running now");
+    setWatch(asked);
+    void flush()
+      .then(() => api(`/studio/live-run?useCase=${spec.id}`, "POST"))
+      .catch((e: unknown) => setWatch({ ...asked, error: e instanceof Error ? e.message : String(e) }))
+      .then(refresh);
+  };
   /** A template fills the canvas; its main subject area becomes the use case's when it's for the same business area */
   const loadTemplate = (t: Template) => {
     flow.replace(templateGraph(t));
@@ -189,8 +216,8 @@ function Studio({ spec }: { spec: Spec }) {
     }
   };
   /** The rail is ROIzor's navigation, and this is the Optimization studio: its own item opens Design */
-  const onRail = (id: RailId) => id === "optimization" && setMode("design");
-  const railActive: RailId = "optimization";
+  const onRail = (id: RailId) => (id === "optimization" ? setMode("design") : setPlace(id));
+  const railActive: RailId = place;
 
   /** A change the person applied from an Assistant answer. False when it no longer fits (the step is gone) */
   const applyAction = (a: AssistantAction): boolean => {
@@ -241,7 +268,7 @@ function Studio({ spec }: { spec: Spec }) {
     }
   };
 
-  const onCanvas = mode === "design";
+  const onCanvas = mode === "design" && place === "optimization";
   /** The Assistant, on every page. One conversation: it keeps its answers as you move between Design, Report, Runs
    *  and Manage. On the canvas it reads the selected step too */
   const assistant = assistantOpen && (
@@ -342,12 +369,22 @@ function Studio({ spec }: { spec: Spec }) {
         spec={spec}
         stage={stage}
         onGoLive={goLive}
+        onRunNow={runNow}
+        onResults={() => setMode("runs")}
         onShowStep={showFix}
         assistantOpen={onCanvas ? right === "assistant" : assistantOpen}
         onAssistant={() => (onCanvas ? toggleAssistant() : assistantOpen ? setAssistantOpen(false) : (setAssistantOpen(true), setRightTab("assistant")))}
       />
       <div className="studio__frame">
-      {mode === "report" ? (
+      {place === "deployments" ? (
+        page(<DeploymentsView current={spec.id ?? null} onOpen={() => setMode("design")} />)
+      ) : place === "monitor" ? (
+        page(<MonitorView />)
+      ) : place === "kpis" ? (
+        page(<KpisView onReport={() => setMode("report")} />)
+      ) : place === "configure" ? (
+        page(<ConfigureView />)
+      ) : mode === "report" ? (
         page(<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} />)
       ) : mode === "runs" ? (
         page(
@@ -374,6 +411,7 @@ function Studio({ spec }: { spec: Spec }) {
             onTest={testRun}
             onSandbox={toSandbox}
             onGoLive={goLive}
+            onRunNow={runNow}
             onPause={pause}
             onSwitchOff={switchOff}
             onFix={showFix}
@@ -437,7 +475,6 @@ function Studio({ spec }: { spec: Spec }) {
                   <RunPanel
                     graph={flow.graph}
                     title={useCase.title}
-                    spec={spec}
                     runs={tests.runs}
                     running={tests.running}
                     onStart={testRun}
@@ -462,6 +499,7 @@ function Studio({ spec }: { spec: Spec }) {
       </main>
       )}
       </div>
+      <StageToast watch={watch} spec={spec} onResults={() => { setWatch(null); setMode("runs"); }} onClose={() => setWatch(null)} />
     </div>
     </ScopeContext.Provider>
   );

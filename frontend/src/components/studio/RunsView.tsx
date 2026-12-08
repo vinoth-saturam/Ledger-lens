@@ -19,12 +19,14 @@ import { areaOf, kindOf } from "@/data/taxonomy";
 import type { Graph } from "@/lib/flow";
 import { ActivityIcon, AlertIcon, ArrowRightIcon, FlaskIcon, PlayIcon, RocketIcon, ShieldCheckIcon } from "@/lib/icons";
 import { scheduleOf, stageOf } from "@/lib/lifecycle";
+import { activity } from "@/lib/backend";
 import { liveRunsOf, sandboxRunsOf } from "@/lib/report";
 import type { Spec } from "@/lib/spec";
 import { fmtMs, type TestRun } from "@/lib/useTestRuns";
 import { Insight, SectionLabel, StatTabs, TileIcon, TrendChart, tabIdOf } from "./Dashboard";
 import { Icon } from "./Icon";
 import { RunRow } from "./RunPanel";
+import { runOptions, RunResults } from "./RunResults";
 
 type Tab = "test" | "sandbox" | "live";
 
@@ -265,6 +267,8 @@ export function RunsView({ spec, graph, runs, running, onStart, onShowStep, onRe
             </>
           )}
         </Card>
+
+        <RunResults options={runOptions(activity().testRuns, activity().sandboxRuns, activity().liveRuns)} />
 
         {latest && (
           <section aria-labelledby="runs-time">

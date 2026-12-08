@@ -7,7 +7,7 @@
  * and the flow on the canvas. Forms edit the spec; the canvas starts from it (src/lib/intake.ts).
  */
 import { useSyncExternalStore } from "react";
-import { api, ApiError } from "@/lib/backend";
+import { api, ApiError, clearActivity } from "@/lib/backend";
 import type { IntakeValue, KindId } from "@/data/taxonomy";
 import type { Graph } from "@/lib/flow";
 
@@ -28,6 +28,8 @@ export type Intake = {
 export type Stage = "draft" | "sandbox" | "live";
 
 export type Spec = {
+  /** Set by the service when the use case is first saved */
+  id?: number;
   kind: KindId;
   area: string;
   values: Record<string, IntakeValue>;
@@ -106,7 +108,15 @@ let timer: number | undefined;
 let sending: Promise<void> = Promise.resolve();
 
 /** The stage and what happened are decided by the service; take its word for them */
-const SERVER_KEYS = ["stage", "sandboxAt", "liveAt", "paused", "history"] as const;
+const SERVER_KEYS = ["id", "stage", "sandboxAt", "liveAt", "paused", "history"] as const;
+
+/** The use case on screen, once the service has given it an id */
+export const useCaseId = () => read().spec?.id ?? null;
+const sameUseCase = (a: Spec, b: Spec) => (a.id && b.id ? a.id === b.id : a.createdAt === b.createdAt);
+
+let created: () => void = () => {};
+/** Called once a new use case is saved (src/lib/workspace.ts reads its runs and figures) */
+export const onCreated = (f: () => void) => (created = f);
 
 function adopt(server: Spec | null, serverVersion: number, replace: boolean) {
   version = serverVersion;
@@ -123,12 +133,15 @@ async function send() {
   const sent = edits;
   try {
     const r = await api<{ spec: Spec | null; version: number }>("/studio/spec", "PUT", { spec, version });
+    // Another use case may have been opened while this was on its way
+    const now = read().spec;
+    if (!now || !sameUseCase(now, spec)) return;
     adopt(r.spec, r.version, false);
     if (sent !== edits) schedule(0);
   } catch (e) {
     // Changed elsewhere: take the stored one. Read-only roles keep their local view
     if (e instanceof ApiError && e.status === 409) {
-      const r = await api<{ spec: Spec | null; version: number }>("/studio/activity");
+      const r = await api<{ spec: Spec | null; version: number }>(`/studio/activity${spec.id ? `?useCase=${spec.id}` : ""}`);
       adopt(r.spec, r.version, true);
     }
   }
@@ -149,7 +162,8 @@ export function flush(): Promise<void> {
 
 /** What the service holds: on opening, and whenever it has moved on by itself */
 export function loadSpec(spec: Spec | null, serverVersion: number, replace = false) {
-  if (!replace && (timer !== undefined || serverVersion === version)) return;
+  const mine = read().spec;
+  if (!replace && (timer !== undefined || serverVersion === version || (mine && spec && !sameUseCase(mine, spec)))) return;
   adopt(spec, serverVersion, replace);
 }
 
@@ -170,9 +184,13 @@ export function setSpec(f: (s: Spec) => Spec) {
   schedule(moved ? 0 : 600);
 }
 
-/** Finishing the start screen: the intake becomes the use case the Studio opens */
+/** Finishing the start screen: the intake becomes a new use case the Studio opens. The others stay as they are */
 export function startUseCase(spec: Spec) {
   edits++;
-  write({ intake: null, spec: { createdAt: Date.now(), ...spec } });
-  void flush();
+  const next: Spec = { ...spec, createdAt: Date.now() };
+  for (const key of SERVER_KEYS) delete next[key];
+  version = 0;
+  clearActivity();
+  write({ intake: null, spec: next });
+  void flush().then(created);
 }

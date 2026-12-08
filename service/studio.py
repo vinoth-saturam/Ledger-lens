@@ -4,12 +4,14 @@ catalog   what the Studio offers: the business area, the blocks (one per pipelin
           and the flow on the canvas, read from usecase.yaml and the manifests
 runs      test, sandbox and live runs as the Runs screen lists them
 report    figures, breakdowns and the cases waiting for a person, from the latest run
+pages     what the rail's pages list: use cases, one step's last run, monitoring, set-up
 """
 
 from __future__ import annotations
 
 import csv
 import datetime as dt
+import os
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
@@ -17,15 +19,19 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from service import catalog
+from service import catalog, notify
 from service.config import LOCKED_SETTINGS, Config
 from service.models import (
+    AuditEntry,
     Case,
     Dataset,
     Dispute,
+    Notification,
     Run,
     RunFinding,
     RunStep,
+    UseCase,
+    User,
 )
 from service.readiness import app_config
 
@@ -108,7 +114,6 @@ def pipeline_steps(config: Config) -> list[str]:
 def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
     flow = catalog.flow(db, config)
     spec = catalog.usecase(config)
-    changed = catalog.overrides(db)
     block_types: dict[str, dict[str, Any]] = {
         "trigger": {
             "kind": "trigger",
@@ -118,6 +123,11 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
                 {"key": "when", "label": "When it runs", "type": "select",
                  "options": list(SCHEDULES), "required": True,
                  "placeholder": "Choose a schedule"},
+                {"key": "notify", "label": "Email these people", "type": "tags",
+                 "placeholder": "name@company.com, then Enter",
+                 "hint": "Told when a live run ends. Empty: no email."},
+                {"key": "notify_on", "label": "Email them", "type": "select",
+                 "options": list(notify.WHEN), "placeholder": notify.WHEN[0]},
             ],
         },
         QUEUE: {
@@ -168,7 +178,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         for row, step_id in enumerate(ids):
             nodes.append(
                 {"id": step_id, "type": PREFIX + step_id, "column": column, "row": row,
-                 "config": dict(changed.get(step_id, {}))}
+                 "config": {}}
             )  # fmt: skip
     nodes.append(
         {"id": "queue", "type": QUEUE, "column": 3, "row": 1,
@@ -234,7 +244,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
                 "A valid deduction is never filed",
                 "Every filing cites its agreements",
                 "Unclear cases go to the analyst",
-                "Nothing leaves this machine",
+                "Dispute packs stay on this machine",
             ],
             "rollback": "Withdraw the dispute in the ledger; each filing records how to undo it.",
         },
@@ -346,14 +356,13 @@ def test_run(db: Session, run: Run, number: int) -> dict[str, Any]:
     }
 
 
-def test_runs(db: Session, limit: int = 10) -> list[dict[str, Any]]:
-    """Newest first, numbered from the first test run ever made."""
-    total = (
-        db.scalar(select(func.count()).select_from(Run).where(Run.mode == "test")) or 0
-    )
-    runs = db.scalars(
-        select(Run).where(Run.mode == "test").order_by(Run.id.desc()).limit(limit)
-    )
+def test_runs(
+    db: Session, use_case_id: int | None, limit: int = 10
+) -> list[dict[str, Any]]:
+    """Newest first, numbered from this use case's first test run."""
+    mine = (Run.mode == "test", Run.use_case_id == use_case_id)
+    total = db.scalar(select(func.count()).select_from(Run).where(*mine)) or 0
+    runs = db.scalars(select(Run).where(*mine).order_by(Run.id.desc()).limit(limit))
     return [test_run(db, run, total - i) for i, run in enumerate(runs)]
 
 
@@ -375,12 +384,17 @@ def inr(value: float | Decimal) -> str:
     return "₹" + ",".join([*([head] if head else []), *groups, tail])
 
 
-def scheduled_runs(db: Session, mode: str, limit: int = 6) -> list[dict[str, Any]]:
+def scheduled_runs(
+    db: Session, use_case_id: int | None, mode: str, limit: int = 6
+) -> list[dict[str, Any]]:
     """Sandbox and live runs: what each one filed (or would) and held."""
     datasets = {d.id: d for d in db.scalars(select(Dataset))}
     rows = []
     for run in db.scalars(
-        select(Run).where(Run.mode == mode).order_by(Run.id.desc()).limit(limit)
+        select(Run)
+        .where(Run.mode == mode, Run.use_case_id == use_case_id)
+        .order_by(Run.id.desc())
+        .limit(limit)
     ):
         dataset = datasets.get(run.dataset_id)
         filed, amount = _count(run.summary, "auto_filed")
@@ -564,7 +578,7 @@ def _decision(case: Case, finding: RunFinding, retailer: str) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def report(db: Session, config: Config) -> dict[str, Any]:
+def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
     app = app_config(db)
     dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
     empty: dict[str, Any] = {
@@ -572,7 +586,12 @@ def report(db: Session, config: Config) -> dict[str, Any]:
     }  # fmt: skip
     if dataset is None:
         return empty
-    good = select(Run).where(Run.dataset_id == dataset.id, Run.status == "ok")
+    good = select(Run).where(
+        Run.dataset_id == dataset.id,
+        Run.status == "ok",
+        Run.use_case_id == use_case_id,
+        Run.mode != "step",
+    )
     run = db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
     if run is None:
         return empty
@@ -635,8 +654,11 @@ def report(db: Session, config: Config) -> dict[str, Any]:
     }
 
 
-def notices(db: Session, config: Config) -> list[dict[str, str]]:
-    data = report(db, config)
+def notices(
+    db: Session, config: Config, use_case: UseCase | None
+) -> list[dict[str, str]]:
+    use_case_id = use_case.id if use_case else None
+    data = report(db, config, use_case_id)
     out = []
     if data["waiting"]:
         out.append(
@@ -644,7 +666,12 @@ def notices(db: Session, config: Config) -> list[dict[str, str]]:
              "title": f"{data['waiting']} cases wait for a person",
              "text": "Open Report to decide them.", "pattern": "grid"}
         )  # fmt: skip
-    run = db.scalars(select(Run).order_by(Run.id.desc()).limit(1)).first()
+    run = db.scalars(
+        select(Run)
+        .where(Run.use_case_id == use_case_id, Run.mode != "step")
+        .order_by(Run.id.desc())
+        .limit(1)
+    ).first()
     if run is not None and run.status in ("ok", "failed"):
         ok = run.status == "ok"
         out.append(
@@ -653,10 +680,203 @@ def notices(db: Session, config: Config) -> list[dict[str, str]]:
              "text": data["narrative"][0] if ok and data["narrative"] else "; ".join(run.errors)[:160],
              "pattern": "rays"}
         )  # fmt: skip
-    app = app_config(db)
-    if not app.owner.strip():
+    if use_case is not None and not use_case.owner.strip():
         out.append(
             {"id": "owner", "badge": "Spec", "title": "The use case has no owner",
              "text": "Add one before it can go live.", "pattern": "orbit"}
         )  # fmt: skip
     return out
+
+
+# --- the rail's pages -----------------------------------------------------------------
+
+
+def dataset_info(db: Session) -> dict[str, Any] | None:
+    app = app_config(db)
+    dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    if dataset is None:
+        return None
+    limit = dataset.filing_limit
+    return {
+        "id": dataset.id,
+        "name": dataset.name,
+        "asOf": dataset.as_of_date,
+        "rows": dataset.row_counts,
+        "limit": None if limit is None else float(limit),
+    }
+
+
+def latest_run(db: Session, use_case_id: int | None) -> dict[str, Any] | None:
+    """The newest run of any kind: what the screens report progress on."""
+    run = db.scalars(
+        select(Run)
+        .where(Run.use_case_id == use_case_id)
+        .order_by(Run.id.desc())
+        .limit(1)
+    ).first()
+    return None if run is None else run_line(run)
+
+
+def run_line(run: Run) -> dict[str, Any]:
+    filed, amount = _count(run.summary, "auto_filed")
+    held, _ = _count(run.summary, "analyst")
+    return {
+        "id": run.id,
+        "mode": run.mode,
+        "state": run.status,
+        "at": millis(run.created_at),
+        "ms": int(run.runtime_s * 1000),
+        "stepsDone": run.steps_done,
+        "stepsTotal": run.steps_total,
+        "current": run.current_step,
+        "untilStep": run.until_step,
+        "errors": run.errors,
+        "deductions": run.summary.get("deductions", 0),
+        "wouldFile": filed,
+        "wouldFileAmount": amount,
+        "filed": run.summary.get("packs_written", 0),
+        "held": held,
+        "modelCalls": run.model_calls,
+        "costUsd": float(run.cost_usd),
+        "model": run.model,
+    }
+
+
+def use_case_list(db: Session) -> list[dict[str, Any]]:
+    out = []
+    for item in db.scalars(select(UseCase).order_by(UseCase.id)):
+        spec = item.spec
+        last = db.scalars(
+            select(Run)
+            .where(Run.use_case_id == item.id, Run.mode != "step")
+            .order_by(Run.id.desc())
+            .limit(1)
+        ).first()
+        out.append(
+            {
+                "id": item.id,
+                "name": item.name or "Untitled use case",
+                "owner": item.owner,
+                "kind": str(spec.get("kind", "")),
+                "stage": str(spec.get("stage", "draft")),
+                "paused": bool(spec.get("paused", False)),
+                "schedule": schedule_of(spec.get("graph")),
+                "createdAt": millis(item.created_at),
+                "last": None if last is None else run_line(last),
+            }
+        )
+    return out
+
+
+def step_detail(db: Session, use_case_id: int, step_id: str) -> dict[str, Any] | None:
+    """What one step did the last time it ran for this use case."""
+    row = db.execute(
+        select(RunStep, Run)
+        .join(Run, Run.id == RunStep.run_id)
+        .where(Run.use_case_id == use_case_id, RunStep.step_id == step_id)
+        .order_by(Run.id.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    step, run = row
+    return {
+        "run": run_line(run),
+        "status": step.status,
+        "seconds": step.seconds,
+        "modelCalls": step.model_calls,
+        "costUsd": float(step.cost_usd),
+        "reads": step.reads,
+        "writes": step.writes[:20],
+        "writeCount": len(step.writes),
+        "notes": step.notes,
+        "decisions": step.decisions[:50],
+        "decisionCount": step.decision_count,
+        "error": step.error,
+        "output": step.output,
+    }
+
+
+def table_preview(
+    db: Session, config: Config, name: str, limit: int = 5
+) -> dict[str, Any] | None:
+    """The first rows of one table of the active dataset. Only the listed tables."""
+    app = app_config(db)
+    dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    if dataset is None or name not in dataset.row_counts or name == "agreements":
+        return None
+    path = catalog.dataset_dir(config, dataset) / f"{name}.csv"
+    if not path.is_file():
+        return None
+    with path.open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        rows = [row for _, row in zip(range(limit), reader, strict=False)]
+        columns = list(reader.fieldnames or [])
+    return {
+        "name": name,
+        "total": dataset.row_counts[name],
+        "columns": columns,
+        "rows": rows,
+    }
+
+
+def monitor(db: Session, with_audit: bool) -> dict[str, Any]:
+    names = {u.id: u.name for u in db.scalars(select(User))}
+    cases = {u.id: u.name for u in db.scalars(select(UseCase))}
+    runs = [
+        {**run_line(r), "useCase": cases.get(r.use_case_id or 0, ""),
+         "by": names.get(r.requested_by or 0, "schedule")}
+        for r in db.scalars(select(Run).order_by(Run.id.desc()).limit(30))
+    ]  # fmt: skip
+    notes = [
+        {"id": n.id, "at": millis(n.at), "to": n.recipients, "subject": n.subject,
+         "status": n.status, "detail": n.detail, "file": n.file}
+        for n in db.scalars(
+            select(Notification).order_by(Notification.id.desc()).limit(20)
+        )
+    ]  # fmt: skip
+    audit_rows = [
+        {"id": a.id, "at": millis(a.at), "by": names.get(a.user_id or 0, "system"),
+         "action": a.action, "entity": f"{a.entity} {a.entity_id}".strip()}
+        for a in db.scalars(
+            select(AuditEntry).order_by(AuditEntry.id.desc()).limit(40)
+        )
+    ] if with_audit else []  # fmt: skip
+    return {"runs": runs, "notifications": notes, "audit": audit_rows}
+
+
+def configure(db: Session, config: Config, is_admin: bool) -> dict[str, Any]:
+    """How this installation is set up. Never a password or a key."""
+    app = app_config(db)
+    email = config.email
+    provider = os.environ.get("MODEL_PROVIDER", "").strip()
+    return {
+        "datasets": [
+            {
+                "id": d.id,
+                "name": d.name,
+                "asOf": d.as_of_date,
+                "rows": d.row_counts,
+                "limit": None if d.filing_limit is None else float(d.filing_limit),
+                "active": d.id == app.active_dataset_id,
+            }
+            for d in db.scalars(select(Dataset).order_by(Dataset.name))
+            if d.available
+        ],  # fmt: skip
+        "model": f"{provider}:{os.environ.get('MODEL_ID', '')}" if provider else "",
+        "email": {
+            "mode": email.mode,
+            "host": email.host,
+            "port": email.port,
+            "sender": email.sender,
+            "allow": list(email.allow),
+            "hasPassword": bool(email.password),
+        },
+        "signIn": config.sign_in,
+        "users": [
+            {"name": u.name, "email": u.email, "role": u.role, "active": u.active}
+            for u in db.scalars(select(User).order_by(User.id))
+        ]
+        if is_admin
+        else [],
+    }

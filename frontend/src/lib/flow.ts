@@ -102,15 +102,13 @@ export function summaryOf(node: FlowNode): string {
 export const unsetOf = (node: FlowNode) =>
   defOf(node).fields.filter((f) => "required" in f && f.required && isEmpty(node.config[f.key]));
 
-/** What a step hands to the next one: its schema (types) and an example run */
-export function outputOf(node: FlowNode): { schema: string; example: string } {
+/** What a step hands to the next one: its fields and their types, from the block's manifest. What it really handed on
+ *  is read from its last run (components/studio/StepActivity.tsx) */
+export function outputOf(node: FlowNode): { schema: string } {
   const key = node.type.replace(/-/g, "_");
   const fields = outputExamples[node.type] ?? {};
-  const schema = { [key]: { type: "string", executed_at: "datetime", node_id: "string", ...Object.fromEntries(Object.entries(fields).map(([k, [t]]) => [k, t])) } };
-  const example = {
-    [key]: { type: node.type, executed_at: "2026-12-07T07:00:12.084Z", node_id: node.id, ...Object.fromEntries(Object.entries(fields).map(([k, [, v]]) => [k, v])) },
-  };
-  return { schema: JSON.stringify(schema, null, 2), example: JSON.stringify(example, null, 2) };
+  const schema = { [key]: Object.fromEntries(Object.entries(fields).map(([k, [t]]) => [k, t])) };
+  return { schema: JSON.stringify(schema, null, 2) };
 }
 
 /** Steps are what runs – the trigger and the exception path are not counted */

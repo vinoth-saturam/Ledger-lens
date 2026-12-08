@@ -69,7 +69,61 @@ export type ServerReport = {
   waiting: number;
 };
 
+export type RunLine = {
+  id: number;
+  mode: "test" | "sandbox" | "live" | "step";
+  state: "queued" | "running" | "ok" | "failed";
+  at: number;
+  ms: number;
+  stepsDone: number;
+  stepsTotal: number;
+  current: string;
+  untilStep: string;
+  errors: string[];
+  deductions: number;
+  wouldFile: number;
+  wouldFileAmount: number;
+  filed: number;
+  held: number;
+  modelCalls: number;
+  costUsd: number;
+  model: string;
+};
+
+export type UseCaseLine = {
+  id: number;
+  name: string;
+  owner: string;
+  kind: string;
+  stage: "draft" | "sandbox" | "live";
+  paused: boolean;
+  schedule: string;
+  createdAt: number;
+  last: RunLine | null;
+};
+
+export type DatasetInfo = { id: number; name: string; asOf: string; rows: Record<string, number>; limit: number | null };
+
+export type StepDetail = {
+  run: RunLine;
+  status: string;
+  seconds: number;
+  modelCalls: number;
+  costUsd: number;
+  reads: Record<string, unknown>[];
+  writes: Record<string, unknown>[];
+  writeCount: number;
+  notes: string[];
+  decisions: Record<string, unknown>[];
+  decisionCount: number;
+  error: string;
+  output: { counts: Record<string, number>; sample: Record<string, unknown> } | null;
+};
+
 export type Activity = {
+  latest: RunLine | null;
+  useCases: UseCaseLine[];
+  dataset: DatasetInfo | null;
   testRuns: ServerRun[];
   sandboxRuns: ServerSlotRun[];
   liveRuns: ServerSlotRun[];
@@ -77,12 +131,15 @@ export type Activity = {
   notices: { id: string; badge: string; title: string; text: string; pattern: string }[];
 };
 
-const empty: Activity = { testRuns: [], sandboxRuns: [], liveRuns: [], notices: [], report: { source: null, periods: {}, narrative: [], decisions: [], waiting: 0 } };
+const empty: Activity = { latest: null, useCases: [], dataset: null, testRuns: [], sandboxRuns: [], liveRuns: [], notices: [], report: { source: null, periods: {}, narrative: [], decisions: [], waiting: 0 } };
 
 let current: Activity = empty;
 const listeners = new Set<() => void>();
 
 export const activity = () => current;
+
+/** Drop the runs and figures on screen: they belong to another use case */
+export const clearActivity = () => setActivity({ ...empty, useCases: current.useCases, dataset: current.dataset });
 
 export function setActivity(next: Activity) {
   current = next;

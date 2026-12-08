@@ -23,6 +23,20 @@ LOCKED_SETTINGS = frozenset(
 
 
 @dataclass(frozen=True)
+class Email:
+    """Notification emails. "outbox": written to the outbox folder only (the default and
+    the hackathon's rule). "smtp": also sent, and only to addresses on `allow`."""
+
+    mode: str = "outbox"
+    host: str = ""
+    port: int = 587
+    user: str = ""
+    password: str = field(default="", repr=False)
+    sender: str = "shelfguard@localhost"
+    allow: tuple[str, ...] = ()  # addresses, or @domain
+
+
+@dataclass(frozen=True)
 class Config:
     database_url: str
     data_root: Path = ROOT / "data"
@@ -43,6 +57,7 @@ class Config:
     login_attempts: int = 5
     login_window_s: int = 300
     background_runs: bool = True
+    email: Email = field(default_factory=Email)
     frontend_dist: Path | None = field(default=ROOT / "frontend" / "dist")
 
 
@@ -57,6 +72,27 @@ def normalise_url(url: str) -> str:
 def _list(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
     raw = os.environ.get(name, "")
     return tuple(v.strip() for v in raw.split(",") if v.strip()) or default
+
+
+def email_from_env() -> Email:
+    def value(name: str) -> str:
+        return os.environ.get(name, "").strip()
+
+    mode = value("EMAIL_MODE").lower() or "outbox"
+    if mode not in ("outbox", "smtp"):
+        raise RuntimeError("EMAIL_MODE is 'outbox' or 'smtp'")
+    allow = tuple(a.lower() for a in _list("EMAIL_ALLOWED_TO", ()))
+    if mode == "smtp" and not (value("SMTP_HOST") and allow):
+        raise RuntimeError("EMAIL_MODE=smtp needs SMTP_HOST and EMAIL_ALLOWED_TO")
+    return Email(
+        mode=mode,
+        host=value("SMTP_HOST"),
+        port=int(value("SMTP_PORT") or 587),
+        user=value("SMTP_USER"),
+        password=os.environ.get("SMTP_PASSWORD", ""),
+        sender=value("SMTP_FROM") or value("SMTP_USER") or "shelfguard@localhost",
+        allow=allow,
+    )
 
 
 def from_env() -> Config:
@@ -81,4 +117,5 @@ def from_env() -> Config:
         allowed_hosts=hosts,
         session_hours=int(os.environ.get("APP_SESSION_HOURS") or 8),
         cookie_secure=os.environ.get("APP_COOKIE_SECURE", "").lower() == "true",
+        email=email_from_env(),
     )

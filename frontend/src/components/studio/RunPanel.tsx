@@ -1,6 +1,6 @@
 /*
  * The run panel, docked under the canvas once you start a test run. Five tabs:
- * Payload – the sample data a test run starts with · Triggers – what starts the flow · Errors – what would stop a
+ * Payload – the data and settings a test run starts with · Triggers – what starts the flow · Errors – what would stop a
  * step from running · Timeline – the latest run, step by step, on a time axis · Runs – every test run, newest first,
  * each opening to its steps as they run. Built from affectUI's SegmentedControl, CodeBlock, Spinner, Badge and Button.
  */
@@ -16,8 +16,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
 import { defOf, kindLabel, kindTone, needsOf, runOrder, type Graph } from "@/lib/flow";
 import { AlertIcon, ChevronDownIcon, ChevronRightIcon, CircleCheckIcon, ClockIcon, CodeIcon, ListChecksIcon, PlayIcon, SkipIcon, XIcon, ZapIcon } from "@/lib/icons";
-import { kpisOf } from "@/lib/intake";
-import type { Spec } from "@/lib/spec";
+import { activity } from "@/lib/backend";
 import { fmtMs, type StepRun, type TestRun } from "@/lib/useTestRuns";
 import { Icon } from "./Icon";
 
@@ -25,18 +24,18 @@ export type RunTab = "payload" | "triggers" | "errors" | "timeline" | "runs";
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-/** The sample data a test run starts with, from the trigger's settings and the use case's KPIs */
-function samplePayload(graph: Graph, title: string, kpis: string[]) {
+/** What a run really starts with: the active dataset, the filing limit and the trigger's settings */
+function runInput(graph: Graph, title: string) {
   const trigger = graph.nodes.find((n) => defOf(n).kind === "trigger");
-  const when = trigger?.config.when;
+  const data = activity().dataset;
+  const settings = Object.fromEntries(graph.nodes.filter((n) => n.type.startsWith("sg-") && Object.values(n.config).some((v) => v !== "" && v != null)).map((n) => [n.type.slice(3), n.config]));
   return JSON.stringify(
     {
       use_case: title,
-      trigger: { schedule: typeof when === "string" && when ? when : null, time_zone: trigger?.config.tz ?? null },
-      scheduled_for: "2026-12-07T08:00:00Z",
-      window: { from: "2026-11-30", to: "2026-12-06" },
-      kpis,
-      sample: true,
+      schedule: trigger?.config.when || null,
+      notify: trigger?.config.notify ?? [],
+      dataset: data ? { name: data.name, as_of_date: data.asOf, auto_file_limit_inr: data.limit, rows: data.rows } : null,
+      changed_settings: settings,
     },
     null,
     2,
@@ -131,10 +130,9 @@ function Timeline({ run }: { run: TestRun | undefined }) {
   );
 }
 
-export function RunPanel({ graph, title, spec, runs, running, onStart, onShowStep, onClose, tab, onTab }: {
+export function RunPanel({ graph, title, runs, running, onStart, onShowStep, onClose, tab, onTab }: {
   graph: Graph;
   title: string;
-  spec: Spec | null;
   runs: TestRun[];
   running: boolean;
   onStart: () => void;
@@ -177,9 +175,9 @@ export function RunPanel({ graph, title, spec, runs, running, onStart, onShowSte
       <ScrollArea className="runpanel__body" fade>
         {tab === "payload" && (
           <div className="runpanel__pad">
-            <p className="muted small runpanel__label">Test payload</p>
-            <CodeBlock code={samplePayload(graph, title, kpisOf(spec).map((k) => k.id))} language="json" copyable />
-            <p className="muted small">Test runs read the active dataset, not this payload. Nothing is filed or sent.</p>
+            <p className="muted small runpanel__label">What a test run starts with</p>
+            <CodeBlock code={runInput(graph, title)} language="json" copyable />
+            <p className="muted small">The rows are read from the dataset's files. A test run files and sends nothing.</p>
           </div>
         )}
 

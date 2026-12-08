@@ -26,7 +26,12 @@ def app_config(db: Session) -> AppConfig:
     return row
 
 
-def _last_test(db: Session, config: AppConfig, current: dict[str, Any]) -> Run | None:
+def _last_test(
+    db: Session,
+    config: AppConfig,
+    current: dict[str, Any],
+    use_case_id: int | None = None,
+) -> Run | None:
     """The latest good test run on the active data with today's settings."""
     runs = db.scalars(
         select(Run)
@@ -34,6 +39,7 @@ def _last_test(db: Session, config: AppConfig, current: dict[str, Any]) -> Run |
             Run.mode == "test",
             Run.status == "ok",
             Run.dataset_id == config.active_dataset_id,
+            *([Run.use_case_id == use_case_id] if use_case_id else []),
         )
         .order_by(Run.id.desc())
         .limit(1)

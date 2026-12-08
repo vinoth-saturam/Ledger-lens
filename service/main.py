@@ -18,6 +18,7 @@ from service.db import make_engine, make_sessions
 from service.runner import Runner
 
 DRAFTS_PER_WINDOW = 20
+MAILS_PER_WINDOW = 5
 CLIENT_HEADER = "x-requested-with"
 CLIENT_VALUE = "shelfguard"
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
@@ -63,6 +64,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.run_lock = threading.Lock()
     app.state.make_model = make_model  # tests hand in a fake
     app.state.drafts = security.Throttle(DRAFTS_PER_WINDOW, config.login_window_s)
+    app.state.mails = security.Throttle(MAILS_PER_WINDOW, config.login_window_s)
     app.state.throttle = security.Throttle(config.login_attempts, config.login_window_s)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(config.allowed_hosts))
 

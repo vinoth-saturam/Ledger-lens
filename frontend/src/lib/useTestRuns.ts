@@ -6,7 +6,7 @@ import { useState, useSyncExternalStore } from "react";
 import { activity, api, onActivity, type ServerRun } from "@/lib/backend";
 import { pipelineSteps } from "@/lib/catalog";
 import { defOf, runOrder, type FlowNode, type Graph, type StepKind } from "@/lib/flow";
-import { flush } from "@/lib/spec";
+import { flush, useCaseId } from "@/lib/spec";
 import { refresh } from "@/lib/workspace";
 
 export type StepRunStatus = "queued" | "running" | "done" | "skipped";
@@ -25,6 +25,8 @@ export type StepRun = {
 };
 
 export type TestRun = {
+  /** The service's id for this run; none when it was refused before starting */
+  runId?: number;
   n: number;
   startedAt: number;
   status: "running" | "passed" | "skipped";
@@ -62,7 +64,7 @@ function testRunOf(run: ServerRun, graph: Graph): TestRun {
     return { id: node.id, title: node.title, kind: defOf(node).kind, at, ...s };
   });
   const running = run.state === "queued" || run.state === "running";
-  return { n: run.n, startedAt: run.startedAt, status: running ? "running" : run.state === "ok" ? "passed" : "skipped", steps, ms: running ? undefined : run.ms };
+  return { runId: run.runId, n: run.n, startedAt: run.startedAt, status: running ? "running" : run.state === "ok" ? "passed" : "skipped", steps, ms: running ? undefined : run.ms };
 }
 
 export function useTestRuns(graph: Graph) {
@@ -82,7 +84,7 @@ export function useTestRuns(graph: Graph) {
     setRefused(null);
     setRanOn(graph);
     void flush()
-      .then(() => api("/studio/test-run", "POST"))
+      .then(() => api(`/studio/test-run?useCase=${useCaseId()}`, "POST"))
       .catch((e: unknown) => {
         const reason = e instanceof Error ? e.message : String(e);
         setRefused({ n: (server[0]?.n ?? 0) + 1, startedAt: Date.now(), status: "skipped", ms: 0, steps: [{ id: "trigger", title: "Not started", kind: "trigger", status: "skipped", reason }] });

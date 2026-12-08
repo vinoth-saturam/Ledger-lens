@@ -46,7 +46,45 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 | Test run | A dry run on the active dataset; each card shows its real time. Refused if a pipeline step is off or missing |
 | Report | Figures from the latest run, by week, month or quarter (complete periods only); held cases to decide |
 | Runs | Test, sandbox and live runs from the database |
-| Manage | Sandbox (dry runs on up to six datasets), go live, pause, switch off. A refusal is written into History with the reason |
+| Manage | Sandbox (dry runs on up to six datasets), go live, run now, pause, switch off. A refusal is written into History with the reason |
+| Message at the bottom | After Go live, Sandbox, Run now, Pause or Switch off: the refusal, or the run's progress and result |
+| A step's properties | "Last run": status, time, model calls, notes, reads, writes, decisions and a sample of its output. "Run up to this step" is a dry run that stops there and never counts as a test run |
+| Runs, "Results" | Every deduction of one run with its finding, route, calculation and evidence (open a citation to read it), and the run log |
+| Library, Data | The active dataset's tables with row counts and their first rows |
+| Rail: Deployments | Every use case; open one or start another |
+| Rail: Monitor | Runs of every use case, notifications, and the audit trail (admins) |
+| Rail: KPIs, Configure | The measures from the latest run; datasets (an admin picks the active one), model, email set-up and users |
+
+Playground and Automation studio on the rail are not built.
+
+## Several use cases
+
+| Rule | Where |
+|---|---|
+| A new use case is added beside the others, never over them | `studio_api.save_spec` |
+| Each has its own flow, settings, schedule, stage, history and runs | `use_cases`, `runs.use_case_id` |
+| One can be live at a time; the analyst queue, the ledger and the outbox belong to the dataset, so nothing is filed twice | `studio_api._other_live` |
+| Only a Process Automation use case can go live: this pipeline is the only one there is | `studio_api._move` |
+
+## Email notifications
+
+On the Trigger step: "Email these people" (up to 10) and "Email them" (every live run, when cases are held, when a run fails). "Send a test email" tries it. The message carries the run's findings as a CSV, never a dispute pack.
+
+| `EMAIL_MODE` in `.env` | What happens |
+|---|---|
+| `outbox` (default) | A `.eml` file in `outbox/app/notifications/`. Nothing is sent |
+| `smtp` | Also sent, over TLS, only to `EMAIL_ALLOWED_TO` |
+
+`smtp` sends data off the machine. The hackathon rule is that emails are written to the outbox and never sent (handbook section 8), so keep `outbox` for the demo and judging.
+
+```
+EMAIL_MODE=smtp
+SMTP_HOST=smtp.office365.com
+SMTP_PORT=587
+SMTP_USER=you@company.com
+SMTP_PASSWORD=<app password>
+EMAIL_ALLOWED_TO=you@company.com
+```
 
 | Rule | Where |
 |---|---|
@@ -70,14 +108,16 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 
 ## Not on a screen yet
 
-The API has these; the Studio has no place for them: recording a dispute as won or lost, case history and notes, managing users, adding a dataset, and the audit log. The Report lists 20 held cases at a time. The older routes `/api/usecase` and `/api/flow` are no longer used by the screens and should be removed before hand-over.
+The API has these; the Studio has no place for them: recording a dispute as won or lost, case history and notes, managing users and adding a dataset. The Report lists 20 held cases at a time. The older routes `/api/usecase` and `/api/flow` are no longer used by the screens and should be removed before hand-over.
 
 ## Database
 
 | Table | Holds |
 |---|---|
 | `users`, `auth_sessions` | Accounts (scrypt password hashes) and sessions (token hashes) |
-| `app_config`, `datasets`, `setting_overrides` | How this installation is set up, including the use case as the Studio saves it |
+| `app_config`, `datasets`, `setting_overrides` | How this installation is set up |
+| `use_cases` | Each use case as the Studio saves it, with its settings and whether it is live |
+| `notifications` | Every notification: to whom, written or sent or failed, and why |
 | `runs`, `run_steps`, `run_findings` | Every run, what each step did, and all findings with evidence |
 | `cases`, `case_events` | One work item per deduction, and its full history |
 | `disputes` | The ledger: amount, status, recovered amount, evidence pack |

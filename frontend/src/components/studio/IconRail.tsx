@@ -1,8 +1,8 @@
 /*
  * The vertical rail on the far left: ROIzor's own navigation, in its three groups – Set up, Build, Run & prove –
  * with the Optimization studio (this app) pressed. The toggle at its top opens it (each place with its name under its
- * group) or closes it (icons only); src/lib/rail.ts keeps the choice. The other places belong to the wider ROIzor app and aren't in
- * this prototype. Alerts (the bell), light/dark
+ * group) or closes it (icons only); src/lib/rail.ts keeps the choice. Configure, KPIs, Deployments and Monitor open their own pages here;
+ * Playground and Automation studio aren't built yet. Alerts (the bell), light/dark
  * and the account sit at the bottom (Settings is in the account menu).
  */
 import { useState } from "react";
@@ -44,12 +44,12 @@ type RailItem = { id: RailId; icon: IconData; label: string; group: string; inSt
 /** ROIzor's navigation, grouped as the app groups it. `inStudio`: it opens something in this prototype */
 export const railItems: RailItem[] = [
   { id: "playground", icon: MessageIcon, label: "Playground", group: "" },
-  { id: "configure", icon: DatabaseIcon, label: "Configure", group: "Set up" },
-  { id: "kpis", icon: GaugeIcon, label: "KPIs", group: "Set up" },
+  { id: "configure", icon: DatabaseIcon, label: "Configure", group: "Set up", inStudio: true },
+  { id: "kpis", icon: GaugeIcon, label: "KPIs", group: "Set up", inStudio: true },
   { id: "optimization", icon: BriefcaseIcon, label: "Optimization studio", group: "Build", inStudio: true },
   { id: "automation", icon: WorkflowIcon, label: "Automation studio", group: "Build" },
-  { id: "deployments", icon: RocketIcon, label: "Deployments", group: "Run & prove" },
-  { id: "monitor", icon: ActivityIcon, label: "Monitor", group: "Run & prove" },
+  { id: "deployments", icon: RocketIcon, label: "Deployments", group: "Run & prove", inStudio: true },
+  { id: "monitor", icon: ActivityIcon, label: "Monitor", group: "Run & prove", inStudio: true },
 ];
 
 /** One rail item: a ghost IconButton with a Tooltip, pressed while it's open */
@@ -98,7 +98,7 @@ export function ThemeToggle({ side = "right" }: { side?: "right" | "bottom" }) {
 }
 
 /** The account: the signed-in person's Avatar, opening the ProfileMenu (Settings, Log out) to the right */
-export function AccountMenu() {
+export function AccountMenu({ onSettings }: { onSettings?: () => void } = {}) {
   const [open, setOpen] = useState(false);
   const session = useSession();
   const user = { name: session?.name ?? "Guest", email: session?.email ?? "" };
@@ -123,7 +123,7 @@ export function AccountMenu() {
           name={user.name}
           email={user.email}
           items={[
-            { id: "settings", label: "Settings", icon: <SettingsIcon />, onSelect: () => setOpen(false) },
+            { id: "settings", label: "Settings", icon: <SettingsIcon />, onSelect: () => { setOpen(false); onSettings?.(); } },
             {
               id: "logout",
               label: "Log out",
@@ -155,7 +155,7 @@ function RailToggle({ open, onToggle }: { open: boolean; onToggle: () => void })
  *  `expanded`: each place with its name under its group's heading; otherwise icons only. `onToggle`: shows the toggle */
 export function IconRail({ active, onChange, locked, expanded, onToggle }: { active: RailId; onChange: (id: RailId) => void; locked?: boolean; expanded?: boolean; onToggle?: () => void }) {
   const off = (r: RailItem) => !r.inStudio || (locked && r.id !== "optimization");
-  const hint = (r: RailItem) => (!r.inStudio ? "not in this prototype" : locked && r.id !== "optimization" ? "opens once the use case is set up" : undefined);
+  const hint = (r: RailItem) => (!r.inStudio ? "not built yet" : locked && r.id !== "optimization" ? "opens once the use case is set up" : undefined);
   if (expanded)
     return (
       <nav className="rail rail--expanded" aria-label="ROIzor">
@@ -187,7 +187,7 @@ export function IconRail({ active, onChange, locked, expanded, onToggle }: { act
           <Notifications />
           <ThemeToggle />
           <span className="rail__spacer" />
-          <AccountMenu />
+          <AccountMenu onSettings={locked ? undefined : () => onChange("configure")} />
         </span>
       </nav>
     );
@@ -210,7 +210,7 @@ export function IconRail({ active, onChange, locked, expanded, onToggle }: { act
       <Notifications />
       <ThemeToggle />
       <Separator className="rail__sep" />
-      <AccountMenu />
+      <AccountMenu onSettings={locked ? undefined : () => onChange("configure")} />
     </nav>
   );
 }

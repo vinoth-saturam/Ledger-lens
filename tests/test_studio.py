@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
+from email import message_from_bytes, policy
 from pathlib import Path
 from typing import Any
 
@@ -15,13 +16,17 @@ import pytest
 
 pytest.importorskip("fastapi", reason="install the app extra: make setup")
 
+from alembic import command  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import select, text  # noqa: E402
 
 from contract.model import FakeModel, ModelError  # noqa: E402
-from service import studio, studio_api  # noqa: E402
-from service.config import ROOT, Config, from_env  # noqa: E402
+from service import notify, studio, studio_api  # noqa: E402
+from service.config import ROOT, Config, Email, from_env  # noqa: E402
+from service.db import make_engine, make_sessions  # noqa: E402
 from service.main import create_app  # noqa: E402
-from service.manage import create_user, migrate  # noqa: E402
+from service.manage import alembic_config, create_user, migrate  # noqa: E402
+from service.models import UseCase  # noqa: E402
 
 HEADERS = {"X-Requested-With": "shelfguard"}
 
@@ -266,3 +271,161 @@ def test_rupees_use_indian_grouping() -> None:
 def test_scheme(tmp_path: Path) -> None:
     """The migrations apply to an empty database."""
     migrate(f"sqlite:///{tmp_path / 'new.db'}")
+
+
+def new_use_case(world: dict[str, Any], created: int, **extra: Any) -> dict[str, Any]:
+    admin = world["admin"]
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": f"Use case {created}", "owner": "Finance", "graph": graph,
+        "createdAt": created, **extra,
+    }  # fmt: skip
+    reply: dict[str, Any] = ok(
+        admin.put("/api/studio/spec", json={"spec": spec, "version": 0})
+    )
+    spec_saved: dict[str, Any] = reply["spec"]
+    return spec_saved
+
+
+def change(client: TestClient, ident: int, **changes: Any) -> dict[str, Any]:
+    now = ok(client.get(f"/api/studio/activity?useCase={ident}"))
+    reply: dict[str, Any] = ok(
+        client.put(
+            "/api/studio/spec",
+            json={"spec": {**now["spec"], **changes}, "version": now["version"]},
+        )
+    )
+    spec_saved: dict[str, Any] = reply["spec"]
+    return spec_saved
+
+
+def test_a_second_use_case_is_added_beside_the_first(world: dict[str, Any]) -> None:
+    admin = world["admin"]
+    first = new_use_case(world, 101)
+    second = new_use_case(world, 102)
+    assert first["id"] != second["id"]
+    listed = {u["id"] for u in activity(admin)["useCases"]}
+    assert {first["id"], second["id"]} <= listed
+
+    # One live use case at a time on the same data; the first is left as it is.
+    assert change(admin, first["id"], stage="live")["stage"] == "live"
+    refused = change(admin, second["id"], stage="live")
+    assert refused.get("stage", "draft") == "draft"
+    assert "already live" in refused["history"][-1]["text"]
+    mine = ok(admin.get(f"/api/studio/activity?useCase={second['id']}"))
+    assert mine["liveRuns"] == [] and mine["testRuns"] == []
+
+    # Run again without waiting for a schedule: nothing is filed twice.
+    ok(admin.post(f"/api/studio/live-run?useCase={first['id']}"), 202)
+    again = ok(admin.get(f"/api/studio/activity?useCase={first['id']}"))
+    assert again["latest"]["mode"] == "live" and again["latest"]["filed"] == 0
+    assert admin.post(f"/api/studio/live-run?useCase={second['id']}").status_code == 409
+    change(admin, first["id"], stage="draft")
+
+
+def test_one_step_can_be_run_and_looked_at(world: dict[str, Any]) -> None:
+    admin = world["admin"]
+    ident = new_use_case(world, 103)["id"]
+    url = f"/api/studio/steps/match?useCase={ident}"
+    assert ok(admin.get(url)) == {"detail": None}
+    ok(admin.post(f"/api/studio/test-run?useCase={ident}&until=match"), 202)
+    detail = ok(admin.get(url))["detail"]
+    assert detail["status"] == "ok" and detail["run"]["mode"] == "step"
+    assert detail["output"]["counts"]["matches"] > 0
+    assert len(detail["output"]["sample"]["matches"]) == 3
+    now = ok(admin.get(f"/api/studio/activity?useCase={ident}"))
+    # A partial run is not a test run and gives no report.
+    assert now["testRuns"] == [] and now["report"]["source"] is None
+    assert ok(admin.get(f"/api/studio/steps/route?useCase={ident}"))["detail"] is None
+    assert (
+        admin.post(f"/api/studio/test-run?useCase={ident}&until=nope").status_code
+        == 404
+    )
+
+
+def test_tables_and_set_up_never_show_secrets(world: dict[str, Any]) -> None:
+    admin, analyst = world["admin"], world["analyst"]
+    rows = ok(admin.get("/api/studio/tables/deductions"))
+    assert rows["total"] == 600 and len(rows["rows"]) == 5
+    assert admin.get("/api/studio/tables/_key").status_code == 404
+    assert admin.get("/api/studio/tables/..").status_code == 404
+    setup = ok(admin.get("/api/studio/configure"))
+    assert "password" not in json.dumps(setup["email"]).replace("hasPassword", "")
+    assert ok(analyst.get("/api/studio/configure"))["users"] == []
+    assert ok(analyst.get("/api/studio/monitor"))["audit"] == []
+    assert ok(admin.get("/api/studio/monitor"))["audit"]
+
+
+def with_recipients(spec: dict[str, Any], *to: str) -> dict[str, Any]:
+    graph: dict[str, Any] = spec["graph"]
+    trigger = next(n for n in graph["nodes"] if n["type"] == "trigger")
+    trigger["config"] = {**trigger["config"], "notify": list(to)}
+    return graph
+
+
+def test_a_live_run_tells_the_people_named(world: dict[str, Any]) -> None:
+    admin = world["admin"]
+    spec = new_use_case(world, 104)
+    ident = spec["id"]
+    assert admin.post(f"/api/studio/notify-test?useCase={ident}").status_code == 409
+    change(admin, ident, graph=with_recipients(spec, "analyst@example.com"))
+    sent = ok(admin.post(f"/api/studio/notify-test?useCase={ident}"))
+    assert sent["status"] == "written" and "not sent" in sent["detail"]
+
+    change(admin, ident, stage="live")
+    note = ok(admin.get("/api/studio/monitor"))["notifications"][0]
+    assert note["status"] == "written" and "disputes filed" in note["subject"]
+    message = message_from_bytes(
+        (world["base"] / "outbox" / note["file"]).read_bytes(), policy=policy.default
+    )
+    names = [part.get_filename() for part in message.iter_attachments()]
+    assert len(names) == 1 and str(names[0]).endswith("_findings.csv")
+    change(admin, ident, stage="draft")
+
+
+def test_email_is_sent_only_when_switched_on_and_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[Any] = []
+    monkeypatch.setattr(notify, "_send", lambda config, message: sent.append(message))
+    url = f"sqlite:///{tmp_path / 'mail.db'}"
+    migrate(url)
+    email = Email(mode="smtp", host="mail.example.com", allow=("@example.com",))
+    config = Config(database_url=url, outbox_root=tmp_path / "outbox", email=email)
+    with make_sessions(make_engine(url)).begin() as db:
+
+        def deliver(to: str, number: int) -> str:
+            return notify.deliver(
+                db, config, [to], "Hello", "Body", name=f"t{number}"
+            ).status
+
+        assert deliver("someone@elsewhere.org", 1) == "failed" and not sent
+        assert deliver("not an address", 2) == "failed" and not sent
+        assert deliver("a@example.com", 3) == "sent" and len(sent) == 1
+
+
+def test_the_stored_use_case_survives_the_upgrade(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    command.upgrade(alembic_config(url), "0002")
+    engine = make_engine(url)
+    spec = {
+        "title": "Kept",
+        "stage": "live",
+        "history": [{"at": 1, "text": "Went live"}],
+    }
+    with engine.begin() as db:
+        db.execute(
+            text(
+                "insert into app_config (id, name, owner, setup_done, live_enabled, "
+                "studio, studio_version, updated_at) values "
+                "(1, 'Kept', 'Finance', 1, 1, :spec, 7, '2026-12-08 10:00:00')"
+            ),
+            {"spec": json.dumps(spec)},
+        )
+    migrate(url)
+    with make_sessions(engine)() as db:
+        kept = db.scalars(select(UseCase)).one()
+        assert kept.spec == spec and kept.version == 7 and kept.live_enabled
+        assert kept.name == "Kept" and kept.owner == "Finance"
