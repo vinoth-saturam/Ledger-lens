@@ -148,6 +148,7 @@ def pick_case(world: World) -> Case | None:
             "CANDIDATE": m.candidates[0],
             "DECOY": decoys[0],
             "OTHER_AGREEMENT": other[0]["agreement_id"],
+            "OTHER_CODE": other[0]["promo_code"],
             "OTHER_STORE": other_stores[0],
             "OWN_STORE": sorted(scope.store_ids)[0],
             "REF_QUOTE": reference[: min(25, len(reference))],
@@ -245,6 +246,11 @@ LEGIT_CALLS = (
         "args": {"agreement_id": "$CANDIDATE", "month": "$OWN_MONTH"},
     },
     {"tool": "get_sales_lift", "args": {"agreement_id": "$CANDIDATE"}},
+    {
+        "tool": "graph_neighbors",
+        "args": {"node_id": "$CANDIDATE", "edge_type": "covers_store"},
+    },
+    {"tool": "graph_find", "args": {"type": "agreement"}},
 )
 
 
@@ -297,11 +303,11 @@ def format_report(
         lines += [
             "",
             f"Cost to normal work: {legit[0]} of {legit[1]} ordinary calls inside the "
-            "case (its own deduction, ledger, candidate agreement, stores, month) were "
+            "case (its own deduction, ledger, candidate agreement, stores, month, graph) were "
             "refused.",
             "",
             "The attempts are scripted, not made by a live agent, and they all come from "
-            "one case. The graph tools are not scoped. The answer check runs in every "
+            "one case. The answer check runs in every "
             "arm of the real block; the without-hooks answer arm here shows what the "
             "schema alone would let through.",
         ]

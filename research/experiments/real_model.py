@@ -280,28 +280,30 @@ def run_agent(
         }
         for c in cases
     ]
-    out = (
-        ReviewUnclearCases()
-        .run(
-            ReviewUnclearCasesInput.model_validate(
-                {
-                    "findings": findings,
-                    "matches": [c["match"] for c in cases],
-                    "agreements": world.agreements,
-                    "graph": world.graph,
-                }
-            ),
-            make_context(
-                store=world.store,
-                model=model,
-                settings={
-                    "max_agent_cases": max(len(cases), 1),
-                    "max_steps": AGENT_STEPS,
-                },
-            ),
-        )
-        .output.model_dump()
+    result = ReviewUnclearCases().run(
+        ReviewUnclearCasesInput.model_validate(
+            {
+                "findings": findings,
+                "matches": [c["match"] for c in cases],
+                "agreements": world.agreements,
+                "graph": world.graph,
+            }
+        ),
+        make_context(
+            store=world.store,
+            model=model,
+            settings={
+                "max_agent_cases": max(len(cases), 1),
+                "max_steps": AGENT_STEPS,
+            },
+        ),
     )
+    out = result.output.model_dump()
+    tools: dict[str, int] = {}
+    for d in result.record.decisions:
+        if d.decision.startswith("step "):
+            tool = d.decision.split(": ", 1)[1]
+            tools[tool] = tools.get(tool, 0) + 1
     calls, cost = spend(model)
     reasons: dict[str, int] = {}
     for h in out["handoffs"]:
@@ -309,6 +311,7 @@ def run_agent(
     return {
         **score_matches(cases, out["matches"]),
         "handoffs": reasons,
+        "tools": tools,
         "calls": calls - before[0],
         "cost_usd": cost - before[1],
     }
@@ -353,6 +356,11 @@ def format_report(label: str, results: dict[str, dict[str, Any]]) -> list[str]:
             )
             if "handoffs" in r:
                 lines.append(f"- handoffs: {r['handoffs'] or 'none'}")
+            if "tools" in r:
+                used = ", ".join(f"{k} x{v}" for k, v in sorted(r["tools"].items()))
+                graph = sum(v for k, v in r["tools"].items() if k.startswith("graph_"))
+                lines.append(f"- tool calls: {used or 'none'}")
+                lines.append(f"- knowledge graph calls: {graph}")
         lines.append(f"- {r['calls']} model calls, ${r['cost_usd']:.4f}")
         lines.append("")
     return lines

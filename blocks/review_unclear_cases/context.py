@@ -15,11 +15,12 @@ reference text and the quote it must copy are always in view.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Sequence
 from typing import Any
 
 from contract.agent import Tool
-from contract.model import Message, MessageLike, Model, RawReply
+from contract.model import Message, MessageLike, Model, ModelError, RawReply
 
 from .tools import Scope
 
@@ -88,6 +89,37 @@ class CompactingModel(Model):
             schema=schema,
             max_tokens=max_tokens,
             purpose=purpose,
+        )
+
+
+class DeadlineModel(Model):
+    """Passes calls to `inner` until the case's time is used up, then refuses."""
+
+    def __init__(self, inner: Model, *, seconds: float) -> None:
+        super().__init__(inner.model_id)
+        self.inner = inner
+        self.deadline = time.monotonic() + seconds
+        self.expired = False
+        self.provider = inner.provider
+        self.calls = inner.calls
+        self.budget = inner.budget
+
+    def _send(self, system: str, messages: list[Message], max_tokens: int) -> RawReply:
+        return self.inner._send(system, messages, max_tokens)
+
+    def complete(
+        self,
+        messages: Sequence[MessageLike],
+        *,
+        schema: Any = None,
+        max_tokens: int = 4000,
+        purpose: str = "",
+    ) -> Any:
+        if time.monotonic() >= self.deadline:
+            self.expired = True
+            raise ModelError("the case time limit is used up")
+        return self.inner.complete(
+            messages, schema=schema, max_tokens=max_tokens, purpose=purpose
         )
 
 

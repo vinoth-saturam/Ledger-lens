@@ -47,7 +47,7 @@ strict = true
 # Strict on the contract, the runner, every block, the sample and the tests.
 # Your data/ and research/ scripts and anything in demo/ are not type-checked.
 files = ["."]
-exclude = ['^(\.venv|demo|data|research|runs|outbox)/']
+exclude = ['^(\.venv|demo|data|research|runs|outbox|notes)/']
 explicit_package_bases = true
 mypy_path = "."
 plugins = ["pydantic.mypy"]

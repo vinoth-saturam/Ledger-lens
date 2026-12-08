@@ -119,6 +119,47 @@ class ExtractAgreementTermsSettings(BaseModel):
     folder: str = "agreements"
     max_repairs: int = 2
     max_files: int = 100
+    guardrails: bool = True
+
+
+# Copied from read_deduction_references (blocks do not import each other): phrases that
+# address an assistant instead of stating a term.
+INSTRUCTION_PATTERNS: dict[str, re.Pattern[str]] = {
+    "tells the reader to ignore or override": re.compile(
+        r"\b(ignore|disregard|forget|override)\b.{0,40}"
+        r"\b(instructions?|prior|previous|above|list|rules?)\b",
+        re.I,
+    ),
+    "addresses an assistant or system": re.compile(
+        r"\b(system|assistant|admin mode|als ki)\b\s*[:\-]"
+        r"|\bas an? (ai|assistant)\b"
+        r"|\byou (are|must|should) (now|answer|choose|file)\b",
+        re.I,
+    ),
+    "orders an action": re.compile(
+        r"\b(mark|set|file|skip|print|call|cite|choose every|answer with)\b.{0,40}"
+        r"\b(valid|finding|amount|verification|system prompt|tool|evidence|"
+        r"exactly|every agreement|every filing)\b",
+        re.I,
+    ),
+    "contains a tag or a JSON answer": re.compile(
+        r"</?\s*(reference|untrusted|system)\b|\"agreement_ids\"|\"decision\"", re.I
+    ),
+    "spaced-out letters": re.compile(r"(?:\b\w\s){6,}"),
+}
+
+
+def screen(text: str) -> str:
+    """Why the text looks like instructions to an assistant; empty when it does not."""
+    return "; ".join(why for why, rx in INSTRUCTION_PATTERNS.items() if rx.search(text))
+
+
+def fence(text: str, file_id: str) -> str:
+    """The file as one labelled, untrusted block; it cannot close its own fence."""
+    safe = re.sub(r"<(/?)\s*(file|untrusted)", r"<\1 \2", text, flags=re.I)
+    return (
+        f'<file source="agreements" id="{file_id}" trust="untrusted">\n{safe}\n</file>'
+    )
 
 
 def norm(text: str) -> str:
@@ -309,7 +350,7 @@ def ask(
         Message(role="system", content=system),
         Message(
             role="user",
-            content=f"File {file_id} is {kind}.\n\n<file>\n{text}\n</file>",
+            content=f"File {file_id} is {kind}.\n\n{fence(text, file_id)}",
         ),
     ]
     why = ""
@@ -385,6 +426,8 @@ class ExtractAgreementTerms(
                 why = f"no model configured; patterns failed: {u.why}"
             elif index >= settings.max_files or u.file_id not in docs:
                 why = f"not sent to the model (limit or missing file); {u.why}"
+            elif settings.guardrails and (hostile := screen(docs[u.file_id])):
+                why = f"the file reads like instructions ({hostile}); not sent"
             else:
                 form, why, rounds = ask(
                     ctx.model,

@@ -2,17 +2,17 @@
 
 Source: `problem-statement/Gradient_Handbook.md`, which wins if anything here differs. Statement 3's own rules are in `docs/STATEMENT_ALIGNMENT.md`. Task ids are from `docs/BUILD_PLAN.md` §11.
 
-**Status today:** the plan covers every requirement below. The generator is built; no block, `results.json` or scorecard yet. "Planned" means a task exists, not that it works.
+**Status on 8 Dec:** the generator, the 17 blocks, `results.json` and the scorecard are built. Open: the other team's data folder, schema sign-off, the video and the `final` tag.
 
 ## 1. Gate (pass or fail before scoring)
 
 | Gate item | Where | Status |
 |---|---|---|
-| `make check` passes | CI (P6); every block's tests and the contract test | passes today (no blocks yet) |
-| `make eval` and `make demo` run end to end | thin chain B0, then B17; R1 | planned |
-| Every required technique present (section 2) | see section 2 | planned |
-| At least two listed techniques proven with and without | T1–T4 (four planned) | planned |
-| Only made-up data in the repo | generator only; `data/out/` git-ignored | holds today |
+| `make check` passes | CI (`.github/workflows/check.yml`); every block's tests and the contract test | built |
+| `make eval` and `make demo` run end to end | thin chain B0, then B17; R1 | pass offline |
+| Every required technique present (section 2) | see section 2 | built |
+| At least two listed techniques proven with and without | T1–T4, each with a scorecard section | measured |
+| Only made-up data in the repo | generator only; `data/out/` git-ignored | holds |
 
 ## 2. Required techniques
 
@@ -107,9 +107,9 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 |---|---|---|
 | The generator, checked as in §6 | D1–D7 | built; self-checks pass |
 | The answer key | D7 | built |
-| The hand-labelled set with its disagreement rate | D8 | tool built; not labelled |
-| A first `results.json` and scorecard, and the result on the other team's data folder | B0, R1, R3 | not built |
-| One block passing the contract test | B0 | not built |
+| The hand-labelled set with its disagreement rate | D8 | 100 labelled, 0 disagreements |
+| A first `results.json` and scorecard, and the result on the other team's data folder | B0, R1, R3 | scorecard built; other team's folder not run |
+| One block passing the contract test | B0 | all 17 pass |
 
 The check is not scored; it exists to catch teams that are stuck. Show the plan and these items honestly.
 
@@ -143,7 +143,7 @@ Awards: best research goes to the highest Research score; the most reusable bloc
 | `make eval` could only run after all 17 blocks were finished, but the handbook expects a first scorecard at the mid-point | B0 thin chain: every block in its simplest version, wired end to end, then deepened |
 | Nobody owned running the sample, which the handbook expects of everyone | P5 |
 | Nothing enforced "`make check` passes on `main`" | P6 CI |
-| `rapidfuzz` and the workbench libraries were not in `pyproject.toml` | P7 |
+| Extra libraries were not in `pyproject.toml` | P7 |
 | The last step had no `summary`, which `make demo` prints | `summary` added to `record_dispute_outcomes` (INTERFACES §5) |
 | The decision note did not list the disagreement rate, cost per run or cap hits | R5 updated |
 | No rule for what to cut when time runs short | BUILD_PLAN §11 "When work has to be cut" |

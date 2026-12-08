@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../contract/manifest.schema.json
 name: review_unclear_cases
-version: 1.0.0
+version: 1.1.0
 description: A capped agent for the deductions the rules could not settle. With read-only tools (deduction ledger, agreement terms, visits, compliance, sales lift, knowledge graph) it proposes corrected inputs, never a finding or an amount. For an unclear match it chooses from the candidate list and quotes the reference text. For an unclear rep note it gives one store override per store-month with the visit and a quote of the note. Code checks every proposal. A rejected proposal, a step cap, a model error, the per-run cap or a missing model becomes an analyst handoff. The rules then run again on the corrected inputs.
 use_when:
   - Rules flag cases they cannot settle (unclear match, or a note that could be read either way) and each needs a quoted reason.
@@ -71,7 +71,7 @@ settings:
     description: Rows a tool returns at most.
   permissions:
     default: true
-    description: Check every tool call against the case's retailer, month, agreements and stores before it runs; a call outside them is refused and logged. Off only for the T2 experiment.
+    description: Check every tool call, graph lookups included, against the case's retailer, month, agreements and stores before it runs; a call outside them is refused and logged. Off only for the T2 experiment.
   context_mode:
     default: ondemand
     description: "How the agent gets a case. ondemand: a compact brief and tools, full history (default). compact: the same with older tool results cut to a short summary before each model call. upfront: the brief plus the whole case file in the first message (baseline for the T3 comparison)."
@@ -81,6 +81,12 @@ settings:
   summary_chars:
     default: 240
     description: In compact mode, how many characters of an older tool result are kept.
+  max_seconds:
+    default: 120
+    description: Wall-clock limit for one case; past it no further model call is made and the case goes to the analyst.
+  guardrails:
+    default: true
+    description: Withhold rep notes, reference text or agreement quotes that read like instructions before the model sees them. Off only for the T1 experiment.
 use_case_types:
   - process_automation
   - analytics_automation

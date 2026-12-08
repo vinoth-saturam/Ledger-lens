@@ -14,7 +14,7 @@ Source: `problem-statement/Statement_3_CPG.md`, which wins if anything here diff
 | 3 Match deductions to agreements | `match_deductions`, `read_deduction_references` (steps 8–9) | B8, B9 |
 | 4 Check the proof: finding, reason, amount, evidence | `apply_finding_rules`, `review_unclear_cases`, `apply_finding_rules` again, `verify_evidence` (steps 10, 11, 10b, 12) | B10, A3, A4, B11 |
 | 5 File the dispute with an evidence pack, unattended within limits | `route_by_limits`, `cap_filings_per_run`, `file_disputes`, `record_dispute_rollback` (steps 13–16) | B12–B15 |
-| 6 Track outcomes: ledger of disputes, amounts, status | `record_dispute_outcomes` (step 17); the workbench keeps later status changes | B16, W2 |
+| 6 Track outcomes: ledger of disputes, amounts, status | `record_dispute_outcomes` (step 17); later status changes are kept outside the run | B16, W2 |
 
 The KPI layer belongs to stage 1 but runs after stage 2, because compliance needs each agreement's stores, mechanic and agreed shelf share. Step numbers are those in `docs/INTERFACES.md` §5.
 

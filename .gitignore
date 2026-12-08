@@ -30,7 +30,3 @@ Thumbs.db
 *.log
 
 notes/
-
-# Studio front end build output
-demo/studio/node_modules/
-demo/studio/dist/

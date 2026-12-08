@@ -4,7 +4,7 @@ One row per deduction the run filed (status `filed`) or sent to the analyst (sta
 `queued`); deductions that are not disputed are not in it. The ledger is a table
 (`kpi.dispute_ledger`, in every run) and a file in the outbox (`ledger.csv`, only in a
 live run). An earlier status from the optional dispute history is carried over, because
-the workbench, not this block, changes a status after filing. The one-line summary is
+whoever follows up, not this block, changes a status after filing. The one-line summary is
 what the runner prints at the end of a demo.
 """
 

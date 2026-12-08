@@ -57,4 +57,4 @@ def test_the_report_states_its_limits(world: World) -> None:
         uc.format_report(uc.run_all(world, uc.load_attempts()), uc.legit_refused(world))
     )
     assert "scripted, not made by a live agent" in text
-    assert "Cost to normal work: 0 of 6" in text
+    assert "Cost to normal work: 0 of 8" in text

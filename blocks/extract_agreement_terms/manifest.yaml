@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../contract/manifest.schema.json
 name: extract_agreement_terms
-version: 1.0.0
+version: 1.1.0
 description: For the agreement files the patterns could not read, the model fills the same form of terms. The answer is validated (formats, known retailer and products, every quote found in the file) and repaired up to twice. A file that still fails is kept as an empty placeholder marked needs_review, so a bad amendment never leaves stale terms. Without a model, every unparsed file is marked needs_review.
 use_when:
   - A rules parser leaves some agreement files unread because their wording differs.
@@ -41,6 +41,9 @@ settings:
   max_files:
     default: 100
     description: Send at most this many files to the model per run (a cost guard).
+  guardrails:
+    default: true
+    description: A file whose text reads like instructions to an assistant is not sent to the model; it is marked needs_review.
 use_case_types:
   - process_automation
   - analytics_automation

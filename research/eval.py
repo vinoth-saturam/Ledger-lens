@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,10 +37,11 @@ from contract.scoring import (
     load_key,
     load_results,
 )
-from usecase.run import ROOT, run_usecase
+from usecase.run import ROOT, RunResult, run_usecase
 
 USECASE = ROOT / "usecase" / "usecase.yaml"
 RESULTS = ROOT / "research" / "results.json"
+LIVE = Path(__file__).resolve().parent / "experiments" / "live"
 SCORECARD = ROOT / "research" / "scorecard.md"
 
 # Id fields per record type: the ones your statement page names under "Answer key"
@@ -391,7 +392,8 @@ def injection_section(data_dir: Path) -> list[str]:
             injection.benign_flagged(data_dir),
         ),
     ]
-    return [f"#{line}" if line.startswith("# ") else line for line in report]
+    report += ["", *injection.text_screen(attacks, data_dir)]
+    return [f"##{line}" if line.startswith("# ") else line for line in report]
 
 
 def permissions_section(data_dir: Path) -> list[str]:
@@ -403,7 +405,7 @@ def permissions_section(data_dir: Path) -> list[str]:
         unsafe_calls.run_all(world, unsafe_calls.load_attempts()),
         unsafe_calls.legit_refused(world),
     )
-    return [f"#{line}" if line.startswith("# ") else line for line in report]
+    return [f"##{line}" if line.startswith("# ") else line for line in report]
 
 
 def trace_section(record: RunRecord) -> list[str]:
@@ -442,8 +444,9 @@ def kpi_write_section(data_dir: Path) -> list[str]:
     from research.experiments import kpi_write
 
     return [
-        "The trace above shows one step taking most of the run: compute_compliance_kpis "
-        "wrote its tables one row at a time from Python.",
+        "The first traces showed one step taking about three quarters of the run: "
+        "compute_compliance_kpis wrote its tables one row at a time from Python. Run "
+        "health above shows the trace after the fix.",
         "",
         *kpi_write.format_report(
             kpi_write.measure(data_dir, bulk=False),
@@ -452,11 +455,100 @@ def kpi_write_section(data_dir: Path) -> list[str]:
     ]
 
 
+def run_health(run: RunResult) -> list[str]:
+    """What hit a cap or fell back in this run, and the time per step."""
+
+    def read(step: str, name: str, default: Any = 0) -> Any:
+        return getattr(run.outputs.get(step), name, default)
+
+    handoffs = read("agent", "handoffs", [])
+    calls = [
+        c
+        for s in run.record.steps
+        if s.record is not None
+        for c in s.record.model_calls
+    ]
+    rows = [
+        ("Unclear cases sent to the agent", read("agent", "asked")),
+        ("Unclear findings", read("agent", "unclear")),
+        ("Cases over the agent cap (`max_agent_cases`)", read("agent", "capped")),
+        (
+            "Cases stopped by the step cap",
+            sum("steps without an answer" in h.why for h in handoffs),
+        ),
+        (
+            "Cases stopped by the time limit",
+            sum("s limit" in h.why for h in handoffs),
+        ),
+        ("Model fallbacks in the agent step", read("agent", "fallbacks")),
+        ("Out-of-scope tool calls blocked", read("agent", "blocked_calls")),
+        ("References sent to the model", read("refs", "asked")),
+        ("References held back by the screen", read("refs", "flagged")),
+        ("Agreement files left for review", len(read("extract", "needs_review", []))),
+        ("Model replies that needed repair", sum(c.repaired for c in calls)),
+    ]
+    return [
+        "| Measure | Count |",
+        "|---|---|",
+        *(f"| {name} | {value} |" for name, value in rows),
+        "",
+        "Time and cost per step:",
+        "",
+        *trace_section(run.record),
+    ]
+
+
+def live_section() -> list[str]:
+    """Saved results of runs on a real model; `make eval` never calls one for these."""
+    files = sorted(LIVE.glob("*.md"))
+    if not files:
+        return ["No saved real-model results in research/experiments/live/."]
+    lines: list[str] = []
+    for path in files:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            lines.append(f"##{line}" if line.startswith("#") else line)
+        lines.append("")
+    return lines
+
+
+def extra_sections(run: RunResult, data_dir: Path) -> list[str]:
+    """Run health, the research comparison and the techniques. A section that cannot run
+    on this data says so; it never stops the scorecard."""
+    sections: list[tuple[str, Callable[[], list[str]]]] = [
+        ("Run health", lambda: run_health(run)),
+        ("T1: prompt-injection guardrails", lambda: injection_section(data_dir)),
+        ("T2: permissions and hooks", lambda: permissions_section(data_dir)),
+        ("T3: context management", lambda: context_section(data_dir)),
+        (
+            "T4: tracing, one problem found and fixed",
+            lambda: kpi_write_section(data_dir),
+        ),
+        ("Real-model results (saved runs)", live_section),
+    ]
+    if key_path(data_dir).exists():
+        sections.insert(
+            1, ("Research: matching methods", lambda: matching_section(data_dir))
+        )
+    lines: list[str] = []
+    for title, build in sections:
+        try:
+            body = build()
+        except Exception as exc:  # reported in the scorecard, not raised
+            body = [f"Not run on this data: {type(exc).__name__}: {str(exc)[:300]}"]
+        lines += ["", f"## {title}", "", *body]
+    return lines
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data" / "out")
     parser.add_argument("--results-out", type=Path, default=RESULTS)
     parser.add_argument("--out", type=Path, default=SCORECARD)
+    parser.add_argument(
+        "--no-experiments",
+        action="store_true",
+        help="pass-test tables only: skip the research and technique sections",
+    )
     args = parser.parse_args()
     data_dir = args.data_dir.resolve()
 
@@ -541,6 +633,8 @@ def main() -> None:
             lines += wrong_case_table(
                 wrong_cases(key.records["deductions"], got_deductions, data_dir)
             )
+    if args.results_out.exists() and not args.no_experiments:
+        lines += extra_sections(run, data_dir)
     args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {args.out}")
     if run.record.status == "failed":

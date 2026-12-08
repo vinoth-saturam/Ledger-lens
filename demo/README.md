@@ -28,18 +28,14 @@ for step_id, output in result.outputs.items():
   out of the main dependencies.
 - `demo/` is not linted, type-checked or tested by `make check`.
 
-## ShelfGuard live demo (Studio UI)
+## ShelfGuard live demo
 
-`demo/studio/` is the ROIzor Studio front end from the starter repo, with one added page, `/shelfguard`.
-`demo/server.py` is a small standard-library API that runs the real use case for it.
+The demo runs from the command line. There is no web front end.
 
 ```
-uv run python demo/server.py                 # the runner API on http://127.0.0.1:8765
-cd demo/studio && npm install && npm run dev  # http://localhost:5173/shelfguard
+make data SEED=42 OUT=data/out
+make demo DATA_DIR=data/out                      # dry run: all 18 steps, nothing written
+uv run python -m usecase.run usecase/usecase.yaml --no-dry-run --approve ask --data-dir data/out
+cat outbox/dispute_D0004.md                      # one case filed automatically
+grep D0060 outbox/analyst_queue.csv              # one sent to the analyst: OVER_LIMIT
 ```
-
-- **1. Plan a run** is a dry run: all 18 steps, nothing written.
-- **2. File the disputes for real** is the same run with `--no-dry-run`: it writes a dispute pack per auto-filed
-  case to `outbox/` and sends the rest to `outbox/analyst_queue.csv`. It asks for a yes first.
-- **Break it on purpose** points the run at a missing data folder to show a failure that writes nothing.
-- If a block ever sets `needs_approval`, the run pauses and the page shows Approve / Deny.
