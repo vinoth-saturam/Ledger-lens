@@ -1,0 +1,18 @@
+{
+  "_about": "Deduction reference_text pieces (data/SCHEMA.md section 6). Labels never name an agreement.",
+  "labels": [
+    "Promo deduction",
+    "co-op fee",
+    "display allowance",
+    "listing support",
+    "short pay",
+    "trade promo",
+    "promo support",
+    "promotion fee"
+  ],
+  "id_words": ["", "", "Agmt", "Agreement", "AGR", "Ref"],
+  "code_words": ["", "", "promo", "PC", "code", "scheme"],
+  "store_words": ["stores", "store", "outlets", "at"],
+  "invoice_words": ["inv", "invoice", "against invoice"],
+  "amount_words": ["amt", "amount", "total"]
+}

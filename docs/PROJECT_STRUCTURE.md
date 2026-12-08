@@ -29,7 +29,7 @@ Gradient-2026/
 │
 ├── data/
 │   ├── generate.py              entry point: make data SEED=n OUT=dir                   D1–D7 exists (stub)
-│   ├── SCHEMA.md                layout agreed with the other team, mentor-signed         P3   exists (v1 draft)
+│   ├── SCHEMA.md                layout agreed with the other team, mentor-signed         P3   organisers v1 (unchanged)
 │   ├── README.md                how the generator works                                       exists
 │   ├── gen/                     generator helpers (not blocks)                                stub
 │   │   ├── masters.py           retailers, stores, clusters, products                    D1   planned

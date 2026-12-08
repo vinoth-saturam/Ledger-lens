@@ -1,0 +1,132 @@
+{
+  "_about": "Sentence pool for agreement and amendment documents (data/SCHEMA.md section 5). The generator picks and fills; each term is stated once; no other date, money or percentage appears.",
+  "retailer": [
+    "Halvora Consumer Products (the Supplier) and {retailer} (the Retailer) agree to run a promotion together.",
+    "This agreement is made between Halvora Consumer Products and {retailer}.",
+    "{retailer} will run the promotion described below for Halvora Consumer Products.",
+    "Halvora Consumer Products has agreed a trade promotion with {retailer}.",
+    "The parties to this promotion are Halvora Consumer Products and {retailer}."
+  ],
+  "stores_list": [
+    "The promotion covers these stores: {stores}.",
+    "Participating stores: {stores}.",
+    "It applies only in the following stores: {stores}.",
+    "The stores taking part are {stores}."
+  ],
+  "stores_cluster": [
+    "It applies in all stores in cluster {cluster}.",
+    "The promotion runs in all stores in cluster {cluster}.",
+    "Every store belonging to cluster {cluster} takes part (all stores in cluster {cluster})."
+  ],
+  "products_ids": [
+    "The products covered are {products}.",
+    "Covered products: {products}.",
+    "It applies to these products only: {products}."
+  ],
+  "products_brand": [
+    "It covers all {brand} products.",
+    "Every {brand} product is included.",
+    "The covered range is the whole {brand} range."
+  ],
+  "products_brandcat": [
+    "It covers {brand} {category} only.",
+    "The covered products are {brand} {category}.",
+    "Only {brand} {category} are included."
+  ],
+  "mechanic": [
+    "The mechanic agreed is {mech}.",
+    "The retailer will deliver the following mechanic: {mech}.",
+    "Promotional mechanic: {mech}.",
+    "In return for the fee the retailer provides {mech} for the covered products."
+  ],
+  "dates_together": [
+    "The agreement starts on {start} and ends on {end}.",
+    "It runs from {start} to {end}.",
+    "The promotion period is from {start} until {end}.",
+    "The agreement begins on {start} and expires on {end}."
+  ],
+  "dates_start": [
+    "Start date: {start}.",
+    "The promotion starts on {start}.",
+    "It begins on {start}."
+  ],
+  "dates_end": [
+    "End date: {end}.",
+    "The promotion ends on {end}.",
+    "It expires on {end}."
+  ],
+  "fee": [
+    "The monthly fee is {fee} per month.",
+    "Halvora will pay a fee of {fee} each month.",
+    "Fee: {fee} per month.",
+    "The retailer may claim {fee} per month, and no more."
+  ],
+  "threshold": [
+    "The promotion counts as delivered when at least {thr} of visited stores comply.",
+    "Compliance is met if {thr} or more of the visited stores comply.",
+    "The compliance threshold is {thr} of visited stores.",
+    "Delivery is accepted when {thr} of the stores visited comply."
+  ],
+  "share": [
+    "The agreed shelf share is {share} of the shelf.",
+    "The retailer will hold a shelf share of at least {share}.",
+    "A store shows the mechanic when its shelf share reaches {share} or more."
+  ],
+  "code": [
+    "Quote promo code {code} on every claim.",
+    "The promo code for this promotion is {code}.",
+    "Claims must carry the code {code}.",
+    "Use scheme code {code} when taking the deduction."
+  ],
+  "filler": [
+    "Both parties will cooperate in good faith.",
+    "The retailer will tell the supplier about any change in store operations.",
+    "Claims are raised with the supplier's finance team.",
+    "Visit reports from the supplier's field team are used as proof that the promotion ran.",
+    "Disputes are first discussed between the key account manager and the retailer's buyer.",
+    "Nothing in this document changes the retailer's standard trading terms.",
+    "The supplier may audit the stores during the promotion.",
+    "Photos taken by the field team form part of the proof."
+  ],
+  "signed": "Signed on {signed}",
+  "amend_open": [
+    "This amendment changes agreement {aid}.",
+    "Amendment to agreement {aid}.",
+    "The parties amend agreement {aid} as follows.",
+    "The following replaces terms of agreement {aid}."
+  ],
+  "amend_start": [
+    "The start date is now {start}.",
+    "The agreement now starts on {start}.",
+    "It now begins on {start}."
+  ],
+  "amend_end": [
+    "The end date is now {end}.",
+    "The agreement now ends on {end}.",
+    "It now expires on {end}."
+  ],
+  "amend_stores_list": [
+    "The stores covered are now: {stores}.",
+    "From now on the participating stores are {stores}.",
+    "The complete list of stores is now {stores}."
+  ],
+  "amend_stores_cluster": [
+    "The agreement now applies in all stores in cluster {cluster}.",
+    "The participating stores are now all stores in cluster {cluster}."
+  ],
+  "amend_fee": [
+    "The monthly fee is now {fee} per month.",
+    "The fee becomes {fee} per month.",
+    "Fee per month: {fee}."
+  ],
+  "amend_thr": [
+    "The compliance threshold is now {thr} of visited stores.",
+    "The promotion now counts as delivered when at least {thr} of visited stores comply.",
+    "Compliance is now met if {thr} or more of the visited stores comply."
+  ],
+  "amend_filler": [
+    "All other terms stay as they are.",
+    "Nothing else in the agreement changes.",
+    "The remaining terms are unchanged."
+  ]
+}
