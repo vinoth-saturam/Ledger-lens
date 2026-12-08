@@ -71,6 +71,11 @@ STEPS = [
         "block": "apply_finding_rules",
         "inputs": {"matches": "$refs.matches", "agreements": "$agreements.agreements"},
     },
+    {
+        "id": "route",
+        "block": "route_by_limits",
+        "inputs": {"findings": "$rules.findings"},
+    },
 ]
 
 
@@ -140,6 +145,43 @@ def test_matches_for_all_600_deductions_equal_the_answer_key(
             k["reason"],
             k["disputable_amount"],
         ), f["deduction_id"]
+
+
+def test_routes_file_only_invalid_and_partial_within_the_limit(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    path = tmp_path / "usecase.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {"name": "route", "outbox": str(tmp_path / "o"), "steps": STEPS}
+        ),
+        encoding="utf-8",
+    )
+    result = run_usecase(
+        path,
+        data_dir=data_dir,
+        model=None,
+        unattended=True,
+        write_record=False,
+        log=lambda _l: None,
+    )
+    assert result.record.status == "ok", result.record.error
+    records = result.outputs["route"].model_dump()["records"]
+    key = json.loads(
+        (data_dir / "_key" / "answer_key.json").read_text(encoding="utf-8")
+    )
+    want = {r["deduction_id"]: r for r in key["records"]["deductions"]}
+    assert len(records) == 600
+    for r in records:
+        k = want[r["deduction_id"]]
+        should_file = (
+            k["finding"] in ("invalid", "partial") and k["disputable_amount"] <= 200000
+        )
+        assert (r["route"] == "auto_filed") == should_file, r["deduction_id"]
+        if k["finding"] == "valid":
+            assert r["route"] == "none"  # zero valid deductions filed
+        if r["route"] == "auto_filed":
+            assert r["exception"] is None and r["evidence"]
 
 
 def test_compliance_kpis_equal_the_oracle_for_every_in_date_agreement_check(
