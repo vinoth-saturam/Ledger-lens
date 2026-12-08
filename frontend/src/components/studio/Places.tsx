@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { activity, api, onActivity, type RunLine } from "@/lib/backend";
+import { kpiDefinitions } from "@/lib/catalog";
 import { modeName, rupees, stateTone, when, words } from "@/lib/format";
 import { ActivityIcon, DatabaseIcon, GaugeIcon, HistoryIcon, MailIcon, PlusIcon, RocketIcon, UserCheckIcon, WorkflowIcon, type IconData } from "@/lib/icons";
 import { navigate } from "@/lib/router";
@@ -184,16 +185,10 @@ export function MonitorView() {
   );
 }
 
-const meanings: [string, string, boolean][] = [
-  ["Deducted", "What retailers took off the invoices", true],
-  ["Disputable", "The part of it that was not earned, by the finding rules", true],
-  ["Auto-filed", "Deductions within the filing limit that are filed with no one watching", false],
-  ["Held", "Deductions that go to the analyst", false],
-];
-
 export function KpisView({ onReport }: { onReport: () => void }) {
   const report = useSyncExternalStore(onActivity, () => activity().report);
   const month = report.periods.month;
+  const kpis = kpiDefinitions();
   return (
     <Page
       icon={GaugeIcon}
@@ -203,18 +198,32 @@ export function KpisView({ onReport }: { onReport: () => void }) {
     >
       <Section icon={GaugeIcon} title="This use case's measures" text={month ? `Latest complete month: ${month.labels[month.labels.length - 1]}` : undefined}>
         <ul className="places">
-          {meanings.map(([name, meaning, money], i) => {
-            const value = month?.series[i][month.series[i].length - 1];
+          {kpis.report.map((k, i) => {
+            const value = month?.series[i]?.[month.series[i].length - 1];
             return (
-              <Row key={name}>
+              <Row key={k.id}>
                 <span className="places__main">
-                  <span className="small">{name}</span>
-                  <span className="muted small">{meaning}</span>
+                  <span className="small">{k.name}</span>
+                  <span className="muted small">{k.definition}</span>
+                  <span className="muted small">{`From: ${k.source}`}</span>
                 </span>
-                <span className="mono">{value === undefined ? "–" : money ? rupees(value) : value}</span>
+                <span className="mono">{value === undefined ? "–" : k.unit === "INR" ? rupees(value) : value}</span>
               </Row>
             );
           })}
+        </ul>
+      </Section>
+      <Section icon={DatabaseIcon} title="The run's KPI layer" text="Tables each run builds in memory to decide findings. They are rebuilt every run and not kept.">
+        <ul className="places">
+          {kpis.run.map((k) => (
+            <Row key={k.id}>
+              <span className="places__main">
+                <span className="small mono">{k.table}</span>
+                <span className="muted small">{k.definition}</span>
+                <span className="muted small">{`Built by ${words(k.block)} · used for ${k.used_for}`}</span>
+              </span>
+            </Row>
+          ))}
         </ul>
       </Section>
     </Page>

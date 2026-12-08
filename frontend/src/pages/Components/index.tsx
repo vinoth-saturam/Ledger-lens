@@ -802,7 +802,7 @@ const parts: Entry[] = [
       </State>
     ),
   },
-  { id: "kpi-card", name: "KpiCard", usage: "Card with the KPI's registry id.", render: () => <State label="Default"><div className="ref-w"><KpiCard {...kpis[0]} /></div></State> },
+  { id: "kpi-card", name: "KpiCard", usage: "Card with the KPI's definition and source.", render: () => <State label="Default"><div className="ref-w"><KpiCard {...kpis[0]} /></div></State> },
   {
     id: "flow-row",
     name: "FlowRow",

@@ -18,6 +18,16 @@ import {
   type IconData,
 } from "@/lib/icons";
 
+export type ReportKpi = { id: string; name: string; unit: string; definition: string; source: string };
+export type RunKpi = { id: string; table: string; block: string; definition: string; used_for: string };
+export type KpiDefinitions = { report: ReportKpi[]; run: RunKpi[] };
+
+let definitions: KpiDefinitions = { report: [], run: [] };
+
+/** The KPIs as the knowledge graph defines them (graph/ontology.yaml) */
+export const kpiDefinitions = () => definitions;
+export const kpiNamed = (name: string) => definitions.report.find((k) => k.name.toLowerCase() === name.trim().toLowerCase());
+
 export type Catalog = {
   industry: string;
   area: {
@@ -33,6 +43,7 @@ export type Catalog = {
   graph: Graph;
   useCase: { title: string; goal: string };
   kpis: { id: string; title: string }[];
+  kpiDefinitions: KpiDefinitions;
   intake: Record<string, string | string[]>;
 };
 
@@ -67,6 +78,7 @@ export function applyCatalog(c: Catalog) {
     blockTypes[type] = { type, ...b, icon } satisfies BlockType;
   }
   Object.assign(outputExamples, c.outputs);
+  definitions = c.kpiDefinitions;
   kpis.splice(0, kpis.length, ...c.kpis);
 
   const subjectArea = { ...c.area.subject, icon: BadgePercentIcon };

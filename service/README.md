@@ -53,7 +53,7 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 | Library, Data | The active dataset's tables with row counts and their first rows |
 | Rail: Deployments | Every use case; open one or start another |
 | Rail: Monitor | Runs of every use case, notifications, and the audit trail (admins) |
-| Rail: KPIs, Configure | The measures from the latest run; datasets (an admin picks the active one), model, email set-up and users |
+| Rail: KPIs, Configure | The measures from the latest run with their definitions (from `graph/ontology.yaml`); datasets (an admin picks the active one), model, email set-up and users |
 
 Playground and Automation studio on the rail are not built.
 

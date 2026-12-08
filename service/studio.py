@@ -16,11 +16,12 @@ from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
+import yaml
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from service import catalog, notify
-from service.config import LOCKED_SETTINGS, Config
+from service.config import LOCKED_SETTINGS, ROOT, Config
 from service.models import (
     AuditEntry,
     Case,
@@ -60,6 +61,7 @@ GOAL = (
     "proof that the promotion ran, and dispute the ones that were not earned."
 )
 KPIS = ("Deducted", "Disputable", "Auto-filed", "Held")
+ONTOLOGY = ROOT / "graph" / "ontology.yaml"
 APPROVER = "Deductions analyst"
 
 
@@ -109,6 +111,15 @@ def _sentence(text: str) -> str:
 
 def pipeline_steps(config: Config) -> list[str]:
     return [s.id for s in catalog.usecase(config).steps if s.block]
+
+
+def kpi_definitions() -> dict[str, list[dict[str, str]]]:
+    """The KPI definitions as graph/ontology.yaml words them."""
+    ontology = yaml.safe_load(ONTOLOGY.read_text("utf-8"))
+    return {
+        "report": [{"id": k, **v} for k, v in ontology["report_kpis"].items()],
+        "run": [{"id": k, **v} for k, v in ontology["run_kpis"].items()],
+    }
 
 
 def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
@@ -235,6 +246,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         "graph": graph,
         "useCase": {"title": TITLE, "goal": GOAL},
         "kpis": [{"id": k.lower().replace(" ", "_"), "title": k} for k in KPIS],
+        "kpiDefinitions": kpi_definitions(),
         "intake": {
             "goal": GOAL,
             "action": "Writes an evidence pack to the outbox and records the dispute in the ledger",

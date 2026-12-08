@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { activity, api } from "@/lib/backend";
+import { kpiNamed } from "@/lib/catalog";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
@@ -336,11 +337,12 @@ export function BlockPicker({ onPick }: { onPick: (type: string) => void }) {
   );
 }
 
-/** A KPI picked from the registry */
-export function KpiCard({ title, id, name = title }: { title: string; id: string; /** The KPI's own name, for its icon */ name?: string }) {
+/** A KPI of the use case: what it counts and where the figure comes from, as the knowledge graph defines it */
+export function KpiCard({ title, name = title }: { title: string; /** The KPI's own name, for its icon and definition */ name?: string }) {
+  const kpi = kpiNamed(name);
   return (
     <Card>
-      <CardHeader icon={<Icon icon={kpiIcon(name)} size={18} />} title={title} description={<code>{id}</code>} titleAs="h4" />
+      <CardHeader icon={<Icon icon={kpiIcon(name)} size={18} />} title={title} description={kpi ? `${kpi.definition} From: ${kpi.source}.` : "No definition: this pipeline does not compute it."} titleAs="h4" />
     </Card>
   );
 }
@@ -627,7 +629,7 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
                   ))}
                   <PanelSection title="KPIs in this use case" aside={<Badge tone="warning" dot>{`${flowKpis.length}`}</Badge>}>
                     {flowKpis.map((k) => (
-                      <KpiCard key={k.id} id={k.id} name={k.name} title={k.from ? `${k.name} · ${k.from}` : `${k.name} · not in the subject area`} />
+                      <KpiCard key={k.id} name={k.name} title={k.from ? `${k.name} · ${k.from}` : `${k.name} · not in the subject area`} />
                     ))}
                     {!flowKpis.length && <p className="muted small">Pick a subject area or add KPIs to the spec.</p>}
                   </PanelSection>

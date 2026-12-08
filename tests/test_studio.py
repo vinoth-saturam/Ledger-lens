@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -261,6 +262,19 @@ def test_a_draft_without_a_usable_model_says_why(world: dict[str, Any]) -> None:
 )
 def test_due_slot(schedule: str, expected: dt.datetime | None) -> None:
     assert studio.due_slot(schedule, dt.datetime(2026, 12, 8, 9)) == expected
+
+
+def test_kpi_definitions_match_what_is_computed() -> None:
+    """graph/ontology.yaml words the KPIs; it must name exactly those the code builds."""
+    kpis = studio.kpi_definitions()
+    assert [k["name"] for k in kpis["report"]] == list(studio.KPIS)
+    written = {
+        table
+        for path in (ROOT / "blocks").glob("*/block.py")
+        for table in re.findall(r'"(kpi\.[a-z_]+)"', path.read_text("utf-8"))
+    }
+    # agreement_scope is a working table for the sales lift, not a KPI
+    assert {k["table"] for k in kpis["run"]} == written - {"kpi.agreement_scope"}
 
 
 def test_rupees_use_indian_grouping() -> None:
