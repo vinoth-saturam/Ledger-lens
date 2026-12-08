@@ -28,23 +28,22 @@ Gradient-2026/
 │   └── starter-readme.md        organisers' original README                                  exists
 │
 ├── data/
-│   ├── generate.py              entry point: make data SEED=n OUT=dir                   D1–D7 exists (stub)
+│   ├── generate.py              entry point: make data SEED=n OUT=dir                   D1–D7 exists
 │   ├── SCHEMA.md                layout agreed with the other team, mentor-signed         P3   organisers v1 (unchanged)
 │   ├── README.md                how the generator works                                       exists
-│   ├── gen/                     generator helpers (not blocks)                                stub
-│   │   ├── masters.py           retailers, stores, clusters, products                    D1   planned
-│   │   ├── agreements.py        terms, amendments, no store overlap per month            D2   planned
-│   │   ├── render.py            agreement and amendment text from the template pool      D3   planned
-│   │   ├── deductions.py        planted groups, tags, messy references                   D4   planned
-│   │   ├── visits.py            compliance control, notes, missing visits                D5   planned
-│   │   ├── sales.py             weekly sales with lift                                   D6   planned
-│   │   ├── oracle.py            independent re-derivation of every finding               D7   planned
-│   │   └── checks.py            sizes, exact counts, no-action rows, seeds differ        D7   planned
-│   ├── templates/               committed text pools (no model at make data)             D3   exists (README)
-│   │   ├── agreements/          base agreement templates, several per section            D3   planned
-│   │   ├── amendments/          one set per term changed                                 D3   planned
-│   │   ├── notes/               rep-note phrases: neutral, deny display, deny price      D5   planned
-│   │   └── references/          reference_text patterns, noise, no-code forms            D4   planned
+│   ├── gen/                     generator helpers (not blocks)                                exists
+│   │   ├── masters.py           retailers, stores, clusters, products                    D1   exists
+│   │   ├── agreements.py        terms, amendments, no store overlap per month            D2   exists
+│   │   ├── render.py            agreement and amendment text from the template pool      D3   exists
+│   │   ├── deductions.py        planted groups, tags, messy references                   D4   exists
+│   │   ├── visits.py            compliance control, notes, missing visits                D5   exists
+│   │   ├── sales.py             weekly sales with lift                                   D6   exists
+│   │   ├── oracle.py            independent re-derivation of every finding               D7   exists
+│   │   └── checks.py            sizes, exact counts, no-action rows, seeds differ        D7   exists
+│   ├── templates/               committed text pools (no model at make data)             D3   exists
+│   │   ├── agreements.json      agreement and amendment sentences                        D3   exists
+│   │   ├── notes.json           rep-note phrases: neutral, deny display, deny price      D5   exists
+│   │   └── references.json      reference_text words                                     D4   exists
 │   └── out/                     generated data, git-ignored                                   created by make data
 │
 ├── blocks/                      17 blocks, one folder each (section 2)                  B1–B16, A3
@@ -68,7 +67,9 @@ Gradient-2026/
 │   ├── scorecard.md             written by make eval                                     R1   planned
 │   ├── results.json             written by make eval                                     R1   planned
 │   ├── decision_note.md         question, methods, numbers, decision, what failed        R5   exists (template)
-│   ├── testset/                 100 hand-matched deductions, both labels, disagreements  D8   exists (README)
+│   ├── hand_labels.py           picks the 100 deductions and compares labels with the key D8  exists
+│   ├── hand_labels.csv          the 100 hand labels and the generator's labels           D8   planned
+│   ├── testset/                 small fixed hard cases for block tests (optional)             exists (README)
 │   ├── attacks/                 injection attack set (T1) and unsafe tool calls (T2)     T1, T2 stub
 │   └── experiments/             matching/ injection/ permissions/ context/ tracing/      R2, T1–T5 stub
 │                                search/ : one per comparison, each writes a table

@@ -4,6 +4,8 @@
 
 This plan has no calendar. It lists tasks with their dependencies; the team assigns owners and dates. The only fixed point is the hand-in: the repo tagged `final`.
 
+**Status, Tue 8 Dec 2026:** generator D1–D7 merged and passing its own checks; the labelling tool for D8 exists (`research/hand_labels.py`) but no labels yet; no block is built; `usecase.yaml` has no steps. **Next:** P2 sign-off, then B0 and R1.
+
 Sources of truth, in order: `problem-statement/Statement_3_CPG.md` (binding rules), `problem-statement/Gradient_Handbook.md` (contract, gate, scoring), `problem-statement/agentic-ai-15-challenges.md` (how each technique is built and proven).
 
 ---
@@ -22,7 +24,7 @@ Sources of truth, in order: `problem-statement/Statement_3_CPG.md` (binding rule
 
 1. **Loads** deductions, store visits, weekly sales, stores, retailers and products into checked, typed clean tables, and computes KPIs: per store per month compliance, and weekly sales during each promotion against the weeks before.
 2. **Reads every agreement and amendment** into validated terms (retailer, stores or cluster, products, mechanic, dates, monthly fee, compliance threshold, agreed shelf share, promo code). It applies amendments, highest number wins, and remembers **which file set each term**, so a dispute can cite the deciding file.
-3. **Matches each deduction** to its agreement(s) from a messy `reference_text`: agreement id or promo code, allowing for formatting noise, or, when nothing is named, by retailer + cited stores + period.
+3. **Matches each deduction** to its agreement(s) from a messy `reference_text`: agreement id or promo code in the naming forms of `data/SCHEMA.md` §6, or, when nothing is named, by retailer + cited stores + period.
 4. **Checks the proof** with the seven finding rules in the statement's order, in code. Rep notes that contradict a checkbox ("no end-cap set up") turn the checkbox false.
 5. **Sends only unclear cases to an agent**, with a cap per run. The agent uses read-only tools (agreements, deduction ledger, visits, sales, knowledge graph), quotes its evidence, and either settles the case or sends it to the analyst with the reason.
 6. **Checks its own work**: every filing is re-verified in code (cited ids exist and support the finding) before it can go out.
@@ -94,9 +96,9 @@ Each block also has a **ROIzor kind**, from the stage kinds in ROIzor's compiler
 | # | Block | ROIzor kind (stage) | One job | Main input → output | Reusable for |
 |---|---|---|---|---|---|
 | 1 | `load_tables` | executor (Receive) | Typed, checked raw → clean tables with a quality report | table specs (settings) → clean tables + issues | any CSV use case |
-| 2 | `parse_agreement_terms` | branch (Screen) | Read terms from documents whose wording a template pattern covers; list the rest | `.md` files → terms per file with the quoted line per term, + unparsed list | any contract or policy text |
+| 2 | `parse_agreement_terms` | branch (Screen) | Read terms from documents whose wording a template pattern covers; resolve retailer names and product brands to ids; list the rest | `.md` files + retailers + products → terms per file with the quoted line per term, + unparsed list | any contract or policy text |
 | 3 | `extract_agreement_terms` | model, role extraction (Extract) | Fill the terms schema for documents the parser could not read | unparsed files → validated terms, or `needs_review` | any document-to-record extraction |
-| 4 | `consolidate_amendments` | executor | Apply numbered amendments, highest wins; keep the source file of each term; cluster → stores; flag agreements with an unread file `needs_review` | terms per file + stores + retailers → effective terms, unreadable ids | any versioned document set |
+| 4 | `consolidate_amendments` | executor | Apply numbered amendments, highest wins; keep the source file of each term; cluster → stores; flag agreements with an unread file `needs_review` | terms per file + stores → effective terms, unreadable ids | any versioned document set |
 | 5 | `build_graph` | executor | Build the knowledge graph from the files | clean tables + effective terms → `GraphFile` | any entity graph |
 | 6 | `classify_rep_notes` | executor | Does a free-text note deny what a checkbox says? (phrase list is a setting) | visits → per visit deny flags, quote, `unclear` | inspections, audits |
 | 7 | `compute_compliance_kpis` | executor | Store and agreement compliance per month, with the visit ids behind each result; weekly sales lift | clean visits + note flags + terms + sales → KPI tables | field-execution KPIs |
@@ -132,7 +134,7 @@ Optional extensions in the statement: vision check of store photos, propose exte
 | Agent may change **inputs** (which agreement, what a note means), never the rule order or the amount | Keeps findings reproducible; the rule engine re-runs on the agent's corrected inputs |
 | `verify_evidence` runs after the agent and can only move a case to the analyst, never to auto-filed | "Zero valid deductions filed" is a pass-test line with no tolerance |
 | Valid is never auto-filed, enforced twice: in `route_by_limits` and by a check in `file_disputes` | Belt and braces for the zero-tolerance line |
-| A name found in no agreement of the retailer means no agreement; we never fall back to store-and-date fit or accept a near-miss for it | Statement, binding matching rule. Only formatting differences agreed in SCHEMA (case, spaces, dashes) count as the same name. Fuzzy near-miss matching is one research method, not the default |
+| A name found in no agreement of the retailer means no agreement; we never fall back to store-and-date fit or accept a near-miss for it | Statement, binding matching rule. Only the naming forms in SCHEMA §6 count as naming. Fuzzy near-miss matching is one research method, not the default |
 | An agreement with any file we could not read fully is never auto-filed against | An ignored amendment could turn a valid deduction into `outside_dates` |
 | Agreement extraction must work on the other team's phrasing | The judges run our system on **both** teams' generators. `parse_agreement_terms` reads our templates; `extract_agreement_terms` (model, validated) covers theirs |
 | Per-run cap and rollback exist even though the statement does not ask for them | ROIzor's Act shape refuses to compile a write without hard limits, a per-run cap and a rollback point. The cap is off in `make eval` (it would lower the auto-filed pass line) and on in production |
@@ -141,13 +143,15 @@ Optional extensions in the statement: vision check of store photos, propose exte
 
 | Signal | Example |
 |---|---|
-| Match method cannot settle it | two candidates tie; the named agreement is `unreadable` |
-| Reference text cannot be read into names | free text where an id or code may or may not be present |
-| An unclear note would change the finding | "end cap partly up, moved later" on the store that decides compliance |
+| Match method cannot settle it | the named agreement is `unreadable`; two candidates fit |
+| Reference text cannot be read into names | a form outside SCHEMA §6, if another source ever sends one |
+| An unclear note would change the finding | wording the phrase rules do not know, which may or may not deny the display or price, on the store that decides compliance |
 | (not a signal) | Compliance exactly on the threshold, or exactly half: the statement decides these, so rules settle them |
 | (never the agent) | A term read as `needs_review` goes straight to the analyst (`TERMS_NEEDS_REVIEW`) |
 
-Cap: `max_agent_cases` per run (setting, default 20) and `max_steps` per case. Over the cap, or on `ModelError` / `BudgetExceeded`, the record keeps the rule finding, goes to the analyst with `AGENT_CAP` or `MODEL_ERROR`, and is never auto-filed. The scorecard reports how many cases hit each cap.
+**Open decision (before A1):** on data that follows the schema, references use closed forms and overriding notes never hedge, so very few cases may be unclear. The agent loop is a gate item and must handle real cases. Count the unclear cases after B0 on our data and the other team's; if there are almost none, decide which cases the agent reviews (a candidate: add quotes and a reason to analyst cases without changing their finding or route) and confirm with the mentor.
+
+Cap: `max_agent_cases`
 
 Why 20: `make eval` must finish in under 30 minutes, and the handbook measures 25–60 s per agent case. 20 cases × 60 s = 20 min worst case, leaving room for the model calls in agreement extraction and reference reading (those are also capped and only for unclear items). The scorecard prints runtime per block.
 
@@ -192,7 +196,7 @@ Why 20: `make eval` must finish in under 30 minutes, and the handbook measures 2
 | Handbook requirement | Challenge | Where | How we show it |
 |---|---|---|---|
 | Structured output, validated and repaired | 3 | `extract_agreement_terms`, `read_deduction_references`, `review_unclear_cases` answer | Pydantic schemas through `ctx.model.complete(schema=...)`; repair count and `needs_review` count in the scorecard |
-| Labelled set, ≥2 methods compared | 5 | `research/testset/` (100 hand-matched deductions), `research/eval.py` | exact vs fuzzy vs model matching, on all 600 and on the hand set |
+| Labelled set, ≥2 methods compared | 5 | `research/hand_labels.csv` (100 hand-labelled deductions), `research/eval.py` | exact vs fuzzy vs model matching, on all 600 and on the hand set |
 | Agent loop with tools and stop conditions | 6, 7 | `review_unclear_cases` using `contract.agent.Agent` | max steps, budget, repeat-call guard, final answer schema; trace per step in the run record |
 | Knowledge graph used through a tool; raw, clean and KPI layers | 4, 9 | `build_graph` → agent tools `graph_neighbors/find/path`; `clean.*` and `kpi.*` in the store | agent trace shows graph calls (e.g. cluster → stores of a retailer) |
 | Limits and an exception queue (Process Automation) | 11 | `route_by_limits`, analyst queue in `file_disputes` | demo: one auto-filed, one queued, with reasons |
@@ -219,7 +223,7 @@ Not planned, because the starter cannot support them without changing it: a dura
 
 | Method | How | Cost |
 |---|---|---|
-| A. Exact keys | Regex for agreement ids and promo codes as written (formatting normalised); fit by retailer + all cited stores + amended dates when nothing is named | $0 |
+| A. Exact keys | Regex for the naming forms of `data/SCHEMA.md` §6 (agreement id, promo code); fit by retailer + all cited stores + amended dates when nothing is named | $0 |
 | B. Fuzzy scoring | `rapidfuzz` score against the retailer's ids and codes, with accept and reject thresholds (near-misses measured, because the binding rule says a name found nowhere is no agreement); same fit | $0 |
 | C. Model reads the reference | Model gets the reference text and the retailer's candidate agreements (id, code, stores, dates) and returns ids in a validated schema | per call |
 | D. Hybrid (expected winner) | A, then B, then C only for what is still unclear | small |
@@ -233,26 +237,28 @@ What the scorecard and decision note report:
 5. The same table on the other team's data folder.
 6. The decision, tied to the numbers.
 
-Hand-labelled set (`research/testset/`, statement: "match 100 deductions by hand, blind"): 100 deductions matched blind by a team member who does not see the key, plus every rep note that contradicts its checkbox in those deductions' visits. Record both labels, the disagreement rate, and each generator or template fix it caused.
+Hand-labelled set (`research/hand_labels.csv`, `data/SCHEMA.md` §11): 100 deductions covering every finding and tag, at least 30 naming nothing and 15 tagged `notes_contradict`. `research/hand_labels.py pick` chooses them; a team member labels agreement ids and contradicting visit ids from the data files only; `compare` adds the generator's labels. Record the disagreement rate, the cause of each disagreement and each generator fix it caused.
+
+**What the schema does to this question:** by default references carry no typos (§12 C1), so method A is expected to score very high on conforming data. The comparison then turns on cost, on wrong matches by B (a near-miss must stay `no_agreement`) and on robustness. Optional, team to decide: a research-only set with typed errors in `research/experiments/matching/`, reported separately and never mixed into the pass-test numbers.
 
 ## 8. Data generator (`data/generate.py`)
 
-Built from structured terms first; text comes last from a committed pool in `data/templates/`. Never calls a model. Runs in well under 10 minutes.
+Built (D1–D7, `data/gen/`): structured terms first, text last from the committed pool in `data/templates/` (`agreements.json`, `references.json`, `notes.json`). It never calls a model and runs in seconds. `data/SCHEMA.md` §1–9 is the binding description of what it writes; the table below is the summary.
 
 | Part | What it must do |
 |---|---|
 | Master data | 8 retailers, 400 stores with region and cluster (cluster unique across retailers), 150 products |
 | Agreements | 120 base agreements: retailer, stores as a list **or** a cluster, products, mechanic, month-aligned dates, monthly fee, threshold %, shelf share % for shelf_placement, promo code. Some amendments (`<id>_amend_<n>.md`) changing dates, stores, fee or threshold, including two amendments touching the same term. No two agreements cover the same store in the same month |
-| Phrasing | Several templates per section and per amendment type, chosen by seed; reorderings, synonyms, amounts written `2,00,000` / `₹200000` / `INR 2 lakh` styles as agreed in SCHEMA |
-| Deductions | 600 rows, one calendar month each. Reference text messy: ids, promo codes with spacing and punctuation noise, invoice-style prefixes, free text. A planted name is changed only by formatting agreed in SCHEMA, so the binding rule can still find it; a planted no_agreement may look similar to a real code; ≥30% carry no promo code |
+| Phrasing | Several sentences per term, chosen and ordered by seed; dates, money and percentages in the forms of SCHEMA §5 |
+| Deductions | 600 rows, one calendar month each. Reference text built from the parts and naming forms of SCHEMA §6: noise words, months, store and cluster ids, invoice ids and amounts; no typos; ≥30% carry no promo code |
 | Visits | ≥3,000 visits; store compliance controlled per (agreement, month); `notes_contradict` notes; blanks; missing visits for `missing_visits` |
 | Sales | store × product × week; lift during compliant promotions, flat otherwise |
 | Planted (exact) | 20 duplicate, 20 outside_dates, 20 wrong_stores, 20 below_compliance, 40 over_fee partial, 15 no_agreement, 10 insufficient_evidence; ≥80% of the 120 within ₹2,00,000. Tags ≥2 each: duplicate, two_promotions, missing_visits, notes_contradict, amended; a tagged case that is also a finding counts inside its group, a tagged valid case is extra |
 | Binding matching rules for plants | Planted duplicate, outside_dates, wrong_stores and two_promotions deductions always name their agreements. Planted no_agreement deductions also fit no agreement by retailer, stores and dates. An agreement's stores, and every deduction matched to it, belong to its retailer |
-| Self-checks | An independent oracle (inside the generator, not the blocks) re-derives every deduction's finding from the generated files and must agree with the key; non-planted rows need no action; every agreement text states its terms (re-parse check); different seeds give different documents; planted counts exact |
+| Self-checks | An independent oracle (`data/gen/oracle.py`, not the blocks) re-derives every finding from the written files and must agree with the key; `data/gen/checks.py` checks the counts, margins and decoys of SCHEMA §9 |
 | Outputs | CSVs, `agreements/*.md`, `meta.json` (`statement: 3`, seed, `as_of_date`, `params.auto_file_limit_inr = 200000`), `_key/answer_key.json` |
 
-**Agree in `data/SCHEMA.md` with the other team (layout only, never data, keys or seeds):** extra columns, if any; id formats (`A001`, `D0001`, store, visit, invoice); promo code format; how an agreement names stores (list vs cluster) and products; month format for dates in agreement text; value lists (mechanic, finding, reason, tags); amendment file naming and what an amendment states; rounding of `disputable_amount` (2 dp); `as_of_date`; the evidence id format for each source. Open rules go to the mentor.
+**Layout:** `data/SCHEMA.md` version 1 is the organisers' file, committed unchanged. Its §12 choices can change only if both teams agree by Tue 8 Dec 12:00; after that it is frozen. Share only the layout, never data, keys or seeds.
 
 ## 9. The analyst workbench (`demo/`)
 
@@ -284,7 +290,7 @@ The judged run is one data folder. Real use is a run every time new deductions a
 
 | Piece | How |
 |---|---|
-| `dispute_history.csv` (optional, in `DATA_DIR`) | `deduction_id, status, decided_by, updated_on`, exported by the workbench from the ledger and analyst decisions (W5) |
+| `dispute_history.csv` (optional, in `DATA_DIR`; `docs/dispute_history_proposal.md`) | `deduction_id, status, decided_by, updated_on`, exported by the workbench from the ledger and analyst decisions (W5) |
 | `file_disputes` | does not file or queue a deduction whose history status is filed, won, lost, withdrawn or written off |
 | `record_dispute_outcomes` | carries the earlier status into this run's ledger |
 | Without the file | behaviour is exactly as judged: the judges' data has no history, so the pass test is unaffected |
@@ -299,14 +305,16 @@ Pick any task whose dependencies are done. "Done when" is the acceptance check.
 | ID | Task | Depends on | Done when |
 |---|---|---|---|
 | P1 | Switch workspace docs to Statement 3: `CLAUDE.md`, `README.md`, notes | – | No Statement 5 text left; README states problem, users, flow, commands |
-| P2 | Agree `docs/INTERFACES.md` (v2 drafted): shared models (EffectiveTerms with per-term `source_file`, Match, Finding, DeductionRecord, Evidence), value lists, clean/KPI table columns, the wiring table for the 17 blocks | – | Models import and validate in a scratch script; every block owner signs off |
-| P3 | Draft `data/SCHEMA.md` and agree it with the other team; mentor sign-off | – | Same file in both repos; open rules listed and settled |
+| P2 | Agree `docs/INTERFACES.md` (v3 drafted): shared models (EffectiveTerms with per-term `source_file`, Match, Finding, DeductionRecord, Evidence), value lists, clean/KPI table columns, the wiring table for the 17 blocks | – | Models import and validate in a scratch script; every block owner signs off |
+| P3 | Commit the organisers' `data/SCHEMA.md` v1 unchanged; settle any §12 switch with the other team; sign-off table | – | Same file in both repos (committed; §13 sign-off still empty) |
 | P4 | Make the repo private (or confirm with mentor that public is fine) | – | `gh repo view --json visibility` says PRIVATE |
 | P5 | Everyone reads the handbook and Statement 3 and runs the organisers' sample (handbook §2, §3) | – | Each member's `make sample-eval` passes |
 | P6 | CI: a GitHub Actions workflow runs `make check` offline on every pull request | – | A pull request shows the check; `main` stays green |
 | P7 | Add the libraries the blocks need to `pyproject.toml` (`rapidfuzz`; the workbench's in an optional `demo` group) | – | `make setup` and `make check` pass |
 
 ### D: data
+
+D1–D7 are done (merged; self-checks pass). D8 is open.
 
 | ID | Task | Depends on | Done when |
 |---|---|---|---|
@@ -317,7 +325,7 @@ Pick any task whose dependencies are done. "Done when" is the acceptance check.
 | D5 | Visits with controlled compliance, notes, contradictions, missing visits | D2, D4 | Oracle finds below_compliance and insufficient_evidence exactly where planted |
 | D6 | Weekly sales with lift | D2 | Lift present for compliant promotions |
 | D7 | Oracle + answer key + `meta.json`; non-planted rows need no action | D4, D5, D6 | `make data SEED=1 OUT=data/out/s1` runs < 10 min; oracle = key |
-| D8 | Hand-labelled set: 100 deductions matched blind + contradicting notes; compare, fix generator | D7 | Disagreement rate recorded in `research/testset/` |
+| D8 | Hand-labelled set: 100 deductions labelled blind with `research/hand_labels.py`; compare, fix generator | D7 | `research/hand_labels.csv` filled; disagreement rate recorded |
 
 ### B: core blocks
 
@@ -330,7 +338,7 @@ Pick any task whose dependencies are done. "Done when" is the acceptance check.
 | B5 | `build_graph` + `graph/ontology.yaml` | B1, B4 | All 5 entity types; tests on neighbors/path |
 | B6 | `classify_rep_notes` | B1 | Phrase rules tested on the notes pool; one-way override; shelf share untouched; unclear flagged |
 | B7 | `compute_compliance_kpis` + `graph/kpis.yaml` | B4, B6 | Tests: exactly half, empty values, out of stock above half, notes override, visit ids kept |
-| B8 | `match_deductions` (exact, fuzzy, fit; method setting) | B4 | Tests: formatting noise, no-code fit, name found nowhere → no agreement with no fit fallback, ties → unclear, unreadable agreement |
+| B8 | `match_deductions` (exact, fuzzy, fit; method setting) | B4 | Tests: each naming form, no-code fit, name found nowhere → no agreement with no fit fallback, other retailer's code → no agreement, two names, ties → unclear, unreadable agreement |
 | B9 | `read_deduction_references` (model, prompt.md) | B8 | Fake-model tests; answer limited to the candidate list |
 | B10 | `apply_finding_rules` | B7, B8, B9 | Test per rule and per order conflict; two_promotions; Decimal; duplicates on the whole set |
 | B11 | `verify_evidence` | B10 | Tests: missing id, wrong deciding file, no failing visit → exception |
@@ -436,7 +444,7 @@ A chain that runs end to end with honest numbers beats a broken agent (handbook 
 
 | Pass-test line (statement) | Required | Our target on fresh seeds | Main risk |
 |---|---|---|---|
-| Exact `agreement_ids` for deductions with an agreement | ≥ 90% | ≥ 97% | other team's reference noise; fuzzy false positives |
+| Exact `agreement_ids` for deductions with an agreement | ≥ 90% | ≥ 97% | other team's reference parts; fuzzy false positives |
 | Right finding + reason + amount (±1%) on the 120 planted | ≥ 85% | ≥ 95% | notes override, amendments, extraction on unseen phrasing |
 | Correct auto-filings ÷ 120 | ≥ 60% | ≥ 75% (the limit allows at least 80%) | evidence check downgrading good cases |
 | Valid deductions auto-filed | 0 | 0 | wrong match turning a valid into a duplicate |
@@ -446,7 +454,7 @@ A chain that runs end to end with honest numbers beats a broken agent (handbook 
 
 | Risk | Handling |
 |---|---|
-| Other team's agreement wording breaks our parser | Model fallback with schema and repair; mid-point run on their data (R3) |
+| Other team's agreement or note wording breaks our parser and phrase rules | Model fallback with schema and repair for agreements; unknown note wording flagged unclear; do not tune only on `data/templates/`; run on their data (R3) |
 | A wrong match creates a false duplicate or wrong stores → valid auto-filed | Duplicate and wrong-stores require a confident match; else unclear → agent or analyst |
 | Agent cost/time | Cap per run, rules first, scorecard reports cap hits |
 | Model unavailable during the judges' run | Every model step has a rule fallback; run never stops (`complete: false` only on real failure) |

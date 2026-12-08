@@ -2,7 +2,7 @@
 
 Source: `problem-statement/Statement_3_CPG.md`, which wins if anything here differs. Task ids are from `docs/BUILD_PLAN.md` §11.
 
-**This is plan coverage, not proof.** No block or generator is built yet, so no check below has run.
+**This is plan coverage, not proof.** The generator is built; no block is built yet, so no system check below has run.
 
 ## 1. Stages
 
@@ -42,11 +42,11 @@ The KPI layer belongs to stage 1 but runs after stage 2, because compliance need
 |---|---|
 | Matches every agreement the reference names, by id or promo code | `match_deductions` returns all of them |
 | Names none: same retailer, stores include every cited store, dates (as amended) contain the period | the `fit` step, used only when nothing is named |
-| Names an id or code found in no agreement of its retailer: no agreement | no fit fallback and no near-miss for that name. Only formatting noise agreed in SCHEMA counts as the same name |
+| Names an id or code found in no agreement of its retailer: no agreement | no fit fallback and no near-miss for that name. Only the naming forms in `data/SCHEMA.md` §6 count as naming an agreement |
 | Names nothing and fits none: no agreement | rule 1 |
 | An agreement's stores and its deductions belong to its retailer | candidates are limited to the deduction's retailer |
 
-Open, to settle in `data/SCHEMA.md` and with the mentor: which formatting noise counts as the same name, and what happens when a reference names one known and one unknown id (we propose `no_agreement`).
+Settled by `data/SCHEMA.md` §6: the naming forms are a closed list, and a reference never mixes known and unknown names.
 
 ## 5. Finding rules and compliance
 
