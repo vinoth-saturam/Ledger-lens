@@ -66,6 +66,11 @@ STEPS = [
         "block": "read_deduction_references",
         "inputs": {"matches": "$match.matches", "agreements": "$agreements.agreements"},
     },
+    {
+        "id": "rules",
+        "block": "apply_finding_rules",
+        "inputs": {"matches": "$refs.matches", "agreements": "$agreements.agreements"},
+    },
 ]
 
 
@@ -117,6 +122,24 @@ def test_matches_for_all_600_deductions_equal_the_answer_key(
     ]
     assert wrong == []
     assert not any(m["unclear"] for m in matches)
+
+    findings = result.outputs["rules"].model_dump()["findings"]
+    assert len(findings) == 600
+    want = {r["deduction_id"]: r for r in key["records"]["deductions"]}
+    for f in findings:
+        k = want[f["deduction_id"]]
+        got = (
+            sorted(f["agreement_ids"]),
+            f["finding"],
+            f["reason"],
+            f["disputable_amount"],
+        )
+        assert got == (
+            k["agreement_ids"],
+            k["finding"],
+            k["reason"],
+            k["disputable_amount"],
+        ), f["deduction_id"]
 
 
 def test_compliance_kpis_equal_the_oracle_for_every_in_date_agreement_check(
