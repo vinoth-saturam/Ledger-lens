@@ -375,6 +375,8 @@ def test_a_cap_holds_the_newest_filings_for_the_analyst(
     assert result.record.status == "ok", result.record.error
     assert len(result.outputs["file"].model_dump()["filed"]) == 10
     assert result.outputs["cap"].model_dump()["held"] > 0
+
+
 def test_graph_links_every_agreement_to_its_stores_and_retailer(
     data_dir: Path, tmp_path: Path
 ) -> None:
