@@ -16,6 +16,7 @@ Endpoints (JSON, CORS open for the local dev server):
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import threading
@@ -28,6 +29,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from usecase.run import load_usecase, run_usecase  # noqa: E402
+
+
+def load_env(path: Path) -> None:
+    """Read .env the way `make` does, so the model settings apply. Values already set win."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, sep, value = line.partition("=")
+        key, value = key.strip(), value.strip().strip("\"'")
+        if sep and key and not key.startswith("#") and value:
+            os.environ.setdefault(key, value)
+
+
+load_env(ROOT / ".env")
 
 USECASE = ROOT / "usecase" / "usecase.yaml"
 STEP_LINE = re.compile(r"^\[(\d+)/(\d+)\]\s+(\S+)\s+(\S+)\s+(\S+)\s*(.*)$")
