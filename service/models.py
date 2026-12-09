@@ -336,6 +336,8 @@ class Run(Base):
     settings_used: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     summary: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     agreements: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # While it runs: the steps this run will take, in order, and how each one ended so far
+    progress: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
 
 
 class RunStep(Base):

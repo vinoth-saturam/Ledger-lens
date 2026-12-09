@@ -297,7 +297,11 @@ def suggest(
     require(user, "admin", "analyst")
     with request.app.state.run_lock, request.app.state.sessions.begin() as db:
         use_case: UseCase = studio_api._need(db, useCase)
-        graph = studio.with_insights(config, use_case.spec.get("graph"))
+        graph = studio.with_insights(
+            config,
+            use_case.spec.get("graph"),
+            bool(use_case.spec.get("insightsOffered")),
+        )
         problems = studio.graph_problems(config, graph, full=False) if graph else []
         if problems:
             raise HTTPException(409, f"The flow can't run: {problems[0]}")

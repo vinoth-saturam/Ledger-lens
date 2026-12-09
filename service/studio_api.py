@@ -317,7 +317,11 @@ def test_run(
         raise HTTPException(404, "That step is not part of the pipeline")
     with request.app.state.run_lock, request.app.state.sessions.begin() as db:
         use_case = _need(db, useCase)
-        graph = studio.with_insights(config, use_case.spec.get("graph"))
+        graph = studio.with_insights(
+            config,
+            use_case.spec.get("graph"),
+            bool(use_case.spec.get("insightsOffered")),
+        )
         problems = studio.graph_problems(config, graph, full=False) if graph else []
         if until and graph and not problems:
             try:

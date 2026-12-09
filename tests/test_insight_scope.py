@@ -78,3 +78,28 @@ def test_the_run_is_told_only_the_canvas_areas(db: Session) -> None:
     assert len(settings["semantic"]["areas"]) == 1
     assert settings["semantic"]["areas"] == settings["proposals"]["areas"]
     assert "Promotion agreements" in settings["proposals"]["areas"][0]
+
+
+def test_only_the_canvas_areas_approved_kpis_are_computed(db: Session) -> None:
+    from service.models import Dataset, KpiProposalRow
+
+    dataset = Dataset(name="out2", as_of_date="2026-01-01", seed=1)
+    db.add(dataset)
+    db.flush()
+    for key, area in (
+        ("a", "commercial-finance/promotion-deductions"),
+        ("b", "key-account-management/store-execution"),
+    ):
+        db.add(
+            KpiProposalRow(
+                dataset_id=dataset.id, kpi_id=key, name=key, sql="SELECT 1 AS value",
+                area_key=area, status="approved",
+            )
+        )  # fmt: skip
+    db.flush()
+    scope = insights.canvas_scope(
+        {"area": "key-account-management", "subjects": ["store-execution"]}
+    )
+    approved = insights.run_settings(db, dataset, scope=scope)["approved"]["approved"]
+    assert len(approved) == 1 and '"id": "b"' in approved[0]
+    assert len(insights.run_settings(db, dataset)["approved"]["approved"]) == 2

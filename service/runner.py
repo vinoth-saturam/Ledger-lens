@@ -55,7 +55,7 @@ from service.warehouse import Warehouse
 from usecase.run import RunResult, run_usecase
 
 logger = logging.getLogger("shelfguard.runner")
-_STEP_LINE = re.compile(r"^\[(\d+)/(\d+)\] (\S+)")
+_STEP_LINE = re.compile(r"^\[(\d+)/(\d+)\] (\S+)\s+\S+\s+(\S+)")
 HISTORY_FILE = "dispute_history.csv"
 MAX_DECISIONS = 200
 SAMPLE_ITEMS = 3
@@ -71,10 +71,10 @@ KPI_TABLES: tuple[
 )
 
 
-def studio_graph(config: Config, graph: Any) -> Any:
+def studio_graph(config: Config, graph: Any, offered: bool = False) -> Any:
     from service import studio as studio_module
 
-    return studio_module.with_insights(config, graph)
+    return studio_module.with_insights(config, graph, offered)
 
 
 def _insight_steps() -> list[dict[str, Any]]:
@@ -215,7 +215,11 @@ class Runner:
             if use_case is not None:
                 spec["steps"] = [*spec["steps"], *_insight_steps()]
             canvas = (
-                studio_graph(self.config, use_case.spec.get("graph"))
+                studio_graph(
+                    self.config,
+                    use_case.spec.get("graph"),
+                    bool(use_case.spec.get("insightsOffered")),
+                )
                 if use_case
                 else None
             )
@@ -281,11 +285,19 @@ class Runner:
         lines: list[str] = [flow_note] if flow_note else []
         step_ids = [s["id"] for s in spec["steps"]]
 
+        ended: dict[str, str] = {}
+        with self.sessions.begin() as db:
+            started = db.get(Run, run_id)
+            if started is not None:
+                # What this run will take, so the screens show every step waiting from the start
+                started.progress = {"plan": step_ids, "status": {}}
+
         def log(line: str) -> None:
             lines.append(line)
             match = _STEP_LINE.match(line)
             if match:
                 done = int(match.group(1))
+                ended[match.group(3)] = match.group(4)
                 with self.sessions.begin() as db:
                     current = db.get(Run, run_id)
                     if current is not None:
@@ -293,6 +305,7 @@ class Runner:
                         current.current_step = (
                             step_ids[done] if done < len(step_ids) else ""
                         )
+                        current.progress = {"plan": step_ids, "status": dict(ended)}
 
         tables: dict[str, list[dict[str, Any]]] = {}
         held: list[Store] = []
@@ -425,7 +438,11 @@ def warehouse_slug(dataset: str) -> str:
 def read_kpis(store: Store) -> dict[str, list[dict[str, Any]]]:
     """The KPI tables a run built. One that was never built is left out."""
     out: dict[str, list[dict[str, Any]]] = {}
+    built = set(store.tables())
     for name, _ in KPI_TABLES:
+        if name not in built:  # this canvas does not build it: not an error
+            logger.info("run built no %s", name)
+            continue
         try:
             out[name] = store.query(f"SELECT * FROM {name}")  # fixed names above
         except StoreError:

@@ -10,6 +10,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { allSubjectAreas, businessAreas } from "@/data/taxonomy";
 import { ownSubject } from "@/lib/catalog";
 import { activity, onActivity } from "@/lib/backend";
+import { useUseCase } from "@/lib/spec";
 import { insightsApi } from "@/lib/insights";
 import { showReport, useReportSection } from "@/lib/reportSection";
 import { ClientReport } from "./ClientReport";
@@ -19,31 +20,27 @@ export function ReportHub({ useCase, subjects, overview }: { useCase: number | u
   const section = useReportSection();
   const home = ownSubject();
   const [made, setMade] = useState<ReportSubject[]>([]);
-  const [withKpis, setWithKpis] = useState<{ id: string; name: string; areaName: string; areaKey: string; builtin: boolean }[]>([]);
-  // The Subject Areas created by hand, and the ones with an approved KPI (whichever area the use case is in): read again
-  // whenever this screen opens and whenever a run ends
+  const area = useUseCase().spec?.area;
+  // The Subject Areas added by hand to this canvas's Business Area: read again when this screen opens and when a run ends.
+  // Only this canvas's own Business Area and Subject Area(s) have a report here.
   const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}`);
   useEffect(() => {
     let live = true;
-    Promise.all([insightsApi.areas(), insightsApi.kpis()]).then(
-      ([r, k]) => {
+    insightsApi.areas().then(
+      (r) => {
         if (!live) return;
-        const approved = new Set(k.kpis.filter((x) => x.status === "approved").map((x) => x.areaKey));
         setMade(
-          r.areas.flatMap((a) =>
-            a.subjects.filter((s) => !s.builtin).map((s) => ({ id: `${a.key}/${s.key}`, name: s.name, areaName: a.name, areaKey: `${a.key}/${s.key}`, problem: s.problem, tables: s.tables, own: true })),
-          ),
+          r.areas
+            .filter((a) => !area || a.key === area)
+            .flatMap((a) =>
+              a.subjects.filter((s) => !s.builtin).map((s) => ({ id: `${a.key}/${s.key}`, name: s.name, areaName: a.name, areaKey: `${a.key}/${s.key}`, problem: s.problem, tables: s.tables, own: true })),
+            ),
         );
-        setWithKpis(r.areas.flatMap((a) => a.subjects.filter((s) => s.builtin && approved.has(`${a.key}/${s.key}`)).map((s) => ({ id: s.key, name: s.name, areaName: a.name, areaKey: `${a.key}/${s.key}`, builtin: true }))));
       },
-      () => {
-        if (!live) return;
-        setMade([]);
-        setWithKpis([]);
-      },
+      () => live && setMade([]),
     );
     return () => void (live = false);
-  }, [stamp]);
+  }, [stamp, area]);
 
   const named = (id: string): ReportSubject | undefined => {
     const s = allSubjectAreas.find((x) => x.id === id);
@@ -52,9 +49,7 @@ export function ReportHub({ useCase, subjects, overview }: { useCase: number | u
   };
   const picked = subjects.map(named).filter((s): s is ReportSubject => !!s);
   const first = picked.length ? picked : [named(home)].filter((s): s is ReportSubject => !!s);
-  // A Subject Area with an approved KPI has its report even when the use case is in another one
-  const extra = withKpis.filter((w) => !first.some((f) => f.id === w.id)).map((w): ReportSubject => ({ ...named(w.id), id: w.id, name: w.name, areaName: w.areaName, areaKey: w.areaKey }));
-  const list = [...first, ...extra, ...made.filter((m) => !first.some((f) => f.id === m.id))];
+  const list = [...first, ...made.filter((m) => !first.some((f) => f.id === m.id))];
 
   // A report id (the library opens "ledger" or "agreements") opens the Subject Area that holds it
   const open = list.find((s) => s.id === section) ?? list.find((s) => (s.reports ?? []).some((r) => r.id === section)) ?? list.find((s) => s.id === home) ?? list[0];

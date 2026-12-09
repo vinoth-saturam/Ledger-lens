@@ -156,6 +156,49 @@ def test_a_card_taken_off_the_canvas_stays_off(world: dict[str, Any]) -> None:
     assert not (keep & shown)
 
 
+def test_a_run_reports_its_plan_and_how_each_step_ended(world: dict[str, Any]) -> None:
+    """The screens show every step waiting, then running, then done: the run says which steps
+    it takes, in order, and how each one ended."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": catalog["graph"], "createdAt": 3,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", run["errors"]
+    assert run["plan"][:3] == ["load", "parse", "extract"]
+    assert set(run["ended"]) == set(run["plan"])
+    assert set(run["ended"].values()) == {"ok"}
+
+
+def test_a_run_takes_only_the_cards_on_the_canvas(world: dict[str, Any]) -> None:
+    """A card taken off the canvas does not run: what is drawn is what runs."""
+    admin, analyst = world["admin"], world["analyst"]
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    off = {"sg-semantic", "sg-proposals", "sg-approved"}
+    gone = {n["id"] for n in graph["nodes"] if n["type"] in off}
+    drawn = {
+        "nodes": [n for n in graph["nodes"] if n["id"] not in gone],
+        "edges": [
+            e for e in graph["edges"] if e["from"] not in gone and e["to"] not in gone
+        ],
+    }
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": drawn, "createdAt": 4,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", run["errors"]
+    assert not {"semantic", "proposals", "approved"} & set(run["plan"])
+
+
 def test_core_blocks_are_offered_to_any_flow(world: dict[str, Any]) -> None:
     """blocks/layers.yaml's core blocks reach the Studio as block types the shipped flow does not use."""
     catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]

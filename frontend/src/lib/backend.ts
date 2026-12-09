@@ -36,6 +36,9 @@ export type ServerRun = {
   state: "queued" | "running" | "ok" | "failed";
   stepsDone: number;
   current: string;
+  /** The steps this run takes, in order, and how each ended so far (ok, failed, skipped) */
+  plan?: string[];
+  ended?: Record<string, string>;
   steps: Record<string, { status: string; ms: number; error: string }>;
   ms: number;
   errors: string[];
@@ -78,6 +81,8 @@ export type RunLine = {
   stepsDone: number;
   stepsTotal: number;
   current: string;
+  plan?: string[];
+  ended?: Record<string, string>;
   untilStep: string;
   errors: string[];
   deductions: number;

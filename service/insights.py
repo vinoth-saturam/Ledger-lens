@@ -394,10 +394,9 @@ def run_settings(
             select(KpiProposalRow).where(KpiProposalRow.dataset_id == dataset.id)
         )
     )
-    areas = [
-        json.dumps({k: v for k, v in a.items() if k != "key"})
-        for a in area_scopes(db, scope)
-    ]
+    found = area_scopes(db, scope)
+    served = {a["key"] for a in found}
+    areas = [json.dumps({k: v for k, v in a.items() if k != "key"}) for a in found]
     saved = latest_semantic(db, dataset.id)
     draft = saved.draft if saved is not None else {}
     return {
@@ -414,7 +413,14 @@ def run_settings(
             "skip_agent_for": str(draft.get("agent_for", "")),
             "force_agent": force_agent,
         },
-        "approved": {"approved": [kpi_json(k) for k in kpis if k.status == "approved"]},
+        # Only the KPIs approved for this canvas's Business Area and Subject Area(s)
+        "approved": {
+            "approved": [
+                kpi_json(k)
+                for k in kpis
+                if k.status == "approved" and (scope is None or k.area_key in served)
+            ]
+        },
     }
 
 

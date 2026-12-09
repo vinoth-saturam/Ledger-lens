@@ -140,11 +140,13 @@ def all_step_ids(config: Config) -> list[str]:
 
 
 def with_insights(
-    config: Config, graph: dict[str, Any] | None
+    config: Config, graph: dict[str, Any] | None, offered: bool = False
 ) -> dict[str, Any] | None:
     """A saved canvas drawn before the insight steps existed gets their three cards, branching off
     the KPI step. A canvas that already has them, or has no KPI step, is returned as it is."""
-    if not graph:
+    if (
+        not graph or offered
+    ):  # offered: the person has had the cards; what is drawn is what runs
         return graph
     nodes = list(graph.get("nodes", []))
     types = {n.get("type") for n in nodes}
@@ -690,6 +692,8 @@ def test_run(db: Session, run: Run, number: int) -> dict[str, Any]:
         "state": run.status,
         "stepsDone": run.steps_done,
         "current": run.current_step,
+        "plan": run.progress.get("plan", []),
+        "ended": run.progress.get("status", {}),
         "steps": steps,
         "ms": int(run.runtime_s * 1000),
         "errors": run.errors,
@@ -1068,6 +1072,8 @@ def run_line(run: Run) -> dict[str, Any]:
     filed, amount = _count(run.summary, "auto_filed")
     held, _ = _count(run.summary, "analyst")
     return {
+        "plan": run.progress.get("plan", []),
+        "ended": run.progress.get("status", {}),
         "id": run.id,
         "mode": run.mode,
         "state": run.status,
