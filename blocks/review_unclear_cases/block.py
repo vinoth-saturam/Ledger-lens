@@ -21,7 +21,7 @@ from contract.agent import Agent
 from contract.block import Block, BlockContext, BlockResult
 from contract.graph import Graph, GraphFile
 
-from .context import CompactingModel, dossier
+from .context import CompactingModel, DeadlineModel, dossier
 from .tools import CallGuard, Policy, Scope, build_tools
 
 EvidenceSource = Literal["deductions", "visits", "stores", "agreements"]
@@ -128,6 +128,8 @@ class ReviewUnclearCasesSettings(BaseModel):
     context_mode: Literal["ondemand", "compact", "upfront"] = "ondemand"
     keep_results: int = 2
     summary_chars: int = 240
+    max_seconds: float = 120.0
+    guardrails: bool = True
 
 
 class OverrideProposal(BaseModel):
@@ -350,6 +352,7 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
                     guard,
                     max_rows=settings.max_rows,
                     policy=policy,
+                    guardrails=settings.guardrails,
                 )
                 brief = case_text(f, matches.get(did), row, ctx)
                 if settings.context_mode == "upfront":
@@ -363,8 +366,9 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
                     if settings.context_mode == "compact"
                     else ctx.model
                 )
+                timed = DeadlineModel(model, seconds=settings.max_seconds)
                 agent: Agent[CaseAnswer] = Agent(
-                    model,
+                    timed,
                     system=system,
                     tools=tools,
                     answer_model=CaseAnswer,
@@ -382,6 +386,12 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
                             did,
                             "AGENT_UNDECIDED",
                             f"the agent used all {settings.max_steps} steps without an answer",
+                        )
+                    elif timed.expired:
+                        hand_off(
+                            did,
+                            "AGENT_UNDECIDED",
+                            f"the case passed its {settings.max_seconds:.0f} s limit",
                         )
                     else:
                         fallbacks += 1

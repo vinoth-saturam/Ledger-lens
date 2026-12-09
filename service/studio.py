@@ -1,0 +1,1024 @@
+"""The backend's side of the Studio: real data in the shapes the screens already use.
+
+catalog   what the Studio offers: the business area, the blocks (one per pipeline step),
+          and the flow on the canvas, read from usecase.yaml and the manifests
+runs      test, sandbox and live runs as the Runs screen lists them
+report    figures, breakdowns and the cases waiting for a person, from the latest run
+pages     what the rail's pages list: use cases, one step's last run, monitoring, set-up
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import os
+from collections.abc import Callable
+from decimal import Decimal
+from typing import Any
+
+import yaml
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from service import catalog, notify
+from service.config import LOCKED_SETTINGS, ROOT, Config
+from service.models import (
+    AuditEntry,
+    Case,
+    Dataset,
+    Dispute,
+    Notification,
+    Run,
+    RunFinding,
+    RunStep,
+    UseCase,
+    User,
+)
+from service.readiness import app_config
+
+PREFIX = "sg-"
+QUEUE = "sg-queue"
+SCHEDULES = (
+    "On demand",
+    "Every Monday, 07:00",
+    "Every weekday, 07:00",
+    "First of the month, 07:00",
+)
+COLUMN_W = 376  # COL_W in the front end
+ROW_H = 220
+# The canvas columns of a Process Automation use case: Sense, Check, Approve, Act.
+COLUMNS = (
+    ("load", "parse", "extract", "agreements", "graph", "notes", "kpis"),
+    ("match", "refs", "rules", "agent", "final", "verify"),
+    ("route",),
+    ("cap", "file", "rollback", "outcomes"),
+)
+AREA_ID = "commercial-finance"
+SUBJECT_ID = "promotion-deductions"
+KAM_AREA_ID = "key-account-management"
+ACCOUNT_MANAGER = "Key account manager"
+TITLE = "ShelfGuard: dispute unearned promotion deductions"
+GOAL = (
+    "Check every retailer promotion deduction against its signed agreement and the "
+    "proof that the promotion ran, and dispute the ones that were not earned."
+)
+KPIS = ("Deducted", "Disputable", "Auto-filed", "Held")
+ONTOLOGY = ROOT / "graph" / "ontology.yaml"
+# What each report is called on screen; service/reports.py builds them.
+REPORT_TITLES = {
+    "retailers": "Retailer scorecard",
+    "queue": "Analyst queue",
+    "ledger": "Dispute ledger",
+    "compliance": "Store compliance",
+    "agreements": "Agreement register",
+    "sales": "Promotion sales lift",
+}
+APPROVER = "Deductions analyst"
+
+
+# --- the catalog and the flow ---------------------------------------------------------
+
+
+def _field(key: str, description: str, default: Any) -> dict[str, Any] | None:
+    """A block setting as the properties panel edits it. Empty means the default."""
+    if isinstance(default, dict) or (
+        isinstance(default, list) and any(not isinstance(v, str) for v in default)
+    ):
+        return None
+    label = key.replace("_", " ").capitalize()
+    shown = ", ".join(default) if isinstance(default, list) else default
+    shown = (
+        "not set"
+        if shown in (None, "")
+        else str(shown).lower()
+        if isinstance(shown, bool)
+        else str(shown)
+    )
+    if len(shown) > 80:
+        shown = shown[:77] + "..."
+    field: dict[str, Any] = {
+        "key": key,
+        "label": label,
+        "hint": f"{description} Default: {shown}.",
+    }
+    if isinstance(default, bool):
+        return {
+            **field,
+            "type": "select",
+            "options": ["true", "false"],
+            "placeholder": "Default",
+        }
+    if isinstance(default, int | float):
+        return {**field, "type": "number", "min": 0}
+    if isinstance(default, list):
+        return {**field, "type": "tags", "placeholder": "Default list"}
+    return {**field, "type": "text", "placeholder": "Default"}
+
+
+def _sentence(text: str) -> str:
+    head = " ".join(text.split()).split(". ")[0]
+    return head if head.endswith(".") else head + "."
+
+
+def pipeline_steps(config: Config) -> list[str]:
+    return [s.id for s in catalog.usecase(config).steps if s.block]
+
+
+def kpi_definitions() -> dict[str, list[dict[str, str]]]:
+    """The KPI definitions as graph/ontology.yaml words them."""
+    ontology = yaml.safe_load(ONTOLOGY.read_text("utf-8"))
+    return {
+        "report": [{"id": k, **v} for k, v in ontology["report_kpis"].items()],
+        "run": [{"id": k, **v} for k, v in ontology["run_kpis"].items()],
+        "areas": [{"id": k, **v} for k, v in ontology["area_kpis"].items()],
+    }
+
+
+def upstream(spec: Any) -> dict[str, list[str]]:
+    """For each step, every step that must run before it, in run order. A step needs the
+    steps whose output it reads (`$id.field` in its inputs), and so on back. Every step
+    also needs `load`, because blocks read the clean tables it builds."""
+    order = [s.id for s in spec.steps if s.block]
+    direct = {
+        s.id: {
+            ref
+            for value in s.inputs.values()
+            if isinstance(value, str) and value.startswith("$")
+            for ref in [value[1:].split(".")[0]]
+        }
+        for s in spec.steps
+        if s.block
+    }  # fmt: skip
+
+    def closure(step: str) -> set[str]:
+        seen: set[str] = set()
+        todo = [*direct.get(step, ()), *(["load"] if step != "load" else [])]
+        while todo:
+            found = todo.pop()
+            if found not in seen and found != step:
+                seen.add(found)
+                todo.extend(direct.get(found, ()))
+        return seen
+
+    return {s: [o for o in order if o in closure(s)] for s in order}
+
+
+def business_areas(
+    blocks: list[dict[str, str]], needs: dict[str, list[str]] | None = None
+) -> list[dict[str, Any]]:
+    """The statement's two users, and the data each looks at. One use case and one
+    pipeline: a subject area is a view of it, with its tables, steps and reports. The
+    first subject area is the whole pipeline.
+
+    A subject area lists the steps that make its figures (`blocks`) and, apart, the steps
+    that must run before them (`needs`), worked out from how the steps are wired."""
+    names = {k["id"]: k["name"] for k in kpi_definitions()["areas"]}
+    needs = needs or {}
+
+    def subject(
+        id_: str,
+        name: str,
+        tables: tuple[str, ...],
+        kpis: tuple[str, ...],
+        steps: tuple[str, ...],
+        reports: tuple[str, ...],
+    ) -> dict[str, Any]:
+        wanted = {PREFIX + s for s in steps}
+        before = {s for step in steps for s in needs.get(step, [])} - set(steps)
+        first = {PREFIX + s for s in before}
+        return {
+            "id": id_,
+            "name": name,
+            "goldTables": [f"raw.{t}" for t in tables],
+            "kpis": [names.get(k, k) for k in kpis],
+            "blocks": [b for b in blocks if not steps or b["id"] in wanted],
+            "needs": [b for b in blocks if b["id"] in first],
+            "reports": [{"id": r, "title": REPORT_TITLES[r]} for r in reports],
+        }
+
+    return [
+        {
+            "id": AREA_ID,
+            "name": "Commercial finance",
+            "approverRole": APPROVER,
+            "breakdowns": ["retailer", "reason"],
+            "subjects": [
+                subject(
+                    SUBJECT_ID, "Promotion deductions",
+                    ("deductions", "visits", "sales_weekly", "stores"), KPIS,
+                    (), ("retailers", "queue"),
+                ),
+                subject(
+                    "dispute-recovery", "Dispute recovery",
+                    ("deductions", "retailers"),
+                    ("disputes_filed", "amount_filed", "cases_waiting"),
+                    ("route", "cap", "file", "rollback", "outcomes"),
+                    ("ledger", "queue"),
+                ),
+            ],
+        },
+        {
+            "id": KAM_AREA_ID,
+            "name": "Key account management",
+            "approverRole": ACCOUNT_MANAGER,
+            "breakdowns": ["retailer", "mechanic"],
+            "subjects": [
+                subject(
+                    "promotion-agreements", "Promotion agreements",
+                    ("agreements", "retailers", "stores", "products"),
+                    ("agreements", "amended_agreements"),
+                    ("parse", "extract", "agreements"),
+                    ("agreements",),
+                ),
+                subject(
+                    "store-execution", "Store execution",
+                    ("visits", "stores"),
+                    ("compliance",),
+                    ("notes", "kpis"),
+                    ("compliance",),
+                ),
+                subject(
+                    "sales-performance", "Sales performance",
+                    ("sales_weekly", "products", "stores"),
+                    ("sales_lift",),
+                    ("kpis",),
+                    ("sales",),
+                ),
+            ],
+        },
+    ]  # fmt: skip
+
+
+def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
+    flow = catalog.flow(db, config)
+    spec = catalog.usecase(config)
+    block_types: dict[str, dict[str, Any]] = {
+        "trigger": {
+            "kind": "trigger",
+            "title": "Trigger",
+            "description": "Starts a run",
+            "fields": [
+                {"key": "when", "label": "When it runs", "type": "select",
+                 "options": list(SCHEDULES), "required": True,
+                 "placeholder": "Choose a schedule"},
+                {"key": "notify", "label": "Email these people", "type": "tags",
+                 "placeholder": "name@company.com, then Enter",
+                 "hint": "Told when a live run ends. Empty: no email."},
+                {"key": "notify_on", "label": "Email them", "type": "select",
+                 "options": list(notify.WHEN), "placeholder": notify.WHEN[0]},
+            ],
+        },
+        QUEUE: {
+            "kind": "approval",
+            "title": "Analyst queue",
+            "description": "Held cases wait for a person: over the filing limit, no agreement, "
+            "not enough evidence, or undecided. Filings within the limit never wait.",
+            "fields": [
+                {"key": "approver", "label": "Who decides", "type": "text",
+                 "required": True, "placeholder": "Name or role"},
+            ],
+        },
+    }  # fmt: skip
+    outputs: dict[str, dict[str, list[str]]] = {}
+    subject_blocks = []
+    for step in flow["steps"]:
+        type_ = PREFIX + step["id"]
+        kind = "ai" if step["kind"] in ("agent", "ai") else step["kind"]
+        fields = [
+            f
+            for s in step["settings"]
+            if s["key"] not in LOCKED_SETTINGS
+            and (f := _field(s["key"], s["description"], s["default"])) is not None
+        ]
+        block_types[type_] = {
+            "kind": kind,
+            "title": step["title"],
+            "description": _sentence(step["description"]),
+            "fields": fields,
+        }
+        outputs[type_] = {
+            o["name"]: [o["type"], o["description"]] for o in step["outputs"]
+        }
+        subject_blocks.append(
+            {
+                "id": type_,
+                "name": step["title"],
+                "type": {"ai": "ai", "check": "check"}.get(kind, "read"),
+                "description": _sentence(step["description"]),
+            }
+        )
+
+    nodes: list[dict[str, Any]] = [
+        {"id": "trigger", "type": "trigger", "column": 0, "row": 0,
+         "config": {"when": "On demand"}}
+    ]  # fmt: skip
+    for column, ids in enumerate(COLUMNS, start=1):
+        for row, step_id in enumerate(ids):
+            nodes.append(
+                {"id": step_id, "type": PREFIX + step_id, "column": column, "row": row,
+                 "config": {}}
+            )  # fmt: skip
+    nodes.append(
+        {"id": "queue", "type": QUEUE, "column": 3, "row": 1,
+         "config": {"approver": APPROVER}}
+    )  # fmt: skip
+    placed = {n["id"] for n in nodes}
+    order = [s.id for s in spec.steps if s.block and s.id in placed]
+    chain = ["trigger", *order]
+    edges = [{"from": a, "to": b} for a, b in zip(chain, chain[1:], strict=False)]
+    edges.append({"from": "route", "to": "queue"})
+    graph = {
+        "nodes": [
+            {
+                "id": n["id"],
+                "type": n["type"],
+                "title": block_types[n["type"]]["title"],
+                "description": block_types[n["type"]]["description"],
+                "x": n["column"] * COLUMN_W,
+                "y": 40 + n["row"] * ROW_H,
+                "config": n["config"],
+            }
+            for n in nodes
+        ],
+        "edges": [
+            {"id": f"e-{e['from']}-{e['to']}", "port": "out", **e} for e in edges
+        ],
+    }
+
+    app = app_config(db)
+    dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    limit = dataset.filing_limit if dataset else None
+    limit_text = f"INR {limit:,.0f}" if limit is not None else "the limit in meta.json"
+    return {
+        "industry": "CPG",
+        "areas": business_areas(subject_blocks, upstream(spec)),
+        "blockTypes": block_types,
+        "queueType": QUEUE,
+        "outputs": outputs,
+        "graph": graph,
+        "useCase": {"title": TITLE, "goal": GOAL},
+        "kpis": [{"id": k.lower().replace(" ", "_"), "title": k} for k in KPIS],
+        "kpiDefinitions": kpi_definitions(),
+        "intake": {
+            "goal": GOAL,
+            "action": "Writes an evidence pack to the outbox and records the dispute in the ledger",
+            "changeLimit": f"A dispute is filed automatically only up to {limit_text}, and only "
+            "when the finding is invalid or partial",
+            "guardrails": [
+                "A valid deduction is never filed",
+                "Every filing cites its agreements",
+                "Unclear cases go to the analyst",
+                "Dispute packs stay on this machine",
+            ],
+            "rollback": "Withdraw the dispute in the ledger; each filing records how to undo it.",
+        },
+        "dataset": None
+        if dataset is None
+        else {
+            "name": dataset.name,
+            "asOf": dataset.as_of_date,
+            "rows": dataset.row_counts,
+            "limit": None if limit is None else float(limit),
+        },
+    }  # fmt: skip
+
+
+# --- the canvas as the pipeline's configuration ---------------------------------------
+
+
+def graph_problems(config: Config, graph: dict[str, Any] | None) -> list[str]:
+    """What stops the canvas standing for the pipeline: every step must be on it."""
+    if not graph:
+        return ["the flow is empty"]
+    on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
+    missing = [s for s in pipeline_steps(config) if PREFIX + s not in on]
+    if missing:
+        titles = ", ".join(catalog.STEP_INFO.get(s, ("", s))[1] for s in missing[:3])
+        more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
+        return [f"these steps are off or missing: {titles}{more}"]
+    return []
+
+
+def graph_settings(
+    config: Config, graph: dict[str, Any] | None
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """The settings typed into the properties panel, checked against each block."""
+    found: dict[str, dict[str, Any]] = {}
+    problems: list[str] = []
+    steps = set(pipeline_steps(config))
+    for node in (graph or {}).get("nodes", []):
+        type_ = str(node.get("type", ""))
+        step_id = type_.removeprefix(PREFIX)
+        if not type_.startswith(PREFIX) or step_id not in steps:
+            continue
+        values = {
+            k: v
+            for k, v in (node.get("config") or {}).items()
+            if v not in (None, "", []) and k not in LOCKED_SETTINGS
+        }
+        if not values:
+            continue
+        try:
+            found[step_id] = catalog.check_settings(config, step_id, values)
+        except (LookupError, ValueError) as exc:
+            title = catalog.STEP_INFO.get(step_id, ("", step_id))[1]
+            problems.append(f"{title}: {str(exc).splitlines()[0]}")
+    return found, problems
+
+
+def schedule_of(graph: dict[str, Any] | None) -> str:
+    for node in (graph or {}).get("nodes", []):
+        if node.get("type") == "trigger":
+            return str((node.get("config") or {}).get("when") or "")
+    return ""
+
+
+def due_slot(schedule: str, now: dt.datetime) -> dt.datetime | None:
+    """The latest time at or before `now` the schedule asked for, or None."""
+    seven = now.replace(hour=7, minute=0, second=0, microsecond=0)
+    wanted: dict[str, Callable[[dt.datetime], bool]] = {
+        "Every Monday, 07:00": lambda d: d.weekday() == 0,
+        "Every weekday, 07:00": lambda d: d.weekday() < 5,
+        "First of the month, 07:00": lambda d: d.day == 1,
+    }
+    match = wanted.get(schedule)
+    if match is None:
+        return None
+    for back in range(32):
+        slot = seven - dt.timedelta(days=back)
+        if slot <= now and match(slot):
+            return slot
+    return None
+
+
+# --- runs -----------------------------------------------------------------------------
+
+
+def millis(value: dt.datetime | None) -> int:
+    if value is None:
+        return 0
+    if value.tzinfo is None:  # SQLite drops the zone
+        value = value.replace(tzinfo=dt.UTC)
+    return int(value.timestamp() * 1000)
+
+
+def test_run(db: Session, run: Run, number: int) -> dict[str, Any]:
+    steps = {
+        s.step_id: {"status": s.status, "ms": int(s.seconds * 1000), "error": s.error}
+        for s in db.scalars(select(RunStep).where(RunStep.run_id == run.id))
+    }
+    return {
+        "runId": run.id,
+        "n": number,
+        "startedAt": millis(run.created_at),
+        "state": run.status,
+        "stepsDone": run.steps_done,
+        "current": run.current_step,
+        "steps": steps,
+        "ms": int(run.runtime_s * 1000),
+        "errors": run.errors,
+    }
+
+
+def test_runs(
+    db: Session, use_case_id: int | None, limit: int = 10
+) -> list[dict[str, Any]]:
+    """Newest first, numbered from this use case's first test run."""
+    mine = (Run.mode == "test", Run.use_case_id == use_case_id)
+    total = db.scalar(select(func.count()).select_from(Run).where(*mine)) or 0
+    runs = db.scalars(select(Run).where(*mine).order_by(Run.id.desc()).limit(limit))
+    return [test_run(db, run, total - i) for i, run in enumerate(runs)]
+
+
+def _count(summary: dict[str, Any], route: str) -> tuple[int, float]:
+    for group in summary.get("by_route", []):
+        if group["key"] == route:
+            return group["count"], group["disputable"]
+    return 0, 0.0
+
+
+def inr(value: float | Decimal) -> str:
+    """Rupees with Indian digit grouping."""
+    whole = f"{round(float(value)):d}"
+    head, tail = whole[:-3], whole[-3:]
+    groups: list[str] = []
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return "₹" + ",".join([*([head] if head else []), *groups, tail])
+
+
+def scheduled_runs(
+    db: Session, use_case_id: int | None, mode: str, limit: int = 6
+) -> list[dict[str, Any]]:
+    """Sandbox and live runs: what each one filed (or would) and held."""
+    datasets = {d.id: d for d in db.scalars(select(Dataset))}
+    rows = []
+    for run in db.scalars(
+        select(Run)
+        .where(Run.mode == mode, Run.use_case_id == use_case_id)
+        .order_by(Run.id.desc())
+        .limit(limit)
+    ):
+        dataset = datasets.get(run.dataset_id)
+        filed, amount = _count(run.summary, "auto_filed")
+        held, _ = _count(run.summary, "analyst")
+        if run.status in ("queued", "running"):
+            status, note = (
+                "waiting",
+                f"Running: step {run.steps_done} of {run.steps_total}",
+            )
+        elif run.status != "ok":
+            status, note = "held", "; ".join(run.errors)[:200] or "The run failed"
+        else:
+            status = "waiting" if held else "passed"
+            if mode == "live":
+                packs = run.summary.get("packs_written", 0)
+                note = f"{packs} new disputes filed; {held} held for the analyst"
+            else:
+                note = f"Would file {filed} ({inr(amount)}); {held} would go to the analyst"
+        slot = run.created_at
+        if mode == "sandbox" and dataset and dataset.as_of_date:
+            slot = dt.datetime.fromisoformat(dataset.as_of_date).replace(tzinfo=dt.UTC)
+            note = f"{dataset.name}: {note}"
+        rows.append(
+            {
+                "id": str(run.id),
+                "slot": millis(slot),
+                "status": status,
+                "ms": int(run.runtime_s * 1000),
+                "note": note,
+            }
+        )
+    return rows
+
+
+# --- the report -----------------------------------------------------------------------
+
+
+def _bucket(period: str, day: dt.date) -> tuple[tuple[int, int], str]:
+    if period == "week":
+        year, week, _ = day.isocalendar()
+        return (year, week), f"W{week:02d}"
+    if period == "month":
+        return (day.year, day.month), day.strftime("%b")
+    quarter = (day.month - 1) // 3 + 1
+    return (day.year, quarter), f"Q{quarter} ’{day.year % 100}"
+
+
+def _ends(period: str, day: dt.date) -> dt.date:
+    """The last day of the bucket `day` falls in."""
+    if period == "week":
+        return day + dt.timedelta(days=6 - day.weekday())
+    month = day.month if period == "month" else (day.month - 1) // 3 * 3 + 3
+    after = dt.date(day.year + month // 12, month % 12 + 1, 1)
+    return after - dt.timedelta(days=1)
+
+
+def _measure(findings: list[RunFinding]) -> list[float]:
+    """The four KPIs of KPIS, for one set of findings."""
+    return [
+        float(sum((f.amount_deducted for f in findings), Decimal(0))),
+        float(sum((f.disputable_amount for f in findings), Decimal(0))),
+        float(sum(1 for f in findings if f.route == "auto_filed")),
+        float(sum(1 for f in findings if f.route == "analyst")),
+    ]
+
+
+def _breakdown(
+    by: str,
+    now: list[RunFinding],
+    before: list[RunFinding],
+    key: Callable[[RunFinding], str],
+) -> dict[str, Any]:
+    def totals(items: list[RunFinding]) -> dict[str, float]:
+        out: dict[str, float] = {}
+        for item in items:
+            if name := key(item):
+                out[name] = out.get(name, 0.0) + float(item.disputable_amount)
+        return out
+
+    current, previous = totals(now), totals(before)
+    top = sorted(current.items(), key=lambda kv: -kv[1])[:5]
+    return {
+        "by": by,
+        "kpi": KPIS[1],
+        "rows": [
+            {"label": name, "value": value, "before": previous.get(name, 0.0)}
+            for name, value in top
+            if value > 0
+        ],
+    }
+
+
+def _periods(
+    findings: list[RunFinding], retailers: dict[str, str], as_of: dt.date
+) -> dict[str, Any]:
+    """By the date deducted. A period still running at `as_of` is left out: it would
+    read as a fall that has not happened."""
+    out = {}
+    for period, points in (("week", 12), ("month", 12), ("quarter", 8)):
+        buckets: dict[tuple[int, int], tuple[str, list[RunFinding]]] = {}
+        for item in findings:
+            if _ends(period, item.deducted_on) > as_of:
+                continue
+            key, label = _bucket(period, item.deducted_on)
+            buckets.setdefault(key, (label, []))[1].append(item)
+        ordered = [buckets[k] for k in sorted(buckets)]
+        if not ordered:
+            continue
+        values = [_measure(items) for _, items in ordered]
+        shown = range(max(0, len(ordered) - points), len(ordered))
+        latest = ordered[-1][1]
+        earlier = ordered[-2][1] if len(ordered) > 1 else []
+        out[period] = {
+            "labels": [ordered[i][0] for i in shown],
+            "series": [[values[i][k] for i in shown] for k in range(len(KPIS))],
+            "compare": [
+                [values[max(i - 1, 0)][k] for i in shown] for k in range(len(KPIS))
+            ],
+            "breakdowns": [
+                b
+                for b in (
+                    _breakdown(
+                        "retailer", latest, earlier,
+                        lambda f: retailers.get(f.retailer_id, f.retailer_id),
+                    ),
+                    _breakdown(
+                        "reason", latest, earlier,
+                        lambda f: f.reason.replace("_", " "),
+                    ),
+                )
+                if b["rows"]
+            ],
+        }  # fmt: skip
+    return out
+
+
+def _retailers(config: Config, dataset: Dataset) -> dict[str, str]:
+    path = catalog.dataset_dir(config, dataset) / "retailers.csv"
+    if not path.is_file():
+        return {}
+    with path.open(encoding="utf-8", newline="") as handle:
+        return {r["retailer_id"]: r["name"] for r in csv.DictReader(handle)}
+
+
+HELD = {
+    "OVER_LIMIT": "over the filing limit",
+    "NO_AGREEMENT": "no agreement found",
+    "INSUFFICIENT_EVIDENCE": "not enough store visits",
+    "MATCH_UNCLEAR": "the agreement is unclear",
+    "TERMS_NEEDS_REVIEW": "the agreement's terms need review",
+    "AGENT_CAP": "over the agent's case cap",
+    "AGENT_UNDECIDED": "the agent could not decide",
+    "MODEL_ERROR": "the model could not be reached",
+    "EVIDENCE_CHECK_FAILED": "a citation did not check out",
+    "PER_RUN_CAP": "over the filings allowed per run",
+}
+
+
+def _decision(case: Case, finding: RunFinding, retailer: str) -> dict[str, Any]:
+    why = HELD.get(
+        case.exception, case.exception.replace("_", " ") or "held for review"
+    )
+    can_file = case.finding in ("invalid", "partial") and case.disputable_amount > 0
+    cited = ", ".join(finding.agreement_ids) or "no agreement"
+    reason = case.reason.replace("_", " ") or case.finding.replace("_", " ")
+    return {
+        "id": str(case.id),
+        "version": case.version,
+        "title": (
+            f"Dispute {inr(case.disputable_amount)} from {retailer} ({case.deduction_id})"
+            if can_file
+            else f"Review {inr(case.amount_deducted)} from {retailer} ({case.deduction_id})"
+        ),
+        "detail": f"{reason} · {cited} · {case.month} · held: {why}",
+        "impact": f"deducted {inr(case.amount_deducted)}",
+        "primary": "Approve" if can_file else "Ask for information",
+        "secondary": "Reject" if can_file else "Accept deduction",
+        "actions": ["file_dispute", "accept_deduction"]
+        if can_file
+        else ["request_info", "accept_deduction"],
+    }  # fmt: skip
+
+
+def latest_good_run(
+    db: Session, dataset_id: int, use_case_id: int | None
+) -> Run | None:
+    """The run the reports read: the newest finished one that went through every step."""
+    good = select(Run).where(
+        Run.dataset_id == dataset_id,
+        Run.status == "ok",
+        Run.use_case_id == use_case_id,
+        Run.mode != "step",
+    )
+    return db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
+
+
+def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
+    app = app_config(db)
+    dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    empty: dict[str, Any] = {
+        "source": None, "periods": {}, "narrative": [], "decisions": [], "waiting": 0,
+    }  # fmt: skip
+    if dataset is None:
+        return empty
+    run = latest_good_run(db, dataset.id, use_case_id)
+    if run is None:
+        return empty
+    findings = list(db.scalars(select(RunFinding).where(RunFinding.run_id == run.id)))
+    retailers = _retailers(config, dataset)
+
+    open_cases = select(Case).where(
+        Case.dataset_id == dataset.id, Case.status.in_(("open", "in_review"))
+    )
+    waiting = db.scalar(select(func.count()).select_from(open_cases.subquery())) or 0
+    decisions = []
+    for case in db.scalars(
+        open_cases.order_by(Case.disputable_amount.desc(), Case.amount_deducted.desc())
+        .limit(20)
+    ):  # fmt: skip
+        finding = db.get(RunFinding, case.finding_id)
+        if finding is not None:
+            name = retailers.get(case.retailer_id, case.retailer_id)
+            decisions.append(_decision(case, finding, name))
+
+    summary = run.summary
+    filed, amount = _count(summary, "auto_filed")
+    held, _ = _count(summary, "analyst")
+    ledger = db.execute(
+        select(func.count(), func.coalesce(func.sum(Dispute.amount), 0))
+        .join(Case, Case.id == Dispute.case_id)
+        .where(Case.dataset_id == dataset.id)
+    ).one()
+    narrative = [
+        f"{summary.get('deductions', 0)} deductions worth {inr(summary.get('deducted', 0))} "
+        f"were checked; {inr(summary.get('disputable', 0))} was not earned.",
+        f"{filed} disputes ({inr(amount)}) are within the filing limit and "
+        f"{held} cases go to the analyst.",
+    ]  # fmt: skip
+    if ledger[0]:
+        narrative.append(
+            f"The ledger holds {ledger[0]} disputes worth {inr(ledger[1])}; "
+            f"{waiting} cases are waiting for a person."
+        )
+    else:
+        narrative.append(
+            "Nothing has been filed yet: go live to file and open the queue."
+        )
+    return {
+        "source": {
+            "mode": run.mode,
+            "dataset": dataset.name,
+            "at": millis(run.finished_at),
+        },
+        "periods": _periods(
+            findings,
+            retailers,
+            dt.date.fromisoformat(dataset.as_of_date)
+            if dataset.as_of_date
+            else dt.date.today(),
+        ),
+        "narrative": narrative,
+        "decisions": decisions,
+        "waiting": waiting,
+    }
+
+
+def notices(
+    db: Session, config: Config, use_case: UseCase | None
+) -> list[dict[str, str]]:
+    use_case_id = use_case.id if use_case else None
+    data = report(db, config, use_case_id)
+    out = []
+    if data["waiting"]:
+        out.append(
+            {"id": f"queue-{data['waiting']}", "badge": "Queue",
+             "title": f"{data['waiting']} cases wait for a person",
+             "text": "Open Report to decide them.", "pattern": "grid"}
+        )  # fmt: skip
+    run = db.scalars(
+        select(Run)
+        .where(Run.use_case_id == use_case_id, Run.mode != "step")
+        .order_by(Run.id.desc())
+        .limit(1)
+    ).first()
+    if run is not None and run.status in ("ok", "failed"):
+        ok = run.status == "ok"
+        out.append(
+            {"id": f"run-{run.id}", "badge": "Run",
+             "title": f"The latest {run.mode} run {'finished' if ok else 'failed'}",
+             "text": data["narrative"][0] if ok and data["narrative"] else "; ".join(run.errors)[:160],
+             "pattern": "rays"}
+        )  # fmt: skip
+    if use_case is not None and not use_case.owner.strip():
+        out.append(
+            {"id": "owner", "badge": "Spec", "title": "The use case has no owner",
+             "text": "Add one before it can go live.", "pattern": "orbit"}
+        )  # fmt: skip
+    return out
+
+
+# --- the rail's pages -----------------------------------------------------------------
+
+
+def dataset_info(db: Session) -> dict[str, Any] | None:
+    app = app_config(db)
+    dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    if dataset is None:
+        return None
+    limit = dataset.filing_limit
+    return {
+        "id": dataset.id,
+        "name": dataset.name,
+        "asOf": dataset.as_of_date,
+        "rows": dataset.row_counts,
+        "limit": None if limit is None else float(limit),
+    }
+
+
+def latest_run(db: Session, use_case_id: int | None) -> dict[str, Any] | None:
+    """The newest run of any kind: what the screens report progress on."""
+    run = db.scalars(
+        select(Run)
+        .where(Run.use_case_id == use_case_id)
+        .order_by(Run.id.desc())
+        .limit(1)
+    ).first()
+    return None if run is None else run_line(run)
+
+
+def run_line(run: Run) -> dict[str, Any]:
+    filed, amount = _count(run.summary, "auto_filed")
+    held, _ = _count(run.summary, "analyst")
+    return {
+        "id": run.id,
+        "mode": run.mode,
+        "state": run.status,
+        "at": millis(run.created_at),
+        "ms": int(run.runtime_s * 1000),
+        "stepsDone": run.steps_done,
+        "stepsTotal": run.steps_total,
+        "current": run.current_step,
+        "untilStep": run.until_step,
+        "errors": run.errors,
+        "deductions": run.summary.get("deductions", 0),
+        "wouldFile": filed,
+        "wouldFileAmount": amount,
+        "filed": run.summary.get("packs_written", 0),
+        "held": held,
+        "modelCalls": run.model_calls,
+        "costUsd": float(run.cost_usd),
+        "model": run.model,
+    }
+
+
+def use_case_list(db: Session) -> list[dict[str, Any]]:
+    out = []
+    for item in db.scalars(select(UseCase).order_by(UseCase.id)):
+        spec = item.spec
+        last = db.scalars(
+            select(Run)
+            .where(Run.use_case_id == item.id, Run.mode != "step")
+            .order_by(Run.id.desc())
+            .limit(1)
+        ).first()
+        out.append(
+            {
+                "id": item.id,
+                "name": item.name or "Untitled use case",
+                "owner": item.owner,
+                "kind": str(spec.get("kind", "")),
+                "stage": str(spec.get("stage", "draft")),
+                "paused": bool(spec.get("paused", False)),
+                "schedule": schedule_of(spec.get("graph")),
+                "createdAt": millis(item.created_at),
+                "last": None if last is None else run_line(last),
+            }
+        )
+    return out
+
+
+def step_detail(db: Session, use_case_id: int, step_id: str) -> dict[str, Any] | None:
+    """What one step did the last time it ran for this use case."""
+    row = db.execute(
+        select(RunStep, Run)
+        .join(Run, Run.id == RunStep.run_id)
+        .where(Run.use_case_id == use_case_id, RunStep.step_id == step_id)
+        .order_by(Run.id.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    step, run = row
+    return {
+        "run": run_line(run),
+        "status": step.status,
+        "seconds": step.seconds,
+        "modelCalls": step.model_calls,
+        "costUsd": float(step.cost_usd),
+        "reads": step.reads,
+        "writes": step.writes[:20],
+        "writeCount": len(step.writes),
+        "notes": step.notes,
+        "decisions": step.decisions[:50],
+        "decisionCount": step.decision_count,
+        "error": step.error,
+        "output": step.output,
+    }
+
+
+def table_preview(
+    db: Session, config: Config, name: str, limit: int = 5
+) -> dict[str, Any] | None:
+    """The first rows of one table of the active dataset. Only the listed tables."""
+    app = app_config(db)
+    dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    if dataset is None or name not in dataset.row_counts:
+        return None
+    if name == "agreements":
+        folder = catalog.dataset_dir(config, dataset) / "agreements"
+        files = sorted(folder.glob("*.md"))[:limit]
+        return {
+            "name": name,
+            "total": dataset.row_counts[name],
+            "columns": ["file", "text"],
+            "rows": [
+                {"file": f.name, "text": f.read_text("utf-8")[:300]} for f in files
+            ],
+        }
+    path = catalog.dataset_dir(config, dataset) / f"{name}.csv"
+    if not path.is_file():
+        return None
+    with path.open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        rows = [row for _, row in zip(range(limit), reader, strict=False)]
+        columns = list(reader.fieldnames or [])
+    return {
+        "name": name,
+        "total": dataset.row_counts[name],
+        "columns": columns,
+        "rows": rows,
+    }
+
+
+def monitor(db: Session, with_audit: bool) -> dict[str, Any]:
+    names = {u.id: u.name for u in db.scalars(select(User))}
+    cases = {u.id: u.name for u in db.scalars(select(UseCase))}
+    runs = [
+        {**run_line(r), "useCase": cases.get(r.use_case_id or 0, ""),
+         "by": names.get(r.requested_by or 0, "schedule")}
+        for r in db.scalars(select(Run).order_by(Run.id.desc()).limit(30))
+    ]  # fmt: skip
+    notes = [
+        {"id": n.id, "at": millis(n.at), "to": n.recipients, "subject": n.subject,
+         "status": n.status, "detail": n.detail, "file": n.file}
+        for n in db.scalars(
+            select(Notification).order_by(Notification.id.desc()).limit(20)
+        )
+    ]  # fmt: skip
+    audit_rows = [
+        {"id": a.id, "at": millis(a.at), "by": names.get(a.user_id or 0, "system"),
+         "action": a.action, "entity": f"{a.entity} {a.entity_id}".strip()}
+        for a in db.scalars(
+            select(AuditEntry).order_by(AuditEntry.id.desc()).limit(40)
+        )
+    ] if with_audit else []  # fmt: skip
+    return {"runs": runs, "notifications": notes, "audit": audit_rows}
+
+
+def configure(db: Session, config: Config, is_admin: bool) -> dict[str, Any]:
+    """How this installation is set up. Never a password or a key."""
+    app = app_config(db)
+    email = config.email
+    provider = os.environ.get("MODEL_PROVIDER", "").strip()
+    return {
+        "datasets": [
+            {
+                "id": d.id,
+                "name": d.name,
+                "asOf": d.as_of_date,
+                "rows": d.row_counts,
+                "limit": None if d.filing_limit is None else float(d.filing_limit),
+                "active": d.id == app.active_dataset_id,
+            }
+            for d in db.scalars(select(Dataset).order_by(Dataset.name))
+            if d.available
+        ],  # fmt: skip
+        "model": f"{provider}:{os.environ.get('MODEL_ID', '')}" if provider else "",
+        "email": {
+            "mode": email.mode,
+            "host": email.host,
+            "port": email.port,
+            "sender": email.sender,
+            "allow": list(email.allow),
+            "hasPassword": bool(email.password),
+        },
+        "signIn": config.sign_in,
+        "users": [
+            {"name": u.name, "email": u.email, "role": u.role, "active": u.active}
+            for u in db.scalars(select(User).order_by(User.id))
+        ]
+        if is_admin
+        else [],
+    }

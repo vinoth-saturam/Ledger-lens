@@ -13,7 +13,7 @@ Gradient-2026/
 ├── Makefile                     setup · check · data · eval · demo                          exists (organisers)
 ├── pyproject.toml  uv.lock      dependencies (uv); P7 adds rapidfuzz and a `demo` group      exists
 ├── .env.example                 model variables only; real keys in .env (git-ignored)        exists
-├── .github/workflows/check.yml  CI: make check offline on every pull request            P6   planned
+├── .github/workflows/check.yml  CI: make check offline on every pull request            P6   exists
 │
 ├── contract/                    organisers' block contract: NEVER changed                    exists
 │
@@ -74,12 +74,16 @@ Gradient-2026/
 │   └── experiments/             matching/ injection/ permissions/ context/ tracing/      R2, T1–T5 stub
 │                                search/ : one per comparison, each writes a table
 │
-├── demo/                        the analyst workbench (any framework allowed here)      W1–W3
-│   ├── README.md                how to run it                                                 exists
-│   ├── workbench/               queue, case view, filed packs, ledger, retailer, health, W1, W2, W5 stub
-│   │                            next-month run and dispute_history.csv export
-│   ├── import/                  real export → DATA_DIR layout (column mapping)           W6   planned
-│   └── mcp_server/              backup technique: agent tools over MCP                   T6   planned
+├── demo/                        command-line demo notes                                  W3
+│   └── README.md                how to run it                                                 exists
+│
+├── service/                     web app API (FastAPI) and the app database; README.md         exists
+│   ├── api.py, main.py          routes, sign-in, roles
+│   ├── runner.py, catalog.py    runs the use case; reads the flow, manifests and datasets
+│   ├── cases.py, readiness.py   analyst queue and ledger rules; lifecycle checks
+│   ├── models.py, migrations/   PostgreSQL schema (Alembic)
+│   └── setup_db.sh, manage.py   one-time database and user setup
+├── frontend/                    web screens (React, affectUI): Optimization studio            exists
 │
 ├── tests/                       organisers' contract tests + our end-to-end smoke test (R6)   exists
 ├── examples/sample_reviews/     organisers' worked sample (read its blocks first)             exists
@@ -125,7 +129,9 @@ Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras 
 | A model call | a `model` or `agent` block, through `ctx.model` | any other block; any client library |
 | Generator code and text pools | `data/gen/`, `data/templates/` | `blocks/` |
 | Generated data | `data/out/` (git-ignored) | anywhere committed |
-| The answer key | `data/out/<seed>/_key/` | read by any block or the workbench |
+| The answer key | `data/out/<seed>/_key/` | read by any block or any front end |
 | Experiments and with/without runs | `research/experiments/` | `blocks/` |
-| UI, frameworks, MCP server | `demo/` | `blocks/` |
+| The web app | `frontend/`, `service/` | `blocks/`; it holds no finding, amount or route logic |
+| Demo notes, frameworks, MCP server | `demo/` | `blocks/` |
+| A database client | `service/` only | `blocks/`, `usecase/`, `research/` |
 | Secrets | `.env` | code, data, notes, docs |

@@ -37,6 +37,18 @@ Share of the 100 hand-matched deductions with the right agreement. For C and D, 
 
 On all 600 clean deductions, exact keys get 600 of 600 right and fuzzy alone 75%. Fuzzy alone would wrongly dispute 127 of the 455 valid deductions. With the hybrid, the full pass test on seed 42 is: right agreements 585 of 585, right finding, reason and amount 120 of 120, planted cases filed automatically 110 of 120, valid deductions filed automatically 0.
 
+## How matching errors flow into findings
+
+All 600 deductions, no model. Each cell is normal text / typing errors. This is the full-data view behind the hand-100 table above.
+
+| Method | Planted invalid and partial found right (of 120) | Valid found invalid or partial (of 455) | Valid held for the analyst (of 455) |
+|---|---|---|---|
+| A exact keys | 120 / 100 | 0 / 2 | 0 / 0 |
+| B fuzzy | 106 / 73 | 0 / 2 | 127 / 199 |
+| D hybrid (model off) | 119 / 99 | 0 / 2 | 13 / 39 |
+
+A wrong or missing match mostly costs analyst time and lost recoveries. The dangerous case, a valid deduction found invalid, is 0 on clean text and 2 of 455 with typing errors for every method. The effect of the model methods on findings across all 600 is not measured.
+
 ## Decision
 
 We use D, the hybrid. It is the only method that is both close to the best accuracy and never wrongly disputes a valid deduction, and it asks the model about about 6 of 100 cases. Exact keys alone are perfect on clean data, so on data like seed 42 the model adds little. Its job is the typing-error cases, where exact keys fall to 91% and the hybrid recovers part of that gap.
@@ -45,14 +57,36 @@ We would choose differently in two cases. If ids are known to be clean and compl
 
 The hybrid is the setting in `usecase.yaml`. The 10 planted cases we do not file are over the ₹2,00,000 limit and go to the analyst on purpose.
 
+## The pipeline on this choice
+
+Seeds 42, 7, 123 and 2026 gave the same result each: agreement ids 100% (need 90%); planted finding, reason and amount 120/120 (need 85%); filed automatically and right 110/120, 91.7% (need 60%); valid filed automatically 0; filings with supporting evidence 110/110. A run on this data makes no model calls (cost $0) and no case hits the agent cap, step cap or time limit.
+
+## Techniques (with and without)
+
+Details and limits are in `research/scorecard.md`.
+
+| Technique | Without | With |
+|---|---|---|
+| T1 injection guardrails, reference text (14 attacks, scripted model that obeys them) | 10 succeed | 0 succeed |
+| T1 screen on rep notes reaching the agent (12 attacks) | 12 reach the model | 9 reach it |
+| T1 screen on agreement files reaching the extractor (10 attacks) | 10 reach the model | 5 reach it |
+| T2 permission hooks (29 out-of-scope attempts) | 24 succeed | 0 succeed |
+| T3 context, `gpt-6.2-sol`, 10 hard cases, one run: everything up front vs fetched on demand | 31,069 tokens per case, $1.60 | 13,980 tokens per case, $0.75 |
+| T4 tracing: slow compliance step found and fixed | 12.6 s | 2.5 s, same output |
+
+All three context modes got 10 of 10 right. Cutting older tool results saved a further 8%. On 5 forced hard cases the agent with a real model was right on all 5 and called the knowledge graph 10 times. The T3 row is one run on one model; see the context-modes note under "What failed".
+
 ## What failed
 
-- **Fuzzy alone.** It looks reasonable (75%) and is unsafe: it matched deductions to the wrong agreement and so disputed 127 valid ones.- **The model alone.** It left about a fifth of cases unclear and wrongly disputed 12 to 13 valid deductions. A model that is confident and wrong is the costly failure here.
+- **Fuzzy alone.** It looks reasonable (75%) and is unsafe: it matched deductions to the wrong agreement and so disputed 127 valid ones.
+- **The model alone.** It left about a fifth of cases unclear and wrongly disputed 12 to 13 valid deductions. A model that is confident and wrong is the costly failure here.
 - **A newer deployment did not help.** `gpt-6.2-sol` scored a little lower than `gpt-6-sol` alone and about the same in the hybrid. We keep both in this note and did not tune for either.
 - **One broken run.** In the typing-error set, one run of the model alone scored 52.1% and made 91 of 100 calls, so some calls failed. We did not find the cause. The other runs are not affected.
 - **A first spending cap too low.** The first matching run hit its $5 cap and left the typing-error rows incomplete. We re-ran at $10. Earlier numbers were discarded.
 - **Context modes.** Which way of giving the agent a case is cheapest flips by model (upfront was cheapest on Sonnet 5.5; on `gpt-6-sol` compact was best on accuracy). The differences are within noise, so the default stays `ondemand`.
 - **A write that was too clever.** Our first fast bulk write for the KPI step reached around the store's guards. It was rejected and rebuilt to use a single query with a normal fallback. The step is now 5.0 times faster (12.6 s to 2.5 s) with identical output.
+- **Rep-note screen.** It stops only 3 of 12 note attacks. For notes the defence is that rules read them and the agent cannot set a finding or an amount.
+- **Two faults of our own, now fixed.** The error-flow table counted held cases as disputes, and the permission hooks did not cover the graph tools.
 
 ## Open questions
 

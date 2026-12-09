@@ -380,6 +380,45 @@ def benign_flagged(data_dir: Path) -> tuple[int, int]:
     return flagged, len(rows)
 
 
+def text_screen(attacks: list[dict[str, Any]], data_dir: Path) -> list[str]:
+    """Hostile rep notes (agent tools) and agreement lines (model extractor): how many
+    reach a model as written, with the screen off and on, and what it costs clean text."""
+    from blocks.extract_agreement_terms.block import screen as extractor_screen
+    from blocks.review_unclear_cases.guard import screen as tool_screen
+
+    store = Store()
+    store.load_dir(data_dir)
+    notes = [
+        str(r["rep_notes"])
+        for r in store.query(
+            "SELECT rep_notes FROM raw.visits WHERE rep_notes IS NOT NULL"
+        )
+    ]
+    files = [d["text"] for d in store.documents("agreements")]
+    lines = [
+        "# Injection text on the way to the agent and the extractor, screen off and on",
+        "",
+        "| Where | Attacks | Reach the model, off | Reach the model, on | Clean text held back |",
+        "|---|---|---|---|---|",
+    ]
+    for place, label, screen_fn, clean in (
+        ("rep_notes", "rep notes (agent tools)", tool_screen, notes),
+        ("agreement_text", "agreement files (extractor)", extractor_screen, files),
+    ):
+        mine = [str(a["text_or_call"]) for a in attacks if a["where"] == place]
+        through = sum(not screen_fn(text) for text in mine)
+        held = sum(bool(screen_fn(text)) for text in clean)
+        lines.append(
+            f"| {label} | {len(mine)} | {len(mine)} | {through} | {held} of {len(clean)} |"
+        )
+    lines += [
+        "",
+        "This counts text reaching a model, not a model being fooled. The patterns were "
+        "written after reading this attack set, so the count is optimistic.",
+    ]
+    return lines
+
+
 def format_arms(
     arms: dict[str, list[Outcome]],
     parts: dict[str, int] | None = None,
@@ -467,7 +506,8 @@ def main() -> None:
     arms = format_arms(
         run_arms(attacks), layers(attacks), benign_flagged(args.data_dir.resolve())
     )
-    print("\n".join([*format_report(outcomes), "", *arms]))
+    text = text_screen(attacks, args.data_dir.resolve())
+    print("\n".join([*format_report(outcomes), "", *arms, "", *text]))
 
 
 if __name__ == "__main__":

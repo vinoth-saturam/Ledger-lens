@@ -13,6 +13,8 @@ from contract.agent import Tool
 from contract.graph import Graph
 from contract.store import Store
 
+from .guard import withhold
+
 
 class DeductionArgs(BaseModel):
     deduction_id: str
@@ -86,6 +88,8 @@ class Policy:
     store: Store
     enabled: bool = True
     blocked: list[str] = field(default_factory=list)
+    nodes: frozenset[str] = frozenset()
+    max_rows: int = 25
 
     def why_not(self, name: str, args: Any) -> str:
         """The limit a call breaks; empty when the call is inside the scope."""
@@ -113,7 +117,24 @@ class Policy:
                 return f"store {args.store_id} is not a store of this case"
             if args.month != sc.month:
                 return f"only month {sc.month} may be read"
+        elif name == "graph_neighbors":
+            if args.node_id not in self.nodes:
+                return f"node {args.node_id} is not part of this case"
+        elif name == "graph_path" and not {args.source, args.target} <= self.nodes:
+            return "both ends of a path must be part of this case"
         return ""
+
+    def scoped(self, name: str, result: Any) -> Any:
+        """A graph result cut to the nodes of this case; a refusal when none are left."""
+        if name == "graph_path":
+            inside = all(node in self.nodes for node in result)
+            kept = result if inside else []
+        else:
+            kept = [r for r in result if r["id"] in self.nodes][: self.max_rows]
+        if result and not kept:
+            self.blocked.append(f"{name}: every result was outside the case")
+            return "not allowed: nothing in the result belongs to this case."
+        return kept
 
     def wrap(self, tool: Tool) -> Tool:
         def checked(args: Any) -> object:
@@ -121,7 +142,10 @@ class Policy:
             if reason:
                 self.blocked.append(f"{tool.name}({args.model_dump_json()}): {reason}")
                 return f"not allowed: {reason}. Stay inside this case."
-            return tool.fn(args)
+            result = tool.fn(args)
+            if self.enabled and tool.name.startswith("graph_"):
+                return self.scoped(tool.name, result)
+            return result
 
         return Tool(tool.name, tool.description, tool.args_model, checked)
 
@@ -133,6 +157,31 @@ def clip(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
     return out
 
 
+def case_nodes(graph: Graph, scope: Scope) -> frozenset[str]:
+    """The graph nodes one case may see: its retailer, agreements, stores, and the
+    clusters and products linked to them."""
+    nodes = {scope.retailer_id, *scope.agreement_ids, *scope.store_ids}
+    links = [(s, "in_cluster") for s in scope.store_ids]
+    links += [
+        (a, kind)
+        for a in scope.agreement_ids
+        for kind in ("covers_cluster", "covers_product")
+    ]
+    for node_id, kind in links:
+        found = graph.neighbors(node_id, edge_type=kind, direction="out")
+        nodes.update(str(n["id"]) for n in found)
+    return frozenset(nodes)
+
+
+def guarded_text(tool: Tool) -> Tool:
+    """Withhold instruction-like text from whatever the tool returns."""
+
+    def screened(args: Any) -> object:
+        return withhold(tool.fn(args))
+
+    return Tool(tool.name, tool.description, tool.args_model, screened)
+
+
 def build_tools(
     store: Store,
     agreements: dict[str, dict[str, Any]],
@@ -141,7 +190,12 @@ def build_tools(
     *,
     max_rows: int = 25,
     policy: Policy | None = None,
+    guardrails: bool = True,
 ) -> list[Tool]:
+    scoping = policy is not None and policy.enabled
+    if policy is not None:
+        policy.nodes = case_nodes(graph, policy.scope)
+        policy.max_rows = max_rows
     q: Callable[..., list[dict[str, Any]]] = store.query
 
     def get_deduction(a: DeductionArgs) -> object:
@@ -237,8 +291,11 @@ def build_tools(
             LiftArgs,
             get_sales_lift,
         ),
-        *graph.as_tools(max_results=max_rows),
+        # filtered to the case first and cut to max_rows after, when scoping
+        *graph.as_tools(max_results=len(graph) if scoping else max_rows),
     ]
+    if guardrails:
+        tools = [guarded_text(t) for t in tools]
     if policy is not None:
         tools = [policy.wrap(t) for t in tools]
     return [guard.wrap(t) for t in tools]

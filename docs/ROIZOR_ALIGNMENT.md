@@ -123,7 +123,7 @@ graph/        ontology.yaml (retailer, store, cluster, product, agreement and th
 usecase/      usecase.yaml (the chain, settings, results: mapping)
 data/         generate.py  SCHEMA.md  gen/  templates/
 research/     eval.py  scorecard.md  decision_note.md  testset/  attacks/  experiments/
-demo/         workbench; optional: adapter sketch that wraps two blocks as platform executors
+demo/         command-line demo notes
 docs/         BUILD_PLAN.md  INTERFACES.md  ROIZOR_ALIGNMENT.md
 ```
 

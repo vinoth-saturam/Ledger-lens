@@ -48,3 +48,87 @@ relations:
     from: agreement
     to: cluster
     meaning: the agreement is written for a whole cluster
+
+# KPI definitions. The Studio shows these texts; tests keep them in step with the code.
+# report_kpis: what people follow, computed from a run's saved findings (service/studio.py),
+#   grouped by the date deducted; an unfinished week, month or quarter is left out.
+# run_kpis: the run's KPI layer (DuckDB schema kpi.*), rebuilt by every run.
+report_kpis:
+  deducted:
+    name: Deducted
+    unit: INR
+    definition: Sum of the amounts retailers deducted.
+    source: amount in deductions.csv, one per finding
+  disputable:
+    name: Disputable
+    unit: INR
+    definition: Sum of the amounts that were not earned, by the seven finding rules.
+    source: disputable_amount of each finding (apply_finding_rules)
+  auto_filed:
+    name: Auto-filed
+    unit: deductions
+    definition: Number of invalid or partial deductions within the filing limit. In a dry run, the number that would be filed.
+    source: findings with route auto_filed (route_by_limits, file_disputes)
+  held:
+    name: Held
+    unit: deductions
+    definition: Number of deductions the run routed to the analyst. Not the number of cases still open.
+    source: findings with route analyst
+run_kpis:
+  store_month_compliance:
+    table: kpi.store_month_compliance
+    block: compute_compliance_kpis
+    definition: A store complies in a month only if more than half its visits show the agreed mechanic and no more than half show out of stock.
+    used_for: the below_compliance rule and its cited visits
+  agreement_month_compliance:
+    table: kpi.agreement_month_compliance
+    block: compute_compliance_kpis
+    definition: Complying stores divided by visited stores, per agreement and month. Enough evidence means at least half the agreement's stores were visited.
+    used_for: the insufficient_evidence and below_compliance rules
+  promo_sales_lift:
+    table: kpi.promo_sales_lift
+    block: compute_compliance_kpis
+    definition: Weekly units of the covered products in the covered stores during the promotion, against the average week before it started, as a percentage.
+    used_for: supporting information only; it never decides a finding
+  dispute_ledger:
+    table: kpi.dispute_ledger
+    block: record_dispute_outcomes
+    definition: One row for each deduction the run filed or sent to the analyst, with its status.
+    used_for: following up disputes
+# The figures the other subject areas of the web app show, in their reports.
+area_kpis:
+  disputes_filed:
+    name: Disputes filed
+    unit: disputes
+    definition: Disputes in the ledger, filed automatically or by a person.
+    source: the app's dispute ledger
+  amount_filed:
+    name: Amount filed
+    unit: INR
+    definition: Sum of the amounts of the disputes in the ledger.
+    source: the app's dispute ledger
+  cases_waiting:
+    name: Cases waiting
+    unit: cases
+    definition: Cases held for the analyst and not yet decided.
+    source: the app's analyst queue
+  agreements:
+    name: Agreements
+    unit: agreements
+    definition: Agreements with one set of terms in force after every amendment.
+    source: consolidate_amendments
+  amended_agreements:
+    name: Amended agreements
+    unit: agreements
+    definition: Agreements with at least one amendment file.
+    source: consolidate_amendments
+  compliance:
+    name: Store compliance
+    unit: percent
+    definition: Share of visited stores that complied, across agreement months. A store complies in a month only if more than half its visits show the agreed mechanic and no more than half show out of stock.
+    source: kpi.agreement_month_compliance (compute_compliance_kpis)
+  sales_lift:
+    name: Sales lift
+    unit: percent
+    definition: Average weekly units while the promotion ran, against the average week before it started. Supporting evidence only.
+    source: kpi.promo_sales_lift

@@ -239,12 +239,15 @@ def run_usecase(
     ask: Callable[[str], str] | None = None,
     unattended: bool = False,
     results_out: Path | None = None,
+    on_store: Callable[[Store], None] | None = None,
 ) -> RunResult:
     """Run every step in order. Used by the CLI and by research/eval.py.
 
     overrides: {step_id: {setting: value}} applied on top of usecase.yaml.
     unattended: dry run only, never waits for input (make eval).
     results_out: write results.json there (from `results:` in usecase.yaml).
+    on_store: called after the last step, to read the run's tables before the
+        in-memory store is discarded (the web app keeps the KPI tables this way).
     """
     if unattended and not dry_run:
         raise ValueError("an unattended run is always a dry run")
@@ -411,6 +414,8 @@ def run_usecase(
         log(_summary_line(index, total, step_record))
         approved_by_previous = False
 
+    if on_store is not None:
+        on_store(store)
     _totals(record)
     if usecase.results or results_out is not None:
         result.results = _collect_results(usecase, result.outputs, record, log)

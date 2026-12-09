@@ -31,6 +31,7 @@ Thumbs.db
 
 notes/
 
-# Studio front end build output
-demo/studio/node_modules/
-demo/studio/dist/
+# Studio front end (frontend/): installed packages and build output
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo

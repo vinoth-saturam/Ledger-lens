@@ -9,7 +9,7 @@ DATA_DIR ?= data/out
 SAMPLE := examples/sample_reviews
 SAMPLE_DATA_DIR ?= $(SAMPLE)/data/out
 
-.PHONY: help setup check format data eval demo sample-data sample-eval sample-demo clean
+.PHONY: help setup check format data eval demo sample-data sample-eval sample-demo clean app-db app-user api ui app ui-check
 
 help:
 	@echo "make setup         create .venv and install everything (uv)"
@@ -19,6 +19,12 @@ help:
 	@echo "make eval DATA_DIR=data/out      unattended run -> research/results.json + scorecard.md"
 	@echo "make demo DATA_DIR=data/out      run usecase/usecase.yaml as a dry run"
 	@echo "make sample-data | sample-eval | sample-demo   the same for the worked sample"
+	@echo "Web app (needs APP_DATABASE_URL; see service/README.md):"
+	@echo "make app-db                      create or update the app's tables"
+	@echo "make app-user EMAIL=a@b.com ROLE=admin   add a user (asks for a password)"
+	@echo "make api | make ui               service on :8000, front end on :5173 (development)"
+	@echo "make app                         build the front end and serve everything on :8000"
+	@echo "make ui-check                    type-check and build the front end"
 
 setup:
 	uv sync --all-extras
@@ -51,6 +57,29 @@ sample-eval:
 
 sample-demo:
 	uv run python -m usecase.run $(SAMPLE)/usecase.yaml --dry-run --data-dir $(SAMPLE_DATA_DIR)
+
+# The web app. The pipeline targets above never need a database.
+APP_PORT ?= 8000
+ROLE ?= analyst
+UV_APP := uv run --all-extras
+
+app-db:
+	$(UV_APP) python -m service.manage migrate
+
+app-user: app-db
+	@test -n "$(EMAIL)" || (echo "usage: make app-user EMAIL=a@b.com [NAME='A B'] [ROLE=admin]"; exit 1)
+	$(UV_APP) python -m service.manage create-user --email "$(EMAIL)" --name "$(NAME)" --role $(ROLE)
+
+api: app-db
+	$(UV_APP) uvicorn service.main:create_app --factory --host 127.0.0.1 --port $(APP_PORT)
+
+ui:
+	cd frontend && npm install --no-audit --no-fund && npm run dev
+
+ui-check:
+	cd frontend && npm ci --no-audit --no-fund && npm run build
+
+app: ui-check api
 
 clean:
 	rm -rf runs outbox $(SAMPLE)/outbox .mypy_cache .ruff_cache .pytest_cache

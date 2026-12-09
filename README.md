@@ -12,7 +12,7 @@ Retailers short-pay invoices and cite promotion fees: end-cap displays, shelf pl
 | Built as | Tested blocks on the ROIzor block contract (`contract/`) |
 | Hand-in | Tag `final` |
 
-**Status:** planning. The documents are written; the generator and the blocks are not built yet.
+**Status:** the generator, the 17 blocks and the evaluation are built and run offline. Results are in `research/scorecard.md`, the research decision in `research/decision_note.md`.
 
 ## Quick start
 
@@ -27,12 +27,24 @@ make check
 make sample-data && make sample-demo && make sample-eval   # the organisers' worked sample
 ```
 
-| Command | What it does | Ready |
-|---|---|---|
-| `make check` | format, lint, types, tests, contract checks | yes |
-| `make data SEED=n OUT=dir` | generator; the answer key goes to `OUT/_key/` | task D7 |
-| `make eval DATA_DIR=dir` | unattended run, `results.json` and scorecard | task R1 |
-| `make demo DATA_DIR=dir` | dry run of `usecase/usecase.yaml` | task B17 |
+| Command | What it does |
+|---|---|
+| `make check` | format, lint, types, tests, contract checks |
+| `make data SEED=n OUT=dir` | generator; the answer key goes to `OUT/_key/` |
+| `make eval DATA_DIR=dir` | unattended run, `results.json` and scorecard |
+| `make demo DATA_DIR=dir` | dry run of `usecase/usecase.yaml` |
+
+The live demo commands are in `demo/README.md`.
+
+## Web app
+
+The same use case in ROIzor Studio's screens, with sign-in, held cases to decide and a dispute ledger. It needs PostgreSQL; nothing else in this repo does. Setup is in [`service/README.md`](service/README.md).
+
+```bash
+bash service/setup_db.sh      # once
+make app-user EMAIL=you@company.com ROLE=admin
+make app                      # http://127.0.0.1:8000
+```
 
 ## How it works
 

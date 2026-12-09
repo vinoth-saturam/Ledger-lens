@@ -1,0 +1,895 @@
+"""The client reports, from what runs and people have already recorded.
+
+Nothing here decides a finding, an amount or a route: it counts, adds up and lays out
+what the blocks produced. Every report has the same shape, so one screen shows them all:
+stats, sections (columns and rows), and a detail behind a row.
+
+Run reports (retailers, compliance, agreements, sales) read the latest good run of the
+use case. The queue and the ledger belong to the data, so they read cases and disputes.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import io
+import statistics
+from collections import Counter, defaultdict
+from collections.abc import Callable
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from service.config import Config
+from service.models import (
+    OPEN_CASE_STATUSES,
+    Case,
+    Dataset,
+    Dispute,
+    Run,
+    RunCompliance,
+    RunFinding,
+    RunSalesLift,
+    RunStoreCompliance,
+    User,
+)
+from service.readiness import app_config
+from service.studio import (
+    HELD,
+    REPORT_TITLES,
+    _retailers,
+    inr,
+    latest_good_run,
+    millis,
+)
+
+Row = dict[str, Any]
+ZERO = Decimal(0)
+NO_RUN = "Nothing has run yet. Start a test run, then open this report."
+NO_KPIS = (
+    "The latest run did not keep this table. Run the use case again (a test run is "
+    "enough) to fill this report."
+)
+
+
+def col(key: str, label: str, type_: str = "text") -> Row:
+    return {"key": key, "label": label, "type": type_}
+
+
+def stat(label: str, value: Any, type_: str = "int") -> Row:
+    return {"label": label, "value": value, "type": type_}
+
+
+def section(
+    id_: str, title: str, columns: list[Row], rows: list[Row], text: str = ""
+) -> Row:
+    return {"id": id_, "title": title, "text": text, "columns": columns, "rows": rows}
+
+
+def words(value: str) -> str:
+    return value.replace("_", " ")
+
+
+def money(value: Decimal) -> float:
+    return float(value.quantize(Decimal("0.01")))
+
+
+def pct(part: float | Decimal, whole: float | Decimal) -> float | None:
+    return round(float(part) / float(whole) * 100, 1) if whole else None
+
+
+class Context:
+    """The active dataset and the latest good run of the use case."""
+
+    def __init__(self, db: Session, config: Config, use_case_id: int | None) -> None:
+        self.db = db
+        app = app_config(db)
+        self.dataset = (
+            db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+        )
+        self.run: Run | None = None
+        self.names: dict[str, str] = {}
+        if self.dataset is not None:
+            self.run = latest_good_run(db, self.dataset.id, use_case_id)
+            self.names = _retailers(config, self.dataset)
+
+    def retailer(self, retailer_id: str) -> str:
+        return self.names.get(retailer_id, retailer_id)
+
+    def findings(self) -> list[RunFinding]:
+        if self.run is None:
+            return []
+        return list(
+            self.db.scalars(
+                select(RunFinding)
+                .where(RunFinding.run_id == self.run.id)
+                .order_by(RunFinding.deduction_id)
+            )
+        )
+
+    def terms(self) -> dict[str, Row]:
+        """The consolidated agreements, as consolidate_amendments returned them."""
+        if self.run is None:
+            return {}
+        return {a["agreement_id"]: a for a in self.run.agreements}
+
+    def cases(self) -> list[tuple[Case, RunFinding]]:
+        if self.dataset is None:
+            return []
+        rows = self.db.execute(
+            select(Case, RunFinding)
+            .join(RunFinding, RunFinding.id == Case.finding_id)
+            .where(Case.dataset_id == self.dataset.id)
+            .order_by(Case.deduction_id)
+        )
+        return [(case, finding) for case, finding in rows]
+
+    def disputes(self) -> list[tuple[Dispute, Case]]:
+        if self.dataset is None:
+            return []
+        rows = self.db.execute(
+            select(Dispute, Case)
+            .join(Case, Case.id == Dispute.case_id)
+            .where(Case.dataset_id == self.dataset.id)
+            .order_by(Dispute.id.desc())
+        )
+        return [(dispute, case) for dispute, case in rows]
+
+    def age(self, day: dt.date) -> int:
+        as_of = (
+            dt.date.fromisoformat(self.dataset.as_of_date)
+            if self.dataset and self.dataset.as_of_date
+            else dt.date.today()
+        )
+        return max((as_of - day).days, 0)
+
+
+def _run_report(ctx: Context, **parts: Any) -> Row:
+    run = ctx.run
+    return {
+        "source": None
+        if run is None or ctx.dataset is None
+        else (
+            f"From {run.mode} run {run.id} on “{ctx.dataset.name}”, "
+            f"as of {ctx.dataset.as_of_date}."
+        ),
+        "stats": [],
+        "sections": [],
+        "note": "",
+        "empty": "" if run is not None else NO_RUN,
+        **parts,
+    }
+
+
+# --- retailers ------------------------------------------------------------------------
+
+
+def retailers(ctx: Context) -> Row:
+    groups: dict[str, list[RunFinding]] = defaultdict(list)
+    for f in ctx.findings():
+        groups[f.retailer_id].append(f)
+    filed: dict[str, Decimal] = defaultdict(Decimal)
+    for dispute, case in ctx.disputes():
+        filed[case.retailer_id] += dispute.amount
+    rows: list[Row] = []
+    for retailer_id, items in groups.items():
+        deducted = sum((f.amount_deducted for f in items), ZERO)
+        disputable = sum((f.disputable_amount for f in items), ZERO)
+        auto = [f for f in items if f.route == "auto_filed"]
+        reasons = Counter(f.reason for f in items if f.reason)
+        rows.append(
+            {
+                "_key": retailer_id,
+                "retailer": ctx.retailer(retailer_id),
+                "deductions": len(items),
+                "deducted": money(deducted),
+                "disputable": money(disputable),
+                "share": pct(disputable, deducted),
+                "reason": words(reasons.most_common(1)[0][0]) if reasons else "",
+                "auto": len(auto),
+                "autoAmount": money(sum((f.disputable_amount for f in auto), ZERO)),
+                "held": sum(1 for f in items if f.route == "analyst"),
+                "filed": money(filed.get(retailer_id, ZERO)),
+            }
+        )
+    rows.sort(key=lambda r: -r["disputable"])
+    every = [f for items in groups.values() for f in items]
+    deducted = sum((f.amount_deducted for f in every), ZERO)
+    disputable = sum((f.disputable_amount for f in every), ZERO)
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Deducted", money(deducted), "money"),
+            stat("Not earned", money(disputable), "money"),
+            stat("Share not earned", pct(disputable, deducted), "pct"),
+            stat("Retailers", len(rows)),
+        ],
+        sections=[
+            section(
+                "retailers",
+                "Retailers",
+                [
+                    col("retailer", "Retailer"),
+                    col("deductions", "Deductions", "int"),
+                    col("deducted", "Deducted", "money"),
+                    col("disputable", "Not earned", "money"),
+                    col("share", "Share", "pct"),
+                    col("reason", "Most common reason"),
+                    col("auto", "Auto-file", "int"),
+                    col("autoAmount", "Auto-file amount", "money"),
+                    col("held", "Held", "int"),
+                    col("filed", "In the ledger", "money"),
+                ],
+                rows,
+                "Largest amount not earned first. Open a retailer to see why.",
+            )
+        ]
+        if rows
+        else [],
+    )
+
+
+def retailer_detail(ctx: Context, key: str) -> Row | None:
+    items = sorted(
+        (f for f in ctx.findings() if f.retailer_id == key and f.route != "none"),
+        key=lambda f: -f.disputable_amount,
+    )
+    return {
+        "title": f"{ctx.retailer(key)}: deductions to dispute or review",
+        "columns": [
+            col("deduction", "Deduction"),
+            col("month", "Month"),
+            col("deducted", "Deducted", "money"),
+            col("disputable", "Not earned", "money"),
+            col("finding", "Finding"),
+            col("route", "Route"),
+            col("file", "Deciding file"),
+            col("how", "Calculation"),
+        ],
+        "rows": [
+            {
+                "deduction": f.deduction_id,
+                "month": f.month,
+                "deducted": money(f.amount_deducted),
+                "disputable": money(f.disputable_amount),
+                "finding": words(f.reason or f.finding),
+                "route": words(f.route),
+                "file": f.deciding_file,
+                "how": f.calculation,
+            }
+            for f in items
+        ],
+    }  # fmt: skip
+
+
+# --- the analyst queue ----------------------------------------------------------------
+
+
+def _held(code: str) -> str:
+    return HELD.get(code, words(code).lower() or "held for review")
+
+
+def queue(ctx: Context) -> Row:
+    waiting = [(c, f) for c, f in ctx.cases() if c.status in OPEN_CASE_STATUSES]
+    waiting.sort(key=lambda p: (-p[0].disputable_amount, -p[0].amount_deducted))
+    groups: dict[str, list[tuple[Case, RunFinding]]] = defaultdict(list)
+    for case, finding in waiting:
+        groups[case.exception].append((case, finding))
+    why: list[Row] = [
+        {
+            "why": _held(code),
+            "cases": len(items),
+            "deducted": money(sum((c.amount_deducted for c, _ in items), ZERO)),
+            "disputable": money(sum((c.disputable_amount for c, _ in items), ZERO)),
+            "oldest": max(ctx.age(f.deducted_on) for _, f in items),
+        }
+        for code, items in sorted(groups.items(), key=lambda g: -len(g[1]))
+    ]
+    rows: list[Row] = [
+        {
+            "_key": str(c.id),
+            "deduction": c.deduction_id,
+            "retailer": ctx.retailer(c.retailer_id),
+            "month": c.month,
+            "finding": words(c.reason or c.finding),
+            "why": _held(c.exception),
+            "deducted": money(c.amount_deducted),
+            "disputable": money(c.disputable_amount),
+            "age": ctx.age(f.deducted_on),
+            "status": words(c.status),
+        }
+        for c, f in waiting
+    ]
+    return {
+        "source": None
+        if ctx.dataset is None
+        else (
+            f"The cases open now on “{ctx.dataset.name}”. Age is counted from the "
+            f"deduction date to {ctx.dataset.as_of_date}."
+        ),
+        "stats": [
+            stat("Cases waiting", len(rows)),
+            stat("Not earned in the queue", sum(r["disputable"] for r in rows), "money"),
+            stat("Deducted in the queue", sum(r["deducted"] for r in rows), "money"),
+            stat("Oldest (days)", max((r["age"] for r in rows), default=0)),
+        ],
+        "sections": [
+            section(
+                "why",
+                "Why they are held",
+                [
+                    col("why", "Held because"),
+                    col("cases", "Cases", "int"),
+                    col("deducted", "Deducted", "money"),
+                    col("disputable", "Not earned", "money"),
+                    col("oldest", "Oldest (days)", "int"),
+                ],
+                why,
+            ),
+            section(
+                "cases",
+                "Cases",
+                [
+                    col("deduction", "Deduction"),
+                    col("retailer", "Retailer"),
+                    col("month", "Month"),
+                    col("finding", "Finding"),
+                    col("why", "Held because"),
+                    col("deducted", "Deducted", "money"),
+                    col("disputable", "Not earned", "money"),
+                    col("age", "Age (days)", "int"),
+                    col("status", "Status"),
+                ],
+                rows,
+                "Open a case to see its evidence. The Overview offers the 20 largest to decide.",
+            ),
+        ]
+        if rows
+        else [],
+        "note": "The queue is an exception route, not an approval step.",
+        "empty": ""
+        if rows
+        else "No case is waiting. Cases are opened by a live run, not by a test run.",
+    }  # fmt: skip
+
+
+def queue_detail(ctx: Context, key: str) -> Row | None:
+    for case, finding in ctx.cases():
+        if str(case.id) == key:
+            return {
+                "title": f"{case.deduction_id}: evidence",
+                "text": finding.calculation,
+                "columns": [
+                    col("source", "Source"),
+                    col("id", "Id"),
+                    col("quote", "Quote"),
+                ],
+                "rows": [
+                    {
+                        "source": e["source"],
+                        "id": e["id"],
+                        "quote": e.get("quote") or "",
+                    }
+                    for e in finding.evidence
+                ],
+            }
+    return None
+
+
+# --- the dispute ledger ---------------------------------------------------------------
+
+
+def ledger(ctx: Context) -> Row:
+    users = {u.id: u.name for u in ctx.db.scalars(select(User))}
+    rows: list[Row] = [
+        {
+            "_key": str(d.id),
+            "deduction": c.deduction_id,
+            "retailer": ctx.retailer(c.retailer_id),
+            "month": c.month,
+            "finding": words(c.reason or c.finding),
+            "amount": money(d.amount),
+            "status": words(d.status),
+            "filedAt": millis(d.filed_at),
+            "by": users.get(d.filed_by, "a person") if d.filed_by else "automatic",
+            "pack": d.pack_file,
+        }
+        for d, c in ctx.disputes()
+    ]
+    auto = sum(1 for r in rows if r["by"] == "automatic")
+    return {
+        "source": None
+        if ctx.dataset is None
+        else f"Every dispute filed on “{ctx.dataset.name}”.",
+        "stats": [
+            stat("Disputes filed", len(rows)),
+            stat("Amount filed", sum(r["amount"] for r in rows), "money"),
+            stat("Filed automatically", auto),
+            stat("Filed by a person", len(rows) - auto),
+        ],
+        "sections": [
+            section(
+                "disputes",
+                "Disputes",
+                [
+                    col("deduction", "Deduction"),
+                    col("retailer", "Retailer"),
+                    col("month", "Month"),
+                    col("finding", "Finding"),
+                    col("amount", "Amount", "money"),
+                    col("status", "Status"),
+                    col("filedAt", "Filed", "time"),
+                    col("by", "Filed by"),
+                    col("pack", "Pack in the outbox"),
+                ],
+                rows,
+                "Newest first. Open a dispute to read its evidence pack.",
+            )
+        ]
+        if rows
+        else [],
+        "note": "Retailer replies are not recorded yet, so there is no won, lost or "
+        "recovered figure.",
+        "empty": "" if rows else "Nothing has been filed yet. Only a live run files.",
+    }  # fmt: skip
+
+
+def ledger_detail(ctx: Context, key: str) -> Row | None:
+    for dispute, case in ctx.disputes():
+        if str(dispute.id) == key:
+            return {
+                "title": f"{case.deduction_id}: evidence pack",
+                "text": dispute.pack_text or "The pack text was not kept.",
+                "columns": [],
+                "rows": [],
+            }
+    return None
+
+
+# --- compliance -----------------------------------------------------------------------
+
+
+def verdict(row: RunCompliance) -> str:
+    """The wording for rules 5 and 6, with the same comparisons the rules block makes."""
+    if not row.enough_visits:
+        return "not enough visits"
+    visited = row.stores_visited
+    if visited == 0 or row.stores_complying * 100 < row.threshold_pct * visited:
+        return "below threshold"
+    return "met"
+
+
+def compliance(ctx: Context) -> Row:
+    if ctx.run is None:
+        return _run_report(ctx)
+    months = list(
+        ctx.db.scalars(select(RunCompliance).where(RunCompliance.run_id == ctx.run.id))
+    )
+    if not months:
+        return _run_report(ctx, empty=NO_KPIS)
+    terms = ctx.terms()
+    claimed: dict[tuple[str, str], list[RunFinding]] = defaultdict(list)
+    for f in ctx.findings():
+        for agreement_id in f.agreement_ids:
+            claimed[(agreement_id, f.month)].append(f)
+    order = {"below threshold": 0, "not enough visits": 1, "met": 2}
+    rows: list[Row] = []
+    for m in months:
+        agreement = terms.get(m.agreement_id, {})
+        deductions = claimed.get((m.agreement_id, m.month), [])
+        rows.append(
+            {
+                "_key": f"{m.agreement_id}|{m.month}",
+                "agreement": m.agreement_id,
+                "retailer": ctx.retailer(agreement.get("retailer_id", "")),
+                "mechanic": words(agreement.get("mechanic", "")),
+                "month": m.month,
+                "stores": m.stores_in_scope,
+                "visited": m.stores_visited,
+                "complying": m.stores_complying,
+                "rate": pct(m.stores_complying, m.stores_visited),
+                "threshold": m.threshold_pct,
+                "verdict": verdict(m),
+                "deductions": len(deductions),
+                "deducted": money(sum((f.amount_deducted for f in deductions), ZERO)),
+            }
+        )
+    rows.sort(
+        key=lambda r: (order[r["verdict"]], -r["deducted"], r["agreement"], r["month"])
+    )
+    mechanics: dict[str, list[Row]] = defaultdict(list)
+    for r in rows:
+        mechanics[r["mechanic"]].append(r)
+    by_mechanic: list[Row] = [
+        {
+            "mechanic": name,
+            "months": len(items),
+            "met": sum(1 for r in items if r["verdict"] == "met"),
+            "below": sum(1 for r in items if r["verdict"] == "below threshold"),
+            "thin": sum(1 for r in items if r["verdict"] == "not enough visits"),
+            "rate": pct(
+                sum(r["complying"] for r in items), sum(r["visited"] for r in items)
+            ),
+        }
+        for name, items in sorted(mechanics.items())
+    ]
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Agreement months", len(rows)),
+            stat("Below threshold", sum(m["below"] for m in by_mechanic)),
+            stat("Not enough visits", sum(m["thin"] for m in by_mechanic)),
+            stat(
+                "Store compliance",
+                pct(sum(r["complying"] for r in rows), sum(r["visited"] for r in rows)),
+                "pct",
+            ),
+        ],
+        sections=[
+            section(
+                "mechanics",
+                "By mechanic",
+                [
+                    col("mechanic", "Mechanic"),
+                    col("months", "Agreement months", "int"),
+                    col("met", "Met", "int"),
+                    col("below", "Below threshold", "int"),
+                    col("thin", "Not enough visits", "int"),
+                    col("rate", "Visited stores complying", "pct"),
+                ],
+                by_mechanic,
+            ),
+            section(
+                "months",
+                "Agreement months",
+                [
+                    col("agreement", "Agreement"),
+                    col("retailer", "Retailer"),
+                    col("mechanic", "Mechanic"),
+                    col("month", "Month"),
+                    col("stores", "Stores", "int"),
+                    col("visited", "Visited", "int"),
+                    col("complying", "Complying", "int"),
+                    col("rate", "Compliance", "pct"),
+                    col("threshold", "Threshold", "pct"),
+                    col("verdict", "Result"),
+                    col("deductions", "Deductions", "int"),
+                    col("deducted", "Deducted", "money"),
+                ],
+                rows,
+                "Failures first. Open a row to see each store and its visits.",
+            ),
+        ],
+        note="Measured by compute_compliance_kpis from visits and rep notes. A finding "
+        "also depends on the earlier rules, and on any correction the agent proposed.",
+    )
+
+
+def compliance_detail(ctx: Context, key: str) -> Row | None:
+    agreement_id, _, month = key.partition("|")
+    if ctx.run is None:
+        return None
+    stores = ctx.db.scalars(
+        select(RunStoreCompliance)
+        .where(
+            RunStoreCompliance.run_id == ctx.run.id,
+            RunStoreCompliance.agreement_id == agreement_id,
+            RunStoreCompliance.month == month,
+        )
+        .order_by(RunStoreCompliance.complies, RunStoreCompliance.store_id)
+    )
+    return {
+        "title": f"{agreement_id}, {month}: each store",
+        "columns": [
+            col("store", "Store"),
+            col("result", "Result"),
+            col("visits", "Visits", "int"),
+            col("shown", "Showed the mechanic", "int"),
+            col("oos", "Out of stock", "int"),
+            col("ids", "Visit ids"),
+            col("note", "Rep note that overrode a tick"),
+        ],
+        "rows": [
+            {
+                "store": s.store_id,
+                "result": "not visited"
+                if not s.visits
+                else "complies"
+                if s.complies
+                else "does not comply",
+                "visits": s.visits,
+                "shown": s.mechanic_shown,
+                "oos": s.out_of_stock,
+                "ids": s.visit_ids.replace("|", ", "),
+                "note": f"{s.override_visit_ids.replace('|', ', ')}: “{s.note_quote}”"
+                if s.override_visit_ids
+                else "",
+            }
+            for s in stores
+        ],
+    }
+
+
+# --- agreements -----------------------------------------------------------------------
+
+TERMS = (
+    ("retailer_id", "Retailer"),
+    ("mechanic", "Mechanic"),
+    ("promo_code", "Promo code"),
+    ("start", "Start"),
+    ("end", "End"),
+    ("stores", "Stores"),
+    ("cluster", "Cluster"),
+    ("products", "Products"),
+    ("monthly_fee", "Monthly fee"),
+    ("threshold_pct", "Compliance threshold %"),
+    ("shelf_share_pct", "Shelf share %"),
+)
+
+
+def _changed(agreement: Row) -> list[str]:
+    """The terms whose value in force came from an amendment."""
+    sources = agreement.get("source_file", {})
+    return [label for key, label in TERMS if "_amend_" in sources.get(key, "")]
+
+
+def agreements(ctx: Context) -> Row:
+    terms = ctx.terms()
+    if ctx.run is not None and not terms:
+        return _run_report(ctx, empty=NO_KPIS)
+    rows: list[Row] = [
+        {
+            "_key": ident,
+            "agreement": ident,
+            "retailer": ctx.retailer(a["retailer_id"]),
+            "mechanic": words(a["mechanic"]),
+            "code": a["promo_code"],
+            "start": a["start"],
+            "end": a["end"],
+            "stores": len(a["stores"]),
+            "fee": a["monthly_fee"],
+            "threshold": a["threshold_pct"],
+            "share": a.get("shelf_share_pct"),
+            "amendments": len(a.get("amendments", [])),
+            "changed": ", ".join(_changed(a)),
+        }
+        for ident, a in sorted(terms.items())
+    ]
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Agreements", len(rows)),
+            stat("Amended", sum(1 for r in rows if r["amendments"])),
+            stat("Amendment files", sum(r["amendments"] for r in rows)),
+            stat(
+                "Need review", sum(1 for a in terms.values() if a.get("needs_review"))
+            ),
+        ],
+        sections=[
+            section(
+                "agreements",
+                "Terms in force",
+                [
+                    col("agreement", "Agreement"),
+                    col("retailer", "Retailer"),
+                    col("mechanic", "Mechanic"),
+                    col("code", "Promo code"),
+                    col("start", "Start"),
+                    col("end", "End"),
+                    col("stores", "Stores", "int"),
+                    col("fee", "Monthly fee", "money"),
+                    col("threshold", "Threshold", "pct"),
+                    col("share", "Shelf share", "pct"),
+                    col("amendments", "Amendments", "int"),
+                    col("changed", "Changed by an amendment"),
+                ],
+                rows,
+                "Open an agreement to see which file set each term, with the line.",
+            )
+        ]
+        if rows
+        else [],
+        note="The highest-numbered amendment that states a term wins, for every period.",
+    )
+
+
+def agreement_detail(ctx: Context, key: str) -> Row | None:
+    a = ctx.terms().get(key)
+    if a is None:
+        return None
+    sources, quotes = a.get("source_file", {}), a.get("quotes", {})
+    rows: list[Row] = []
+    for name, label in TERMS:
+        value = a.get(name)
+        if value in (None, "", []):
+            continue
+        if name == "retailer_id":
+            value = f"{ctx.retailer(str(value))} ({value})"
+        elif name == "mechanic":
+            value = words(str(value))
+        elif name == "monthly_fee":
+            value = inr(float(value))
+        elif name in ("threshold_pct", "shelf_share_pct"):
+            value = f"{value:g}%"
+        elif isinstance(value, list):
+            value = ", ".join(str(v) for v in value)
+        rows.append(
+            {
+                "term": label,
+                "value": str(value),
+                # a cluster's stores come from the file that named the cluster
+                "file": sources.get(name)
+                or (sources.get("cluster", "") if name == "stores" else ""),
+                "quote": quotes.get(name) or "",
+            }
+        )
+    return {
+        "title": f"{key}: terms and where they come from",
+        "columns": [
+            col("term", "Term"),
+            col("value", "In force"),
+            col("file", "Set by"),
+            col("quote", "The line in that file"),
+        ],
+        "rows": rows,
+    }
+
+
+# --- sales ----------------------------------------------------------------------------
+
+
+def sales(ctx: Context) -> Row:
+    if ctx.run is None:
+        return _run_report(ctx)
+    weeks: dict[str, list[RunSalesLift]] = defaultdict(list)
+    for item in ctx.db.scalars(
+        select(RunSalesLift).where(RunSalesLift.run_id == ctx.run.id)
+    ):
+        weeks[item.agreement_id].append(item)
+    if not weeks:
+        return _run_report(ctx, empty=NO_KPIS)
+    terms = ctx.terms()
+    rows: list[Row] = []
+    for ident, items in sorted(weeks.items()):
+        agreement = terms.get(ident, {})
+        average = sum(w.units for w in items) / len(items)
+        baseline = items[0].baseline_units
+        rows.append(
+            {
+                "_key": ident,
+                "agreement": ident,
+                "retailer": ctx.retailer(agreement.get("retailer_id", "")),
+                "mechanic": words(agreement.get("mechanic", "")),
+                "weeks": len(items),
+                "units": round(average, 1),
+                "baseline": None if baseline is None else round(baseline, 1),
+                "lift": None if not baseline else pct(average - baseline, baseline),
+            }
+        )
+    rows.sort(key=lambda r: (r["lift"] is None, -(r["lift"] or 0.0)))
+    lifts = [r["lift"] for r in rows if r["lift"] is not None]
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Agreements with sales", len(rows)),
+            stat("With a baseline", len(lifts)),
+            stat(
+                "Median lift",
+                round(statistics.median(lifts), 1) if lifts else None,
+                "pct",
+            ),
+            stat("Sales rose", sum(1 for v in lifts if v > 0)),
+        ],
+        sections=[
+            section(
+                "lift",
+                "Sales while each promotion ran",
+                [
+                    col("agreement", "Agreement"),
+                    col("retailer", "Retailer"),
+                    col("mechanic", "Mechanic"),
+                    col("weeks", "Weeks", "int"),
+                    col("units", "Units a week", "number"),
+                    col("baseline", "Before it started", "number"),
+                    col("lift", "Lift", "pct"),
+                ],
+                rows,
+                "Highest lift first. A blank means there are no sales weeks before the "
+                "promotion to compare with.",
+            )
+        ],
+        note="Supporting evidence only: sales never decide a finding.",
+    )
+
+
+def sales_detail(ctx: Context, key: str) -> Row | None:
+    if ctx.run is None:
+        return None
+    items = ctx.db.scalars(
+        select(RunSalesLift)
+        .where(RunSalesLift.run_id == ctx.run.id, RunSalesLift.agreement_id == key)
+        .order_by(RunSalesLift.week)
+    )
+    return {
+        "title": f"{key}: week by week",
+        "columns": [
+            col("week", "Week"),
+            col("units", "Units", "int"),
+            col("lift", "Against the baseline", "pct"),
+        ],
+        "rows": [
+            {
+                "week": w.week.isoformat(),
+                "units": w.units,
+                "lift": None if w.lift_pct is None else round(w.lift_pct, 1),
+            }
+            for w in items
+        ],
+    }
+
+
+# --- one door -------------------------------------------------------------------------
+
+Build = Callable[[Context], Row]
+Detail = Callable[[Context, str], Row | None]
+REPORTS: dict[str, tuple[Build, Detail]] = {
+    "retailers": (retailers, retailer_detail),
+    "queue": (queue, queue_detail),
+    "ledger": (ledger, ledger_detail),
+    "compliance": (compliance, compliance_detail),
+    "agreements": (agreements, agreement_detail),
+    "sales": (sales, sales_detail),
+}
+
+
+def build(
+    db: Session, config: Config, name: str, use_case_id: int | None
+) -> Row | None:
+    if name not in REPORTS:
+        return None
+    make = REPORTS[name][0]
+    return {
+        "id": name,
+        "title": REPORT_TITLES[name],
+        **make(Context(db, config, use_case_id)),
+    }
+
+
+def detail(
+    db: Session, config: Config, name: str, key: str, use_case_id: int | None
+) -> Row | None:
+    if name not in REPORTS:
+        return None
+    return REPORTS[name][1](Context(db, config, use_case_id), key)
+
+
+def _cell(value: Any, type_: str) -> Any:
+    if value is None:
+        return ""
+    if type_ == "time":
+        return dt.datetime.fromtimestamp(value / 1000, dt.UTC).isoformat(
+            timespec="seconds"
+        )
+    # A spreadsheet runs a cell that starts like a formula; free text must not.
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return f"'{value}"
+    return value
+
+
+def as_csv(report: Row, section_id: str | None) -> str | None:
+    """One section of a report, every row. None when there is no such section."""
+    found = [s for s in report["sections"] if section_id in (None, s["id"])]
+    if not found:
+        return None
+    # The main list is the last section; a summary table comes before it.
+    chosen = found[-1]
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow([c["label"] for c in chosen["columns"]])
+    for row in chosen["rows"]:
+        writer.writerow(
+            [_cell(row.get(c["key"]), c["type"]) for c in chosen["columns"]]
+        )
+    return out.getvalue()
