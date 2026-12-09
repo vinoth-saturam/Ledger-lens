@@ -51,7 +51,7 @@ export function WhatHappens({ stepId }: { stepId: string }) {
               <p className="eyebrow">Takes</p>
               <ul className="conn-list">
                 {info.inputs.map((p) => (
-                  <li key={p.name} className="conn-row">
+                  <li key={p.name} className="conn-row conn-row--plain">
                     <span className="conn-row__label" title={p.description}><span className="mono small">{p.name}</span> <span className="mono small muted">{p.type}</span></span>
                     {p.fromTitle ? <Badge tone="success">{p.fromTitle}</Badge> : <Badge>settings</Badge>}
                   </li>
@@ -64,7 +64,7 @@ export function WhatHappens({ stepId }: { stepId: string }) {
               <p className="eyebrow">Output data</p>
               <ul className="conn-list">
                 {info.outputs.map((p) => (
-                  <li key={p.name} className="conn-row">
+                  <li key={p.name} className="conn-row conn-row--plain">
                     <span className="conn-row__label" title={p.description}><span className="mono small">{p.name}</span> <span className="mono small muted">{p.type}</span></span>
                   </li>
                 ))}
@@ -122,7 +122,7 @@ function KpiCard({ kpi, onChanged }: { kpi: Kpi; onChanged: () => void }) {
               <p className="eyebrow">Connections</p>
               <ul className="conn-list">
                 {detail.lineage.map((l) => (
-                  <li key={l.table} className="conn-row">
+                  <li key={l.table} className="conn-row conn-row--plain">
                     <span className="conn-row__label"><span className="mono small">{l.table}</span>{l.meaning && <span className="muted small"> · {l.meaning}</span>}</span>
                   </li>
                 ))}

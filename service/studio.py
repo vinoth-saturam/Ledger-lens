@@ -390,6 +390,15 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
             for s in block["settings"]
             if (f := _field(s["key"], s["description"], s["default"])) is not None
         ]
+        # An email card with nobody to tell writes nothing ("no email: no recipient"): say so on the card
+        for f in fields:
+            if block["block"] == "notify_email" and f["key"] == "recipients":
+                f["required"] = True
+                f["placeholder"] = "name@company.com, then Enter"
+                f["hint"] = (
+                    "Who the email is addressed to. Without one the card writes nothing. "
+                    "Test runs are dry runs: they show what would be written; only a live run writes the file."
+                )
         answers = any(o["name"] == "passed" for o in block["outputs"])
         block_types[type_] = {
             "kind": "check" if answers else "automated",

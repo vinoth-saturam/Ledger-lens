@@ -305,7 +305,11 @@ h1, h2, h3, h4 { margin: 0; }
   display: grid; grid-template-columns: 34px minmax(0, 1fr) auto auto; align-items: center; gap: 4px;
   padding: 2px 2px 2px 10px; border-radius: var(--aui-radius, 10px); background: var(--page-bg);
 }
-.conn-row__label { justify-content: flex-start; min-width: 0; }
+.conn-row__label { justify-content: flex-start; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The Data section: a direction word (Takes / Hands on), the field and its type, and where it comes from */
+.conn-row--data { grid-template-columns: 62px minmax(0, 1fr) auto; gap: 8px; padding: 6px 8px; }
+/* A row with no direction word (What happens here) */
+.conn-row--plain { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 6px 8px; }
 
 /* ---------- Canvas: the page's gray with a dot grid, things floating over it ---------- */
 

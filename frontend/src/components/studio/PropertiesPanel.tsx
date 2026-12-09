@@ -280,14 +280,14 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
           <PanelSection title="Data" aside={<span className="eyebrow__count small muted">{takes.length + gives.length}</span>}>
             <ul className="conn-list">
               {takes.map(({ input, from }) => (
-                <li key={`in-${input.name}`} className="conn-row">
+                <li key={`in-${input.name}`} className="conn-row conn-row--data">
                   <span className="conn-row__dir muted small">Takes</span>
                   <span className="conn-row__label"><span className="mono small">{input.name}</span> <span className="mono small muted">{input.type}</span></span>
                   {from ? <Badge tone="success" title={`Comes from “${from.title}”`}>{from.title}</Badge> : <Badge tone="warning" title="No step before this one produces it. Fine if the step does not need it on this path.">Not supplied</Badge>}
                 </li>
               ))}
               {gives.map((p) => (
-                <li key={`out-${p.name}`} className="conn-row">
+                <li key={`out-${p.name}`} className="conn-row conn-row--data">
                   <span className="conn-row__dir muted small">Hands on</span>
                   <span className="conn-row__label" title={p.description}><span className="mono small">{p.name}</span> <span className="mono small muted">{p.type}</span></span>
                 </li>

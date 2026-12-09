@@ -16,18 +16,12 @@ depends_on: str | None = None
 
 
 def upgrade() -> None:
-    op.alter_column(
-        "kpi_proposals", "unit", type_=sa.String(60), existing_nullable=False
-    )
-    op.alter_column(
-        "kpi_proposals", "grain", type_=sa.String(200), existing_nullable=False
-    )
+    with op.batch_alter_table("kpi_proposals") as table:
+        table.alter_column("unit", type_=sa.String(60), existing_nullable=False)
+        table.alter_column("grain", type_=sa.String(200), existing_nullable=False)
 
 
 def downgrade() -> None:
-    op.alter_column(
-        "kpi_proposals", "grain", type_=sa.String(40), existing_nullable=False
-    )
-    op.alter_column(
-        "kpi_proposals", "unit", type_=sa.String(30), existing_nullable=False
-    )
+    with op.batch_alter_table("kpi_proposals") as table:
+        table.alter_column("grain", type_=sa.String(40), existing_nullable=False)
+        table.alter_column("unit", type_=sa.String(30), existing_nullable=False)
