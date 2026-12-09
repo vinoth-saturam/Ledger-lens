@@ -311,7 +311,7 @@ export function ReportView({ spec, graph, live, onShowStep, approved }: { spec: 
 
         {kind.changesSystem && r.recommendations.length > 0 && (
           <section className="report__section report__decisions" aria-labelledby="report-approvals">
-            <SectionLabel id="report-approvals" aside={`${kind.title}: filings within the limit go out unattended; these were held for a person.`}>
+            <SectionLabel id="report-approvals" aside={`${kind.title}: filings within the limit go out unattended. These were held for a person.`}>
               Waiting for approval
             </SectionLabel>
             {decisionError && <p role="alert" className="small">{decisionError}</p>}
