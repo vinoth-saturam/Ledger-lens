@@ -33,3 +33,4 @@ subject:
     - apply_finding_rules
     - review_unclear_cases
     - verify_evidence
+    - self_check_findings

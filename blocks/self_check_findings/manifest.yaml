@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: self_check_findings
+version: 1.0.0
+description: A second, independent opinion on every finding that could be filed. For each invalid or partial finding it works the finding out again from the agreements' effective terms and the compliance table (duplicate, dates, stores, enough visits, compliance, fee, in the statement's order) and compares finding, reason and amount with the ones it was given. A finding that does not agree keeps its values but gets the exception EVIDENCE_CHECK_FAILED and the list of differences, so it can only go to a person, never be auto-filed. It never changes a finding or an amount and calls no model.
+use_when:
+  - A system acts on its own and a wrong action costs more than a held one.
+  - A rule engine, an agent or a hand edit sits between the rules and the action and you want a check that does not trust them.
+not_for:
+  - Deciding the finding; apply_finding_rules does that.
+  - Checking citations; verify_evidence does that.
+inputs:
+  - name: findings
+    type: list[Finding]
+    description: Findings with their evidence.
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms (dates, stores, fee, threshold) used to re-derive each finding.
+outputs:
+  - name: findings
+    type: list[Finding]
+    description: The same findings; those that do not agree carry the exception EVIDENCE_CHECK_FAILED and the differences.
+  - name: checked
+    type: int
+    description: How many fileable findings were re-derived.
+  - name: failed
+    type: int
+    description: How many did not agree.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.deductions
+  - kpi.store_month_compliance
+writes: []
+needs_approval: false
+settings:
+  enabled:
+    default: true
+    description: Turn the check off to compare a run with and without it.
+  check_compliance:
+    default: true
+    description: Also re-check insufficient evidence and compliance from the compliance table.
+  amount_tolerance_inr:
+    default: 0.0
+    description: How far the disputable amount may differ from the re-derived one, in INR.
+use_case_types:
+  - process_automation

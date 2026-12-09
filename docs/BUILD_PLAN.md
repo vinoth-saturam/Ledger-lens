@@ -339,7 +339,7 @@ D1–D7 are done (merged; self-checks pass). D8 is open.
 | B15 | `record_dispute_rollback` | B14 | One row per filed dispute with its withdraw action; nothing for a dry run |
 | B16 | `record_dispute_outcomes` | B14 | `kpi.dispute_ledger` every run; ledger file only with `--no-dry-run` |
 | B0 | **Thin chain:** every block folder created from the interfaces with its simplest version (rules only, no model, the agent step passing cases to the analyst), wired in `usecase.yaml` | P2, D7 | `make demo` runs end to end; every block passes the contract test |
-| B17 | `usecase/usecase.yaml` chain of 18 steps + `results:` mapping | B1–B16, A3, A4 | `make demo` and `make eval` run end to end with no model key |
+| B17 | `usecase/usecase.yaml` chain of 19 steps + `results:` mapping | B1–B16, A3, A4 | `make demo` and `make eval` run end to end with no model key |
 
 ### A: agent and judgement
 

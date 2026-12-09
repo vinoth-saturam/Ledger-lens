@@ -461,7 +461,7 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
         s["blocks"] and {b["id"] for b in s["blocks"]} <= types for s in subjects
     )
     # the first subject area is the whole pipeline, and every report has a home
-    assert len(subjects[0]["blocks"]) == 18 and subjects[0]["needs"] == []
+    assert len(subjects[0]["blocks"]) == 19 and subjects[0]["needs"] == []
     by_id = {x["id"]: x for x in subjects}
 
     def ids(key: str, sid: str) -> list[str]:
@@ -1079,3 +1079,33 @@ def test_an_email_card_does_the_telling_so_nobody_is_emailed_twice(
         and (world["base"] / "outbox" / card["file"]).is_file()
     )
     change(admin, ident, stage="draft")
+
+
+def test_a_saved_canvas_without_the_self_check_gets_its_card(
+    world: dict[str, Any],
+) -> None:
+    """A canvas saved before the self-check step existed shows it between the citation check
+    and the routing, and a test run of that canvas still works (the route step reads it)."""
+    admin, analyst = world["admin"], world["analyst"]
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    gone = {n["id"] for n in graph["nodes"] if n["type"] == "sg-selfcheck"}
+    assert gone  # the starting canvas has it
+    nodes = [n for n in graph["nodes"] if n["id"] not in gone]
+    edges = [e for e in graph["edges"] if e["from"] not in gone and e["to"] not in gone]
+    edges.append({"from": "verify", "to": "route"})
+    old = {"nodes": nodes, "edges": edges}
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": old, "createdAt": 6,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    shown = activity(admin)["spec"]["graph"]
+    assert "sg-selfcheck" in {n["type"] for n in shown["nodes"]}
+    pairs = {(e["from"], e["to"]) for e in shown["edges"]}
+    assert ("verify", "selfcheck") in pairs and ("selfcheck", "route") in pairs
+    assert ("verify", "route") not in pairs
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", run["errors"]
+    assert "selfcheck" in run["plan"]

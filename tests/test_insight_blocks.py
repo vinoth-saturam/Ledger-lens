@@ -59,7 +59,7 @@ def test_the_chain_runs_after_the_evaluated_pipeline(
         runs_dir=tmp_path / "runs",
         log=lambda _: None,
     )
-    assert result.record.status == "ok" and len(result.record.steps) == 21
+    assert result.record.status == "ok" and len(result.record.steps) == 22
     assert result.outputs["semantic"].entities >= 8  # type: ignore[attr-defined]
     assert result.outputs["proposals"].proposals  # type: ignore[attr-defined]
     assert [c.id for c in result.outputs["approved"].computed] == ["deducted"]  # type: ignore[attr-defined]

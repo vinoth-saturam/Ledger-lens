@@ -58,7 +58,7 @@ ROW_H = 220
 # The canvas columns of a Process Automation use case: Sense, Check, Approve, Act.
 COLUMNS = (
     ("load", "parse", "extract", "agreements", "graph", "notes", "kpis"),
-    ("match", "refs", "rules", "agent", "final", "verify"),
+    ("match", "refs", "rules", "agent", "final", "verify", "selfcheck"),
     ("route",),
     ("cap", "file", "rollback", "outcomes"),
     catalog.INSIGHT_IDS,
@@ -139,7 +139,71 @@ def all_step_ids(config: Config) -> list[str]:
     return [s.id for s in catalog.all_steps(config) if s.block]
 
 
+def with_second_opinion(graph: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A saved canvas drawn before the self-check step existed gets its card between "Check every
+    citation" and "Route by the filing limit". Without it the route step has nothing to read."""
+    if not graph:
+        return graph
+    nodes = list(graph.get("nodes", []))
+    if any(n.get("type") == PREFIX + "selfcheck" for n in nodes):
+        return graph
+    verify = next((n for n in nodes if n.get("type") == PREFIX + "verify"), None)
+    route = next((n for n in nodes if n.get("type") == PREFIX + "route"), None)
+    edges = list(graph.get("edges", []))
+    link = next(
+        (
+            e
+            for e in edges
+            if verify
+            and route
+            and e.get("from") == verify["id"]
+            and e.get("to") == route["id"]
+        ),
+        None,
+    )
+    if verify is None or route is None or link is None:
+        return graph
+    ids = {n.get("id") for n in nodes}
+    node_id = "selfcheck" if "selfcheck" not in ids else "selfcheck-step"
+    column = [n.get("y", 0) for n in nodes if n.get("x") == verify.get("x")]
+    nodes.append(
+        {
+            "id": node_id,
+            "type": PREFIX + "selfcheck",
+            "title": catalog.STEP_INFO["selfcheck"][1],
+            "description": "Works each fileable finding out again on its own and holds any that differ.",
+            "x": verify.get("x", 0),
+            "y": max(column, default=0) + ROW_H,
+            "config": {},
+        }
+    )
+    edges = [e for e in edges if e is not link]
+    edges.append(
+        {
+            "id": f"e-{verify['id']}-{node_id}",
+            "from": verify["id"],
+            "to": node_id,
+            "port": link.get("port", "out"),
+        }
+    )
+    edges.append(
+        {
+            "id": f"e-{node_id}-{route['id']}",
+            "from": node_id,
+            "to": route["id"],
+            "port": "out",
+        }
+    )
+    return {**graph, "nodes": nodes, "edges": edges}
+
+
 def with_insights(
+    config: Config, graph: dict[str, Any] | None, offered: bool = False
+) -> dict[str, Any] | None:
+    return _with_insights(config, with_second_opinion(graph), offered)
+
+
+def _with_insights(
     config: Config, graph: dict[str, Any] | None, offered: bool = False
 ) -> dict[str, Any] | None:
     """A saved canvas drawn before the insight steps existed gets their three cards, branching off

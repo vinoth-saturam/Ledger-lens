@@ -77,9 +77,13 @@ steps:
   - id: verify
     block: verify_evidence
     inputs: {findings: $final.findings, agreements: $agreements.agreements}
+  # 12b. A second, independent opinion on every fileable finding; a disagreement can only hold a case.
+  - id: selfcheck
+    block: self_check_findings
+    inputs: {findings: $verify.findings, agreements: $agreements.agreements}
   - id: route
     block: route_by_limits
-    inputs: {findings: $verify.findings}
+    inputs: {findings: $selfcheck.findings}
 
   # 14. A hard per-run cap on automatic filings. Off here (cap: null); set a number in production.
   - id: cap

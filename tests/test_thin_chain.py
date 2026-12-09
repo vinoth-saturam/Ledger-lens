@@ -107,9 +107,17 @@ STEPS: list[dict[str, Any]] = [
         },
     },
     {
+        "id": "selfcheck",
+        "block": "self_check_findings",
+        "inputs": {
+            "findings": "$verify.findings",
+            "agreements": "$agreements.agreements",
+        },
+    },
+    {
         "id": "route",
         "block": "route_by_limits",
-        "inputs": {"findings": "$verify.findings"},
+        "inputs": {"findings": "$selfcheck.findings"},
     },
     {
         "id": "cap",

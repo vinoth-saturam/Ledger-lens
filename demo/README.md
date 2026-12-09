@@ -35,7 +35,7 @@ the command line, which needs no database:
 
 ```
 make data SEED=42 OUT=data/out
-make demo DATA_DIR=data/out                      # dry run: all 18 steps, nothing written
+make demo DATA_DIR=data/out                      # dry run: all 19 steps, nothing written
 uv run python -m usecase.run usecase/usecase.yaml --no-dry-run --approve ask --data-dir data/out
 cat outbox/dispute_D0004.md                      # one case filed automatically
 grep D0060 outbox/analyst_queue.csv              # one sent to the analyst: OVER_LIMIT

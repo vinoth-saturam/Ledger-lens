@@ -408,6 +408,16 @@ def permissions_section(data_dir: Path) -> list[str]:
     return [f"##{line}" if line.startswith("# ") else line for line in report]
 
 
+def self_check_section(data_dir: Path) -> list[str]:
+    """Faults put into the findings, filed with and without the second-opinion step."""
+    from research.experiments import real_model, self_check
+
+    report = self_check.format_report(
+        self_check.measure(real_model.build_world(data_dir))
+    )
+    return [f"##{line}" if line.startswith("# ") else line for line in report]
+
+
 def trace_section(record: RunRecord) -> list[str]:
     """Time and cost per step of this run, from the run record."""
     from research import trace
@@ -523,6 +533,7 @@ def extra_sections(run: RunResult, data_dir: Path) -> list[str]:
             "T4: tracing, one problem found and fixed",
             lambda: kpi_write_section(data_dir),
         ),
+        ("T5: self-check before filing", lambda: self_check_section(data_dir)),
         ("Real-model results (saved runs)", live_section),
     ]
     if key_path(data_dir).exists():

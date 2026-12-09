@@ -51,6 +51,7 @@ STEP_INFO = {
     "agent": ("check", "Agent reviews unclear cases"),
     "final": ("check", "Re-apply the rules"),
     "verify": ("check", "Check every citation"),
+    "selfcheck": ("check", "Second opinion before filing"),
     "route": ("file", "Route by the filing limit"),
     "cap": ("file", "Cap filings per run"),
     "file": ("file", "File disputes"),
@@ -123,7 +124,12 @@ def _step_kind(step: Step, uses_model: bool) -> str:
         return "agent"
     if uses_model:
         return "ai"
-    if step.block in ("verify_evidence", "route_by_limits", "cap_filings_per_run"):
+    if step.block in (
+        "verify_evidence",
+        "self_check_findings",
+        "route_by_limits",
+        "cap_filings_per_run",
+    ):
         return "check"
     return "automated"
 
