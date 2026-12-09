@@ -1196,3 +1196,12 @@ h1, h2, h3, h4 { margin: 0; }
 .rtable__export:hover { background: var(--page-bg); }
 .rtable__export:focus-visible { outline: 2px solid var(--page-focus); outline-offset: 2px; }
 .palette-group__reports { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.report__subhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+  font-weight: 600;
+}

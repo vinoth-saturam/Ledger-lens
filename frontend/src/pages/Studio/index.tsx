@@ -396,7 +396,7 @@ function Studio({ spec }: { spec: Spec }) {
       ) : place === "configure" ? (
         page(<ConfigureView />)
       ) : mode === "report" ? (
-        page(<ReportHub useCase={spec.id} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} />} />)
+        page(<ReportHub useCase={spec.id} subjects={spec.subjects} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} />} />)
       ) : mode === "runs" ? (
         page(
           <RunsView
