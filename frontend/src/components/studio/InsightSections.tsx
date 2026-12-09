@@ -14,7 +14,7 @@ import { TextArea } from "@/components/ui/text-area";
 import { TextField } from "@/components/ui/text-field";
 import { ApiError, activity, onActivity } from "@/lib/backend";
 import { allSubjectAreas, areaOf } from "@/data/taxonomy";
-import { insightsApi, type AreaCoverage, type AreaTree, type InsightStatus, type Kpi, type KpiDetail, type StepExplanation } from "@/lib/insights";
+import { insightsApi, type AreaCoverage, type Why, type AreaTree, type InsightStatus, type Kpi, type KpiDetail, type StepExplanation } from "@/lib/insights";
 import { useUseCase } from "@/lib/spec";
 import { Icon } from "./Icon";
 import { PlusIcon } from "@/lib/icons";
@@ -24,11 +24,47 @@ import { PanelSection } from "./PropertiesPanel";
 const tone: Record<Kpi["status"], BadgeTone> = { proposed: "info", approved: "success", rejected: "neutral" };
 const say = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong");
 
+/** Why each block of this canvas is used for its Business Area / Subject Area: one answer for the whole canvas */
+function useWhy(): { why: Why | null; error: string } {
+  const useCase = useUseCase().spec?.id;
+  const [why, setWhy] = useState<Why | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    setError("");
+    insightsApi.why(useCase ?? undefined).then((r) => live && setWhy(r), (e) => live && setError(say(e)));
+    return () => void (live = false);
+  }, [useCase]);
+  return { why, error };
+}
+
+/** Every block of the canvas with the reason it is used here */
+export function WhyEachBlock() {
+  const { why, error } = useWhy();
+  return (
+    <details open>
+      <summary className="small" style={{ cursor: "pointer", fontWeight: 600 }}>Why we use each block{why?.scope.length ? ` · ${why.scope.join(", ")}` : ""}</summary>
+      {error && <p className="muted small">{error}</p>}
+      {!why && !error && <p className="muted small">Reading the blocks…</p>}
+      <ol style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+        {why?.steps.map((s) => (
+          <li key={s.step} className="small" style={{ marginBottom: 6 }}>
+            <strong>{s.title}</strong>
+            <span className="muted" style={{ display: "block" }}>{s.why}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 /** What this step does and what data it hands on */
 export function WhatHappens({ stepId }: { stepId: string }) {
   const [info, setInfo] = useState<StepExplanation | null>(null);
   const [error, setError] = useState("");
   const useCase = useUseCase().spec?.id;
+  const { why } = useWhy();
+  const reason = why?.steps.find((x) => x.step === stepId)?.why;
   useEffect(() => {
     let live = true;
     setInfo(null);
@@ -48,6 +84,11 @@ export function WhatHappens({ stepId }: { stepId: string }) {
       {info && (
         <>
           <p className="small">{info.narration || info.what}</p>
+          {reason && (
+            <p className="small">
+              <strong>Why it is used here:</strong> {reason}
+            </p>
+          )}
           {info.inputs.length > 0 && (
             <>
               <p className="eyebrow">Takes</p>
@@ -251,6 +292,7 @@ export function SemanticScope() {
         {picked.length > 0 && <> · {picked.join(", ")}</>}
       </p>
       <p className="muted small">The semantic layer is built for this Business Area / Subject Area, and “Propose KPIs” only suggests KPIs for them. Change the Subject Area on the canvas and the next run follows it.</p>
+      <WhyEachBlock />
       {mine.length === 0 && <p className="muted small">Not built for this Subject Area yet: run the flow.</p>}
       {mine.map((c) => (
         <div key={`${c.business_area}/${c.subject_area}`} style={{ marginBottom: 6 }}>

@@ -456,6 +456,107 @@ def _narrate(
     return text, "model"
 
 
+WHY_SYSTEM = (
+    "You tell a finance analyst why each step of a process is used for one Business Area and Subject Area. "
+    "Reply with a JSON object only: its keys are the step ids you are given, each value one or two plain "
+    "sentences saying why THIS Subject Area needs that step, in terms of its problem and tables. Use only the "
+    "facts given; do not invent. No markdown."
+)
+
+
+def _why_fallback(info: dict[str, Any]) -> str:
+    use = info.get("use_when") or []
+    return str(use[0] if use else info.get("description", "")).rstrip(".") + "."
+
+
+@router.get("/why")
+def why(
+    request: Request, db: Db, user: Me, config: Cfg, useCase: int | None = None
+) -> dict[str, Any]:
+    """Why each block on this canvas is used for its Business Area / Subject Area: one answer for
+    the whole canvas, written by the model once per set of blocks and scope, then kept."""
+    use_case = studio_api._need(db, useCase)
+    scope = insights.canvas_scope(use_case.spec)
+    served = insights.area_scopes(db, scope)
+    graph = use_case.spec.get("graph") or {}
+    on = {
+        str(n["type"])[3:]
+        for n in graph.get("nodes", [])
+        if str(n.get("type", "")).startswith("sg-") and not n.get("off")
+    }
+    infos: dict[str, dict[str, Any]] = {}
+    for step in catalog.all_steps(config):
+        if step.block and step.id in on:
+            manifest = load_block(ROOT / "blocks", step.block).manifest
+            infos[step.id] = {
+                "title": catalog.STEP_INFO.get(step.id, ("", step.id))[1],
+                "description": manifest.description,
+                "use_when": manifest.use_when,
+                "takes": [p.name for p in manifest.inputs],
+                "hands_on": [p.name for p in manifest.outputs],
+            }
+    scope_facts = [
+        {k: a[k] for k in ("business_area", "subject_area", "problem", "tables")}
+        for a in served
+    ]
+    facts = {"scope": scope_facts, "steps": infos}
+    stamp = hashlib.sha1(
+        json.dumps(facts, sort_keys=True, default=str).encode()
+    ).hexdigest()[:12]
+    label = f"why:{stamp}"
+    cached = db.scalar(
+        select(StepExplanation).where(
+            StepExplanation.block == label, StepExplanation.version == "1"
+        )
+    )
+    answers: dict[str, str] = {}
+    source = "rules"
+    if cached is not None:
+        try:
+            answers = {str(k): str(v) for k, v in json.loads(cached.text).items()}
+            source = "model"
+        except ValueError:
+            answers = {}
+    if not answers and infos:
+        try:
+            model = request.app.state.make_model()
+            if model is not None:
+                reply = model.complete(
+                    [
+                        Message(role="system", content=WHY_SYSTEM),
+                        Message(role="user", content=json.dumps(facts, default=str)),
+                    ],
+                    purpose="why each block",
+                    max_tokens=2500,
+                )
+                text = reply.parsed.strip()
+                text = text[text.find("{") : text.rfind("}") + 1]
+                got = json.loads(text)
+                answers = {
+                    k: str(got[k]).strip() for k in infos if str(got.get(k, "")).strip()
+                }
+                if answers:
+                    source = "model"
+                    db.add(
+                        StepExplanation(
+                            block=label,
+                            version="1",
+                            text=json.dumps(answers),
+                            model=model.label,
+                        )
+                    )
+        except (ModelError, ValueError, KeyError):
+            answers = {}
+    return {
+        "source": source,
+        "scope": [f"{a['business_area']} / {a['subject_area']}" for a in served],
+        "steps": [
+            {"step": k, "title": v["title"], "why": answers.get(k) or _why_fallback(v)}
+            for k, v in infos.items()
+        ],
+    }
+
+
 @router.get("/explain/{step_id}")
 def explain(
     step_id: str,

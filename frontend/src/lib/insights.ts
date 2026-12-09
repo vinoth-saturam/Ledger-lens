@@ -55,6 +55,8 @@ export type GraphNode = { id: string; label: string; type: "business" | "subject
 export type GraphEdge = { from: string; to: string; rel: string };
 export type GraphLineage = { connected: boolean; nodes: GraphNode[]; edges: GraphEdge[] };
 
+export type Why = { source: string; scope: string[]; steps: { step: string; title: string; why: string }[] };
+
 export type StepExplanation = {
   step: string;
   title: string;
@@ -84,5 +86,6 @@ export const insightsApi = {
   newSubject: (area: string, name: string, description: string, problem: string, tables: string[]) =>
     api<{ key: string; next: string }>(`/insights/areas/${encodeURIComponent(area)}/subjects`, "POST", { name, description, problem, tables }),
   lineage: (useCase?: number) => api<GraphLineage>(`/insights/graph/lineage${useCase ? `?useCase=${useCase}` : ""}`),
+  why: (useCase?: number) => api<Why>(`/insights/why${useCase ? `?useCase=${useCase}` : ""}`),
   explain: (step: string, useCase?: number) => api<StepExplanation>(`/insights/explain/${encodeURIComponent(step)}${useCase ? `?useCase=${useCase}` : ""}`),
 };
