@@ -134,11 +134,46 @@ def kpi_definitions() -> dict[str, list[dict[str, str]]]:
     }
 
 
-def business_areas(blocks: list[dict[str, str]]) -> list[dict[str, Any]]:
+def upstream(spec: Any) -> dict[str, list[str]]:
+    """For each step, every step that must run before it, in run order. A step needs the
+    steps whose output it reads (`$id.field` in its inputs), and so on back. Every step
+    also needs `load`, because blocks read the clean tables it builds."""
+    order = [s.id for s in spec.steps if s.block]
+    direct = {
+        s.id: {
+            ref
+            for value in s.inputs.values()
+            if isinstance(value, str) and value.startswith("$")
+            for ref in [value[1:].split(".")[0]]
+        }
+        for s in spec.steps
+        if s.block
+    }  # fmt: skip
+
+    def closure(step: str) -> set[str]:
+        seen: set[str] = set()
+        todo = [*direct.get(step, ()), *(["load"] if step != "load" else [])]
+        while todo:
+            found = todo.pop()
+            if found not in seen and found != step:
+                seen.add(found)
+                todo.extend(direct.get(found, ()))
+        return seen
+
+    return {s: [o for o in order if o in closure(s)] for s in order}
+
+
+def business_areas(
+    blocks: list[dict[str, str]], needs: dict[str, list[str]] | None = None
+) -> list[dict[str, Any]]:
     """The statement's two users, and the data each looks at. One use case and one
     pipeline: a subject area is a view of it, with its tables, steps and reports. The
-    first subject area is the whole pipeline."""
+    first subject area is the whole pipeline.
+
+    A subject area lists the steps that make its figures (`blocks`) and, apart, the steps
+    that must run before them (`needs`), worked out from how the steps are wired."""
     names = {k["id"]: k["name"] for k in kpi_definitions()["areas"]}
+    needs = needs or {}
 
     def subject(
         id_: str,
@@ -149,12 +184,15 @@ def business_areas(blocks: list[dict[str, str]]) -> list[dict[str, Any]]:
         reports: tuple[str, ...],
     ) -> dict[str, Any]:
         wanted = {PREFIX + s for s in steps}
+        before = {s for step in steps for s in needs.get(step, [])} - set(steps)
+        first = {PREFIX + s for s in before}
         return {
             "id": id_,
             "name": name,
             "goldTables": [f"raw.{t}" for t in tables],
             "kpis": [names.get(k, k) for k in kpis],
             "blocks": [b for b in blocks if not steps or b["id"] in wanted],
+            "needs": [b for b in blocks if b["id"] in first],
             "reports": [{"id": r, "title": REPORT_TITLES[r]} for r in reports],
         }
 
@@ -189,21 +227,21 @@ def business_areas(blocks: list[dict[str, str]]) -> list[dict[str, Any]]:
                     "promotion-agreements", "Promotion agreements",
                     ("agreements", "retailers", "stores", "products"),
                     ("agreements", "amended_agreements"),
-                    ("parse", "extract", "agreements", "graph", "match", "refs"),
+                    ("parse", "extract", "agreements"),
                     ("agreements",),
                 ),
                 subject(
                     "store-execution", "Store execution",
                     ("visits", "stores"),
-                    ("compliance", "below_threshold"),
-                    ("load", "notes", "kpis", "rules"),
+                    ("compliance",),
+                    ("notes", "kpis"),
                     ("compliance",),
                 ),
                 subject(
                     "sales-performance", "Sales performance",
                     ("sales_weekly", "products", "stores"),
                     ("sales_lift",),
-                    ("load", "kpis"),
+                    ("kpis",),
                     ("sales",),
                 ),
             ],
@@ -313,7 +351,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
     limit_text = f"INR {limit:,.0f}" if limit is not None else "the limit in meta.json"
     return {
         "industry": "CPG",
-        "areas": business_areas(subject_blocks),
+        "areas": business_areas(subject_blocks, upstream(spec)),
         "blockTypes": block_types,
         "queueType": QUEUE,
         "outputs": outputs,

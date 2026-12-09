@@ -114,7 +114,7 @@ export function PaletteSection({ group, onAdd, onInspect, inspected, compact, op
         <button type="button" className="eyebrow palette-group__title palette-group__toggle" aria-expanded={shown} onClick={() => setOpen((o) => !o)}>
           <Icon icon={shown ? ChevronDownIcon : ChevronRightIcon} size={12} />
           {group.title} <span className="eyebrow__count">{group.types.length}</span>
-          {!shown && <span className="muted palette-group__hint">Always available</span>}
+          {!shown && <span className="muted palette-group__hint">{g.hint ?? "Always available"}</span>}
         </button>
       ) : (
         <h3 className="eyebrow palette-group__title">

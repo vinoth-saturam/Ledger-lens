@@ -19,6 +19,7 @@ import pytest
 
 pytest.importorskip("fastapi", reason="install the app extra: make setup")
 
+import yaml  # noqa: E402
 from alembic import command  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import delete, select, text  # noqa: E402
@@ -39,6 +40,7 @@ from service.models import (  # noqa: E402
     RunSalesLift,
     UseCase,
 )
+from usecase.run import run_usecase  # noqa: E402
 
 HEADERS = {"X-Requested-With": "shelfguard"}
 
@@ -308,7 +310,27 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
         s["blocks"] and {b["id"] for b in s["blocks"]} <= types for s in subjects
     )
     # the first subject area is the whole pipeline, and every report has a home
-    assert len(subjects[0]["blocks"]) == 18
+    assert len(subjects[0]["blocks"]) == 18 and subjects[0]["needs"] == []
+    by_id = {x["id"]: x for x in subjects}
+
+    def ids(key: str, sid: str) -> list[str]:
+        return [b["id"] for b in by_id[sid][key]]
+
+    # Store compliance needs the agreement steps too, not only the two that measure it
+    assert ids("blocks", "store-execution") == ["sg-notes", "sg-kpis"]
+    assert ids("needs", "store-execution") == [
+        "sg-load", "sg-parse", "sg-extract", "sg-agreements",
+    ]  # fmt: skip
+    assert ids("blocks", "dispute-recovery") == [
+        "sg-route", "sg-cap", "sg-file", "sg-rollback", "sg-outcomes",
+    ]  # fmt: skip
+    assert "sg-final" in ids("needs", "dispute-recovery")
+    for x in subjects[1:]:
+        assert not {b["id"] for b in x["blocks"]} & {b["id"] for b in x["needs"]}
+    assert [k for s_ in subjects for k in s_["kpis"] if k == "Store compliance"] == [
+        "Store compliance"
+    ]  # fmt: skip
+    assert by_id["store-execution"]["kpis"] == ["Store compliance"]
     shown = {r["id"] for s in subjects for r in s["reports"]}
     assert shown == set(reports.REPORTS) == set(studio.REPORT_TITLES)
 
@@ -438,6 +460,12 @@ def test_a_live_run_tells_the_people_named(world: dict[str, Any]) -> None:
     change(admin, ident, stage="draft")
 
 
+def catalog_usecase() -> Any:
+    from usecase.run import load_usecase
+
+    return load_usecase(ROOT / "usecase" / "usecase.yaml")
+
+
 def rows_of(report: dict[str, Any], section: str) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = next(
         s["rows"] for s in report["sections"] if s["id"] == section
@@ -564,6 +592,47 @@ def test_the_reports_agree_with_the_run_and_the_ledger(world: dict[str, Any]) ->
     for name in ("compliance", "sales"):
         old = get(name)
         assert old["sections"] == [] and "Run the use case again" in old["empty"]
+
+
+def test_the_steps_listed_for_an_area_are_enough_to_build_its_figures(
+    tmp_path: Path,
+) -> None:
+    """Run only Store execution's steps and what it needs: the compliance table is built.
+    Without the needed steps the same run fails, which is why they are listed."""
+    spec = yaml.safe_load((ROOT / "usecase" / "usecase.yaml").read_text("utf-8"))
+    spec.pop("results")
+    spec["data_dir"] = str(ROOT / "data" / "out")
+    areas = studio.business_areas(
+        [{"id": f"sg-{s['id']}"} for s in spec["steps"]],
+        studio.upstream(catalog_usecase()),
+    )
+    store = next(
+        s for a in areas for s in a["subjects"] if s["id"] == "store-execution"
+    )
+    keep = {b["id"].removeprefix("sg-") for b in store["needs"] + store["blocks"]}
+
+    def build(wanted: set[str]) -> dict[str, Any]:
+        mine = {**spec, "steps": [s for s in spec["steps"] if s["id"] in wanted]}
+        path = tmp_path / "u.yaml"
+        path.write_text(yaml.safe_dump(mine, sort_keys=False), "utf-8")
+        seen: dict[str, Any] = {}
+
+        def read(db: Any) -> None:
+            try:
+                seen["rows"] = db.query(
+                    "SELECT count(*) n FROM kpi.agreement_month_compliance"
+                )[0]["n"]
+            except Exception:
+                seen["rows"] = None
+
+        result = run_usecase(
+            path, model=None, write_record=False, log=lambda _: None, on_store=read,
+            runs_dir=tmp_path,
+        )  # fmt: skip
+        return {"status": result.record.status, "rows": seen["rows"]}
+
+    assert build(keep) == {"status": "ok", "rows": 675}
+    assert build({"load", "notes", "kpis"})["status"] == "failed"
 
 
 def test_a_step_run_keeps_no_report_tables(world: dict[str, Any]) -> None:

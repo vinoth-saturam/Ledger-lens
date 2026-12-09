@@ -123,15 +123,10 @@ area_kpis:
     definition: Agreements with at least one amendment file.
     source: consolidate_amendments
   compliance:
-    name: Stores complying
+    name: Store compliance
     unit: percent
-    definition: Complying store months divided by visited store months.
-    source: kpi.agreement_month_compliance
-  below_threshold:
-    name: Below threshold
-    unit: agreement months
-    definition: Agreement months with enough visits whose compliance rate is under the agreed threshold.
-    source: kpi.agreement_month_compliance
+    definition: Share of visited stores that complied, across agreement months. A store complies in a month only if more than half its visits show the agreed mechanic and no more than half show out of stock.
+    source: kpi.agreement_month_compliance (compute_compliance_kpis)
   sales_lift:
     name: Sales lift
     unit: percent

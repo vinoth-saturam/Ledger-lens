@@ -70,6 +70,8 @@ One use case and one pipeline. A subject area is a view of it: its tables, its s
 | | Store execution | Store compliance |
 | | Sales performance | Promotion sales lift |
 
+The Blocks tab lists, for each subject area, the steps that are its own and, in a collapsed group "Needs these steps first", the steps they cannot run without. `studio.upstream` works the prerequisites out from the `$step.field` wiring in `usecase/usecase.yaml`, and `load` is always one, so the list is never out of date. The canvas still shows the whole flow, because those steps cannot run alone. For example, Store compliance is made by `notes` and `kpis`; `kpis` reads the agreement terms, so `load`, `parse`, `extract` and `agreements` come first (a test runs exactly the listed steps and gets the table).
+
 | Report | From | Behind a row |
 |---|---|---|
 | Retailer scorecard | Findings of the latest run; the ledger | That retailer's deductions with their calculation |

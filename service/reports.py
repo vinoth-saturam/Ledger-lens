@@ -522,7 +522,7 @@ def compliance(ctx: Context) -> Row:
             stat("Below threshold", sum(m["below"] for m in by_mechanic)),
             stat("Not enough visits", sum(m["thin"] for m in by_mechanic)),
             stat(
-                "Stores complying",
+                "Store compliance",
                 pct(sum(r["complying"] for r in rows), sum(r["visited"] for r in rows)),
                 "pct",
             ),

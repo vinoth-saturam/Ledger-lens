@@ -39,6 +39,7 @@ type CatalogSubject = {
   goldTables: string[];
   kpis: string[];
   blocks: { id: string; name: string; type: SubjectBlockType; description: string }[];
+  needs: { id: string; name: string; type: SubjectBlockType; description: string }[];
   reports: { id: string; title: string }[];
 };
 

@@ -177,6 +177,8 @@ export type SubjectArea = {
   goldTables: string[];
   kpis: string[];
   blocks: SubjectBlock[];
+  /** Steps that must run before these, worked out from how the flow is wired */
+  needs?: SubjectBlock[];
   /** The client reports that show this area's data */
   reports?: { id: string; title: string }[];
 };

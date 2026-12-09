@@ -197,7 +197,7 @@ export function templateGraph(t: Template): Graph {
 
 /* ---------- Scope ---------- */
 
-export type ScopeGroup = PaletteGroup & { icon?: SubjectArea["icon"]; tables?: string[]; collapsible?: boolean };
+export type ScopeGroup = PaletteGroup & { icon?: SubjectArea["icon"]; tables?: string[]; collapsible?: boolean; hint?: string };
 
 export type Scope = {
   kind: Kind;
@@ -218,7 +218,11 @@ export function scopeOf(spec: Pick<Spec, "kind" | "area" | "subjects" | "values"
   // One subject area at a time
   const subjects = (area?.subjectAreas ?? []).filter((s) => s.id === spec.subjects[0]);
   const groups: ScopeGroup[] = [
-    ...subjects.map((s) => ({ id: s.id, title: s.name, icon: s.icon, tables: s.goldTables, types: s.blocks.map((b) => b.id) })),
+    ...subjects.flatMap((s): ScopeGroup[] => [
+      { id: s.id, title: s.name, icon: s.icon, tables: s.goldTables, types: s.blocks.map((b) => b.id) },
+      // What has to run before them: not part of the area, but its figures need it
+      ...(s.needs?.length ? [{ id: `${s.id}-needs`, title: "Needs these steps first", types: s.needs.map((b) => b.id), collapsible: true, hint: "Already in the flow" }] : []),
+    ]),
     ...coreGroups.map((g) => ({ ...g, collapsible: g.id === "core" })),
     ...(kind.changesSystem && !isOwnArea(area?.id) ? [{ id: "write", title: "Write", types: ["outbox"] }] : []),
   ];
