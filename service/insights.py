@@ -425,13 +425,13 @@ def persist(
                 )
             )
             fields = {
-                "business_area": p.business_area,
-                "subject_area": p.subject_area,
-                "area_key": area_key_of(db, p.business_area, p.subject_area),
-                "name": p.name,
-                "unit": p.unit,
-                "direction": p.direction,
-                "grain": p.grain,
+                "business_area": p.business_area[:120],
+                "subject_area": p.subject_area[:120],
+                "area_key": area_key_of(db, p.business_area, p.subject_area)[:120],
+                "name": p.name[:160],
+                "unit": p.unit[:60],
+                "direction": p.direction[:20],
+                "grain": p.grain[:200],
                 "definition": p.definition,
                 "sql": p.sql,
                 "sources": list(p.sources),
