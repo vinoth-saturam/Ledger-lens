@@ -51,6 +51,10 @@ export type AreaTree = {
 
 export type AreaCoverage = { business_area: string; subject_area: string; entities: string[]; missing_tables: string[]; gaps: string[] };
 
+export type GraphNode = { id: string; label: string; type: "business" | "subject" | "kpi" | "table" | "entity"; status?: string };
+export type GraphEdge = { from: string; to: string; rel: string };
+export type GraphLineage = { connected: boolean; nodes: GraphNode[]; edges: GraphEdge[] };
+
 export type StepExplanation = {
   step: string;
   title: string;
@@ -79,5 +83,6 @@ export const insightsApi = {
   newArea: (name: string, description: string) => api<{ key: string }>("/insights/areas", "POST", { name, description, user: "" }),
   newSubject: (area: string, name: string, description: string, problem: string, tables: string[]) =>
     api<{ key: string; next: string }>(`/insights/areas/${encodeURIComponent(area)}/subjects`, "POST", { name, description, problem, tables }),
+  lineage: (useCase?: number) => api<GraphLineage>(`/insights/graph/lineage${useCase ? `?useCase=${useCase}` : ""}`),
   explain: (step: string, useCase?: number) => api<StepExplanation>(`/insights/explain/${encodeURIComponent(step)}${useCase ? `?useCase=${useCase}` : ""}`),
 };

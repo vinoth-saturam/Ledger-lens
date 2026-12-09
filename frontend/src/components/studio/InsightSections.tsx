@@ -18,6 +18,7 @@ import { insightsApi, type AreaCoverage, type AreaTree, type InsightStatus, type
 import { useUseCase } from "@/lib/spec";
 import { Icon } from "./Icon";
 import { PlusIcon } from "@/lib/icons";
+import { GraphLineage } from "./GraphLineage";
 import { PanelSection } from "./PropertiesPanel";
 
 const tone: Record<Kpi["status"], BadgeTone> = { proposed: "info", approved: "success", rejected: "neutral" };
@@ -322,6 +323,7 @@ export function KpiSuggestions({ only }: { only?: "approved" }) {
         Suggested for this canvas: {[areaOf(spec?.area)?.name, ...(spec?.subjects ?? []).map((id) => allSubjectAreas.find((a) => a.id === id)?.name)].filter(Boolean).join(" / ") || "every area"}. Only approved KPIs are computed, in the next run. Approving never changes a finding, an amount or a filing.
       </p>
       {kpis.length === 0 && <p className="small">No suggestions yet. Run the flow, or press Suggest KPIs.</p>}
+      <GraphLineage />
       {groups.map((g) => (
         <details key={g.name} open style={{ marginBottom: 6 }}>
           <summary className="small" style={{ cursor: "pointer", fontWeight: 600 }}>

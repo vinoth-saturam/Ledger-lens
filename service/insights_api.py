@@ -374,6 +374,29 @@ def graph(request: Request, db: Db, user: Me) -> dict[str, Any]:
         ) from exc
 
 
+@router.get("/graph/lineage")
+def graph_lineage(
+    request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
+    """The lineage of this canvas's Business Area and Subject Area(s), for the graph view."""
+    dataset = _need_dataset(db)
+    graphs = _graphs(request)
+    if not graphs.configured:
+        return {"connected": False, "nodes": [], "edges": []}
+    use_case = studio_api._need(db, useCase)
+    scope = insights.canvas_scope(use_case.spec)
+    keys = [a["key"] for a in insights.area_scopes(db, scope)]
+    try:
+        return {
+            "connected": True,
+            **graphs.scope_graph(slug(dataset.name), keys),
+        }
+    except Exception as exc:
+        raise HTTPException(
+            503, f"Neo4j could not be read: {type(exc).__name__}"
+        ) from exc
+
+
 @router.get("/graph/node/{uid}")
 def graph_node(uid: str, request: Request, db: Db, user: Me) -> dict[str, Any]:
     dataset = _need_dataset(db)

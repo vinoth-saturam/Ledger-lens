@@ -212,6 +212,12 @@ class GraphStore:
 
     @staticmethod
     def _write_kpis(tx: Any, dataset: str, kpis: list[dict[str, Any]]) -> None:
+        # A KPI the app no longer holds (replaced by a newer list of suggestions) leaves the graph too
+        tx.run(
+            "MATCH (k:KPI {ds: $ds}) WHERE NOT k.id IN $ids DETACH DELETE k",
+            ds=dataset,
+            ids=[str(k["id"]) for k in kpis],
+        )
         for kpi in kpis:
             key = f"{dataset}:{kpi['id']}"
             tx.run(
@@ -362,6 +368,72 @@ class GraphStore:
         if rows is None or rows["kpi"] is None:
             return {}
         return dict(rows)
+
+    def scope_graph(self, dataset: str, area_keys: list[str]) -> dict[str, Any]:
+        """The lineage of what a canvas serves, for drawing: Business Area -> Subject Area ->
+        KPIs -> the tables they are derived from -> the entity types behind those tables."""
+        nodes: dict[str, dict[str, Any]] = {}
+        edges: list[dict[str, str]] = []
+
+        def node(uid: str, label: str, kind: str, **more: Any) -> str:
+            nodes.setdefault(uid, {"id": uid, "label": label, "type": kind, **more})
+            return uid
+
+        def edge(a: str, b: str, rel: str) -> None:
+            edges.append({"from": a, "to": b, "rel": rel})
+
+        with self._need().session() as session:
+            for r in session.run(
+                "MATCH (b:BusinessArea)-[:HAS_SUBJECT_AREA]->(s:SubjectArea) WHERE s.key IN $keys "
+                "RETURN b.key AS b, b.name AS bn, s.key AS s, s.name AS sn",
+                keys=area_keys,
+            ):
+                edge(
+                    node(f"ba:{r['b']}", r["bn"], "business"),
+                    node(f"sa:{r['s']}", r["sn"], "subject"),
+                    "HAS_SUBJECT_AREA",
+                )
+            for r in session.run(
+                "MATCH (s:SubjectArea)-[:USES_TABLE]->(t:Table) WHERE s.key IN $keys "
+                "RETURN s.key AS s, t.name AS t",
+                keys=area_keys,
+            ):
+                edge(f"sa:{r['s']}", node(f"t:{r['t']}", r["t"], "table"), "USES_TABLE")
+            for r in session.run(
+                "MATCH (k:KPI {ds: $ds})-[:IN_SUBJECT_AREA]->(s:SubjectArea) WHERE s.key IN $keys "
+                "RETURN k.id AS id, k.name AS name, k.status AS status, s.key AS s",
+                ds=dataset,
+                keys=area_keys,
+            ):
+                edge(
+                    node(f"k:{r['id']}", r["name"], "kpi", status=r["status"]),
+                    f"sa:{r['s']}",
+                    "IN_SUBJECT_AREA",
+                )
+            for r in session.run(
+                "MATCH (k:KPI {ds: $ds})-[:IN_SUBJECT_AREA]->(s:SubjectArea), (k)-[:DERIVED_FROM]->(t:Table) "
+                "WHERE s.key IN $keys RETURN k.id AS id, t.name AS t",
+                ds=dataset,
+                keys=area_keys,
+            ):
+                edge(
+                    f"k:{r['id']}", node(f"t:{r['t']}", r["t"], "table"), "DERIVED_FROM"
+                )
+            tables = [n["label"] for n in nodes.values() if n["type"] == "table"]
+            for r in session.run(
+                "MATCH (e:EntityType)-[:BACKED_BY]->(t:Table) WHERE t.name IN $tables "
+                "RETURN e.name AS e, t.name AS t",
+                tables=tables,
+            ):
+                edge(node(f"e:{r['e']}", r["e"], "entity"), f"t:{r['t']}", "BACKED_BY")
+        seen: set[tuple[str, str, str]] = set()
+        unique = []
+        for e in edges:
+            key = (e["from"], e["to"], e["rel"])
+            if key not in seen:
+                seen.add(key)
+                unique.append(e)
+        return {"nodes": list(nodes.values()), "edges": unique}
 
     def neighbors(self, dataset: str, uid: str, limit: int = 60) -> dict[str, Any]:
         with self._need().session() as session:
