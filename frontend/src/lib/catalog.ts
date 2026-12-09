@@ -6,6 +6,7 @@
 import { blockTypes, kpis, outputExamples, useCase, type BlockType, type FieldDef, type StepKind } from "@/data/studio-mock";
 import { allSubjectAreas, businessAreas, coreGroups, kinds, setIndustry, templates, type SubjectBlockType } from "@/data/taxonomy";
 import { initialGraph, type Graph } from "@/lib/flow";
+import { setPorts } from "@/lib/ports";
 import {
   BadgePercentIcon,
   CalendarIcon,
@@ -50,6 +51,8 @@ export type Catalog = {
   blockTypes: Record<string, { kind: StepKind; title: string; description: string; fields: FieldDef[] }>;
   queueType: string;
   outputs: Record<string, Record<string, [string, unknown]>>;
+  /** What each block takes from other steps, by block type: the types typed connections check */
+  inputs?: Record<string, Record<string, [string, unknown]>>;
   graph: Graph;
   useCase: { title: string; goal: string };
   kpis: { id: string; title: string }[];
@@ -105,6 +108,7 @@ export function applyCatalog(c: Catalog) {
     blockTypes[type] = { type, ...b, icon } satisfies BlockType;
   }
   Object.assign(outputExamples, c.outputs);
+  setPorts(c.inputs, c.outputs);
   definitions = c.kpiDefinitions;
   kpis.splice(0, kpis.length, ...c.kpis);
 

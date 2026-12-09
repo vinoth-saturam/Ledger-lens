@@ -360,6 +360,15 @@ h1, h2, h3, h4 { margin: 0; }
    on the selected step and on focus; every in dot shows while you drag a new connection, as somewhere to drop it */
 .flow-node__in:not([data-linked]) { opacity: 0; transition: opacity 120ms; }
 .flow-viewport[data-wiring] .flow-node__in { opacity: 1; }
+/* While you drag a connection: steps whose data fits stay lit, the others dim and show why on drop */
+.flow-viewport[data-wiring] .flow-node[data-connect="no"] { opacity: .45; transition: opacity 120ms; }
+.flow-viewport[data-wiring] .flow-node[data-connect="yes"] .flow-node__in { border-color: var(--page-edge-active); background: var(--page-edge-active); }
+.flow-refusal {
+  position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 5; max-width: min(560px, calc(100% - 32px));
+  display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-radius: 10px; font-size: 13px;
+  background: var(--page-surface); border: 1px solid var(--page-edge-active); box-shadow: 0 6px 24px rgb(0 0 0 / .14);
+}
+.conn-row__type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
 .flow-node__out:not([data-linked]) { opacity: 0; transition: opacity 120ms; }
 .flow-node:hover .flow-node__out, .flow-node[data-selected] .flow-node__out, .flow-node__out:focus-visible { opacity: 1; }
 .flow-node__out:focus-visible { outline: 2px solid var(--page-focus); outline-offset: 2px; }

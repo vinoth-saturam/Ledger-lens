@@ -241,8 +241,7 @@ function Studio({ spec }: { spec: Spec }) {
         return true;
       case "connect":
         if (!exists(a.from) || !exists(a.to)) return false;
-        flow.connect(a.from, a.to);
-        return true;
+        return flow.connect(a.from, a.to) === "";
       case "addAfter":
         stayInAssistant();
         flow.addAfter(a.block, a.after && exists(a.after) ? a.after : null);

@@ -130,6 +130,45 @@ def test_the_canvas_is_the_real_pipeline(world: dict[str, Any]) -> None:
     assert "INR 200,000" in catalog["intake"]["changeLimit"]
 
 
+def test_blocks_carry_the_types_typed_connections_check(world: dict[str, Any]) -> None:
+    """The canvas connects two steps only if the data fits, so each block's manifest ports
+    must reach it, and the shipped flow must be wirable by that rule."""
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    inputs, outputs = catalog["inputs"], catalog["outputs"]
+    pipeline = [t for t in catalog["blockTypes"] if t.startswith("sg-")]
+    assert set(inputs) == set(outputs) == set(pipeline) - {catalog["queueType"]}
+    assert inputs["sg-match"]["agreements"][0] == "list[EffectiveTerms]"
+    assert inputs["sg-load"] == {}  # reads tables, takes nothing from other steps
+
+    # The flow's own steps in run order: every input is supplied by an earlier step,
+    # by the same named type or by the same name in the same container, except the ones
+    # only the second rules pass receives from the agent.
+    node_type = {n["id"]: n["type"] for n in catalog["graph"]["nodes"]}
+    after = {
+        e["from"]: e["to"] for e in catalog["graph"]["edges"] if e["to"] != "queue"
+    }
+    order, at = [], after["trigger"]
+    while at:
+        order.append(node_type[at])
+        at = after.get(at, "")
+    only_later = {
+        ("sg-rules", "store_overrides"),
+        ("sg-rules", "handoffs"),
+        ("sg-rules", "resolved"),
+    }
+    for i, step in enumerate(order):
+        before = [p for t in order[:i] for p in outputs[t].items()]
+        for name, (kind, _) in inputs[step].items():
+            if (step, name) in only_later:
+                continue
+            fits = any(
+                (k == kind and any(c.isupper() for c in k))
+                or (n == name and k.split("[")[0] == kind.split("[")[0])
+                for n, (k, _) in before
+            )
+            assert fits, f"{step} takes {name}: {kind}, nothing before it supplies it"
+
+
 def test_life_of_a_use_case(world: dict[str, Any]) -> None:
     admin, analyst = world["admin"], world["analyst"]
     catalog = ok(admin.get("/api/studio/workspace"))["catalog"]

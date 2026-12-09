@@ -280,6 +280,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         },
     }  # fmt: skip
     outputs: dict[str, dict[str, list[str]]] = {}
+    inputs: dict[str, dict[str, list[str]]] = {}
     subject_blocks = []
     for step in flow["steps"]:
         type_ = PREFIX + step["id"]
@@ -298,6 +299,11 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         }
         outputs[type_] = {
             o["name"]: [o["type"], o["description"]] for o in step["outputs"]
+        }
+        # What the block takes from other steps, so the canvas only connects steps whose
+        # types fit (typed connections). Tables the block reads itself are not inputs.
+        inputs[type_] = {
+            i["name"]: [i["type"], i["description"]] for i in step["inputs"]
         }
         subject_blocks.append(
             {
@@ -355,6 +361,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         "blockTypes": block_types,
         "queueType": QUEUE,
         "outputs": outputs,
+        "inputs": inputs,
         "graph": graph,
         "useCase": {"title": TITLE, "goal": GOAL},
         "kpis": [{"id": k.lower().replace(" ", "_"), "title": k} for k in KPIS],

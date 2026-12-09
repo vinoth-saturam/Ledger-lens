@@ -20,6 +20,7 @@ import { TagInput } from "@/components/ui/tag-input";
 import { TextArea } from "@/components/ui/text-area";
 import { TextField } from "@/components/ui/text-field";
 import { useScope } from "@/lib/intake";
+import { ancestorsOf, canConnect, carriedBy, outputsOf, supplyOf } from "@/lib/ports";
 import { defOf, isStep, kindLabel, needsOf, outputOf, runOrder, stageIndexOf, unsetOf, type ConfigValue, type FieldDef, type FlowEdge, type FlowNode } from "@/lib/flow";
 import type { Flow } from "@/lib/useFlow";
 import { Icon } from "./Icon";
@@ -116,7 +117,7 @@ function Field({ field, value, missing, onChange }: { field: FieldDef; value: Co
 }
 
 /** One connection: the other step (click to go to it), a failure tag, and unlink */
-function ConnectionRow({ edge, other, direction, onGo, onRemove }: { edge: FlowEdge; other: FlowNode | undefined; direction: "from" | "to"; onGo: () => void; onRemove: () => void }) {
+function ConnectionRow({ edge, other, direction, carries, onGo, onRemove }: { edge: FlowEdge; other: FlowNode | undefined; direction: "from" | "to"; /** The data this connection delivers */ carries: string; onGo: () => void; onRemove: () => void }) {
   const title = other?.title ?? "Unknown step";
   return (
     <li className="conn-row">
@@ -132,6 +133,7 @@ function ConnectionRow({ edge, other, direction, onGo, onRemove }: { edge: FlowE
         {title}
       </Button>
       {edge.port === "fail" && <Badge tone="danger">On failure</Badge>}
+      {carries && <span className="conn-row__type mono small muted" title="The data this connection hands over">{carries}</span>}
       <IconButton variant="ghost" size="sm" icon={XIcon} label={`Remove the connection ${direction} ${title}`} onClick={onRemove} />
     </li>
   );
@@ -150,10 +152,24 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const incoming = graph.edges.filter((e) => e.to === node.id);
   const outgoing = graph.edges.filter((e) => e.from === node.id);
-  const connectable = graph.nodes.filter((n) => n.id !== node.id && !outgoing.some((e) => e.to === n.id));
+  const candidates = graph.nodes.filter((n) => n.id !== node.id && !outgoing.some((e) => e.to === n.id));
+  // Every step is listed; the ones whose data does not fit are greyed out, with the reason
+  const verdicts = new Map(candidates.map((n) => [n.id, canConnect(graph, node.id, n.id)]));
+  const carryText = (e: FlowEdge) => carriedBy(graph, e).map((p) => p.type).join(", ");
+  const takes = supplyOf(graph, node);
+  const gives = outputsOf(node);
   const out = outputOf(node);
   const stepId = node.type.startsWith("sg-") && node.type !== "sg-queue" ? node.type.slice(3) : null;
   const detail = useStepDetail(stepId);
+  // "Run up to this step" runs the saved pipeline, one block per step: only the card that is the step, and is wired
+  // into the flow from the trigger, can start it. A second copy or a loose card would run the other one's flow.
+  const firstOfType = graph.nodes.find((n) => n.type === node.type);
+  const fromTrigger = [...ancestorsOf(graph, node.id)].some((id) => graph.nodes.find((n) => n.id === id)?.type === "trigger");
+  const cannotRun = firstOfType && firstOfType.id !== node.id
+    ? `Another “${node.title}” card is already in the flow and runs instead of this copy. Run that one, or remove this copy.`
+    : !fromTrigger
+      ? "This step is not connected to the flow from the trigger, so it would never run. Connect it first."
+      : "";
   const real = detail?.output ? JSON.stringify(detail.output, null, 2) : null;
   // Back and Next walk the steps in run order, the trigger and the exception path included
   const order = runOrder(graph);
@@ -207,7 +223,7 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
         )}
 
         {kindOfNodeIs(node, "trigger") && <TestNotification />}
-        {stepId && <StepActivity stepId={stepId} detail={detail} />}
+        {stepId && <StepActivity stepId={stepId} detail={detail} blocked={cannotRun} />}
 
         <PanelSection title="About this step">
           <TextField size="sm" label="Display name" value={node.title} onChange={(e) => flow.update(node.id, { title: e.target.value })} />
@@ -224,10 +240,10 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
           {(incoming.length > 0 || outgoing.length > 0) && (
             <ul className="conn-list">
               {incoming.map((e) => (
-                <ConnectionRow key={e.id} edge={e} direction="from" other={byId.get(e.from)} onGo={() => flow.select(e.from)} onRemove={() => flow.disconnect(e.id)} />
+                <ConnectionRow key={e.id} edge={e} direction="from" carries={carryText(e)} other={byId.get(e.from)} onGo={() => flow.select(e.from)} onRemove={() => flow.disconnect(e.id)} />
               ))}
               {outgoing.map((e) => (
-                <ConnectionRow key={e.id} edge={e} direction="to" other={byId.get(e.to)} onGo={() => flow.select(e.to)} onRemove={() => flow.disconnect(e.id)} />
+                <ConnectionRow key={e.id} edge={e} direction="to" carries={carryText(e)} other={byId.get(e.to)} onGo={() => flow.select(e.to)} onRemove={() => flow.disconnect(e.id)} />
               ))}
             </ul>
           )}
@@ -235,13 +251,36 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
             size="sm"
             aria-label="Connect to another step"
             placeholder="Connect to…"
-            options={connectable.map((n) => ({ value: n.id, label: n.title, description: kindLabel[defOf(n).kind], icon: <Icon icon={defOf(n).icon} /> }))}
+            options={candidates.map((n) => {
+              const v = verdicts.get(n.id);
+              return { value: n.id, label: n.title, description: v?.ok ? kindLabel[defOf(n).kind] : v?.reason, disabled: !v?.ok, icon: <Icon icon={defOf(n).icon} /> };
+            })}
             value={null}
             onChange={(id) => flow.connect(node.id, id, def.kind === "check" && defOf(byId.get(id)!).kind === "exception" ? "fail" : "out")}
-            disabled={!connectable.length}
-            hint="Or drag from the dot on the step's right edge onto another step."
+            disabled={!candidates.some((n) => verdicts.get(n.id)?.ok)}
+            hint="Only steps that can use this step's data are enabled. Or drag from the dot on its right edge onto another step."
           />
         </PanelSection>
+
+        {(takes.length > 0 || gives.length > 0) && (
+          <PanelSection title="Data" aside={<span className="eyebrow__count small muted">{takes.length + gives.length}</span>}>
+            <ul className="conn-list">
+              {takes.map(({ input, from }) => (
+                <li key={`in-${input.name}`} className="conn-row">
+                  <span className="conn-row__dir muted small">Takes</span>
+                  <span className="conn-row__label"><span className="mono small">{input.name}</span> <span className="mono small muted">{input.type}</span></span>
+                  {from ? <Badge tone="success" title={`Comes from “${from.title}”`}>{from.title}</Badge> : <Badge tone="warning" title="No step before this one produces it. Fine if the step does not need it on this path.">Not supplied</Badge>}
+                </li>
+              ))}
+              {gives.map((p) => (
+                <li key={`out-${p.name}`} className="conn-row">
+                  <span className="conn-row__dir muted small">Hands on</span>
+                  <span className="conn-row__label" title={p.description}><span className="mono small">{p.name}</span> <span className="mono small muted">{p.type}</span></span>
+                </li>
+              ))}
+            </ul>
+          </PanelSection>
+        )}
 
         {/* What it hands on: for whoever builds the next step, so it starts folded */}
         <section className="psec" aria-label="Output">

@@ -20,6 +20,7 @@ import { AddButton, CanvasToolbar, ShortcutsButton, type Tool } from "./CanvasTo
 import { ANCHOR_Y, CARD_TOP, COL_W, NODE_W, defOf, isStep, needsOf, snap, stageIndexOf, summaryOf, unsetOf, type FlowEdge, type FlowNode, type Graph } from "@/lib/flow";
 import { blockTypes } from "@/data/studio-mock";
 import { useScope } from "@/lib/intake";
+import { canConnect } from "@/lib/ports";
 import { areaOf, kindOf, kinds, templates, type Template } from "@/data/taxonomy";
 import { Popover } from "@/components/ui/popover";
 import { Icon } from "./Icon";
@@ -173,6 +174,13 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
   const [panning, setPanning] = useState(false);
   const [spaceDown, setSpaceDown] = useState(false);
   const [wire, setWire] = useState<{ from: string; x: number; y: number } | null>(null);
+  /** Why the last connection was refused, shown briefly over the canvas */
+  const [refusal, setRefusal] = useState<string | null>(null);
+  useEffect(() => {
+    if (!refusal) return;
+    const t = window.setTimeout(() => setRefusal(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [refusal]);
   const [tool, setTool] = useState<Tool>("select");
   const toolRef = useRef(tool);
   toolRef.current = tool;
@@ -484,7 +492,10 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
       }
       const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-node-id]");
       const to = hit?.dataset.nodeId;
-      if (to && to !== node.id) flowRef.current.connect(node.id, to);
+      if (to && to !== node.id) {
+        const why = flowRef.current.connect(node.id, to);
+        setRefusal(why || null);
+      }
     };
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", up);
@@ -639,6 +650,7 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
                 className="flow-node"
                 data-selected={selected === node.id || undefined}
                 data-run={run[node.id]}
+                data-connect={wire && wire.from !== node.id ? (canConnect(graph, wire.from, node.id).ok ? "yes" : "no") : undefined}
                 style={{ transform: `translate(${node.x}px, ${node.y}px)`, width: NODE_W }}
                 onPointerDown={onNodeDown(node)}
               >
@@ -708,6 +720,13 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
           </div>
         )}
       </div>
+
+      {refusal && (
+        <div className="flow-refusal" role="status">
+          <span>{refusal}</span>
+          <IconButton variant="ghost" size="sm" icon={XIcon} label="Dismiss" onClick={() => setRefusal(null)} />
+        </div>
+      )}
 
       <div className="flow-overlay flow-overlay--top">
         <div className="canvas-chips">
