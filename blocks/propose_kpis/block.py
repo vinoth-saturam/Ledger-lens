@@ -365,6 +365,14 @@ def candidates(semantic: SemanticModel) -> list[KpiProposal]:
 UNITS = {"percent": "%", "percentage": "%", "pct": "%"}
 
 
+def plain(name: str) -> str:
+    """A name people read: table words ("kpi", "pct") out, one space, first letter up."""
+    text = re.sub(r"\bkpi\b\s*", "", name, flags=re.I)
+    text = re.sub(r"\bpct\b", "percent", text, flags=re.I)
+    text = " ".join(text.replace("_", " ").split())
+    return text[:1].upper() + text[1:]
+
+
 def tidy_unit(unit: str) -> str:
     return UNITS.get(unit.strip().lower(), unit.strip())
 
@@ -589,14 +597,23 @@ class ProposeKpis(Block[ProposeKpisInput, ProposeKpisOutput]):
                 chosen = fits
             made: list[KpiProposal] = []
             seen_sql: set[str] = set()
+            seen_names: set[str] = set()
             for p in chosen:
-                if slug(p.name) in skip_names or norm_sql(p.sql) in seen_sql:
+                shown = plain(p.name)
+                if (
+                    slug(p.name) in skip_names
+                    or slug(shown) in skip_names
+                    or slug(shown) in seen_names
+                    or norm_sql(p.sql) in seen_sql
+                ):
                     continue
                 checked = verify(ctx, p, allowed)
                 if checked is None:
                     dropped += 1
                     continue
                 seen_sql.add(norm_sql(p.sql))
+                seen_names.add(slug(shown))
+                checked.name = shown
                 checked.business_area = area.business_area
                 checked.subject_area = area.subject_area
                 checked.id = f"{key}_{slug(p.name)}"[:80]

@@ -1,6 +1,6 @@
 """compute_approved_kpis: computes the KPIs a person approved, and only those.
 
-The proposals step only suggests. A KPI becomes a table here once someone with the right
+The proposals step only suggests, and this block never looks at its proposals. A KPI becomes a table here once someone with the right
 role approved it in the Studio: the app hands the approved definitions in as a setting, so
 the first run after an approval is the first to compute it. Each query goes through the same
 read-only guard as when it was proposed, and its result is written to kpi.kpi_<id>; one
@@ -55,14 +55,14 @@ class ComputedKpi(BaseModel):
 
 
 class ComputeApprovedKpisInput(BaseModel):
+    # Nothing comes in from the steps before it: the approved KPIs are its setting, so the proposals
+    # (approved or not) are never read here.
     model_config = ConfigDict(extra="forbid")
-    proposals: list[KpiProposal] = Field(default_factory=list)
 
 
 class ComputeApprovedKpisOutput(BaseModel):
     computed: list[ComputedKpi] = Field(default_factory=list)
     failed: list[str] = Field(default_factory=list)
-    waiting: int = 0
     summary: str = ""
 
 
@@ -91,7 +91,6 @@ class ComputeApprovedKpis(Block[ComputeApprovedKpisInput, ComputeApprovedKpisOut
         computed: list[ComputedKpi] = []
         failed: list[str] = []
         summary_rows: list[dict[str, Any]] = []
-        approved_ids: set[str] = set()
         for item in s.approved:
             try:
                 kpi = KpiProposal.model_validate(json.loads(item))
@@ -99,7 +98,6 @@ class ComputeApprovedKpis(Block[ComputeApprovedKpisInput, ComputeApprovedKpisOut
                 failed.append("an approved KPI could not be read")
                 continue
             table_id = table_name(kpi.id)
-            approved_ids.add(kpi.id)
             rows, problems = run_sql(ctx.store, kpi.sql, allowed, limit=10_000)
             if problems:
                 failed.append(f"{kpi.name}: {'; '.join(problems)[:200]}")
@@ -138,14 +136,8 @@ class ComputeApprovedKpis(Block[ComputeApprovedKpisInput, ComputeApprovedKpisOut
             ctx.decide(kpi.id, "computed", f"{len(rows)} row(s), latest value {value}")
         if summary_rows:
             ctx.store.write("kpi.approved_kpis", summary_rows)
-        waiting = sum(1 for p in inputs.proposals if p.id not in approved_ids)
-        summary = (
-            f"{len(computed)} approved KPI(s) computed, {len(failed)} failed, "
-            f"{waiting} proposal(s) waiting for approval"
-        )
+        summary = f"{len(computed)} approved KPI(s) computed, {len(failed)} failed"
         ctx.note(summary)
         return ctx.result(
-            ComputeApprovedKpisOutput(
-                computed=computed, failed=failed, waiting=waiting, summary=summary
-            )
+            ComputeApprovedKpisOutput(computed=computed, failed=failed, summary=summary)
         )

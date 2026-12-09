@@ -16,8 +16,7 @@ steps:
     block: propose_kpis
     inputs: {semantic: $semantic.semantic}
 
-  # 21. Computes the KPIs approved so far (none until someone approves). The next run, not this one,
-  #     is the first to compute a newly approved KPI.
+  # 21. Computes the KPIs approved so far (none until someone approves) and looks at nothing else: the
+  #     approved KPIs are its setting. The next run, not this one, is the first to compute a newly approved KPI.
   - id: approved
     block: compute_approved_kpis
-    inputs: {proposals: $proposals.proposals}

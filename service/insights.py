@@ -417,6 +417,17 @@ def persist(
         made["semantic"] = 1
     prop = outputs.get("proposals")
     if prop is not None:
+        # The suggestions are this run's list: earlier ones nobody decided on are replaced, not piled up.
+        # A KPI that was approved or turned down is a decision and stays.
+        now = {p.id for p in prop.proposals}
+        for old in db.scalars(
+            select(KpiProposalRow).where(
+                KpiProposalRow.dataset_id == dataset.id,
+                KpiProposalRow.status == "proposed",
+            )
+        ):
+            if old.kpi_id not in now:
+                db.delete(old)
         for p in prop.proposals:
             row = db.scalar(
                 select(KpiProposalRow).where(

@@ -5,14 +5,14 @@
  *    logic (definition, SQL, lineage) with Approve / Reject; plus "Suggest KPIs" and the Business / Subject Area creator.
  * Approving is a decision about a metric, never about a filing: only approved KPIs are computed, in the next run.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { CodeBlock } from "@/components/ui/code-block";
 import { TextArea } from "@/components/ui/text-area";
 import { TextField } from "@/components/ui/text-field";
-import { ApiError } from "@/lib/backend";
+import { ApiError, activity, onActivity } from "@/lib/backend";
 import { insightsApi, type AreaTree, type InsightStatus, type Kpi, type KpiDetail, type StepExplanation } from "@/lib/insights";
 import { useUseCase } from "@/lib/spec";
 import { Icon } from "./Icon";
@@ -73,7 +73,7 @@ export function WhatHappens({ stepId }: { stepId: string }) {
           )}
           {info.writes.length > 0 && <p className="muted small">Writes: {info.writes.join(", ")}</p>}
           {info.reads.length > 0 && <p className="muted small">Reads: {info.reads.join(", ")}</p>}
-          {info.useWhen && <p className="muted small">Use when: {info.useWhen}</p>}
+          {info.useWhen.length > 0 && <p className="muted small">Use when: {info.useWhen.join(" · ")}</p>}
         </>
       )}
     </PanelSection>
@@ -233,7 +233,10 @@ export function KpiSuggestions() {
     insightsApi.kpis().then((r) => setKpis(r.kpis)).catch(() => setKpis([]));
     insightsApi.status().then(setStatus).catch(() => setStatus(null));
   }, []);
-  useEffect(load, [load]);
+  // Read again whenever a run ends, so the list is what the service holds now, not what it held when this opened
+  const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}`);
+  useEffect(load, [load, stamp]);
+  const groups = [...new Set(kpis.map((k) => k.subjectArea || k.businessArea))].map((name) => ({ name, items: kpis.filter((k) => (k.subjectArea || k.businessArea) === name) }));
   const suggest = () => {
     setMessage("");
     insightsApi.suggest(useCase ?? undefined).then(() => setMessage("Started: the pipeline runs up to the proposals, then refresh."), (e) => setMessage(say(e)));
@@ -249,9 +252,16 @@ export function KpiSuggestions() {
       )}
       <p className="muted small">Only approved KPIs are computed, in the next run. Approving never changes a finding, an amount or a filing.</p>
       {kpis.length === 0 && <p className="small">No suggestions yet. Run the flow, or press Suggest KPIs.</p>}
-      <ul style={{ padding: 0, margin: 0 }}>
-        {kpis.map((k) => <KpiCard key={k.id} kpi={k} onChanged={load} />)}
-      </ul>
+      {groups.map((g) => (
+        <details key={g.name} open style={{ marginBottom: 6 }}>
+          <summary className="small" style={{ cursor: "pointer", fontWeight: 600 }}>
+            {g.name} <span className="muted">({g.items.length})</span>
+          </summary>
+          <ul style={{ padding: 0, margin: "6px 0 0" }}>
+            {g.items.map((k) => <KpiCard key={k.id} kpi={k} onChanged={load} />)}
+          </ul>
+        </details>
+      ))}
       <div className="toolbar__group" style={{ margin: "8px 0" }}>
         <Button size="sm" variant="ghost" onClick={suggest}>Suggest KPIs</Button>
         <Button size="sm" variant="ghost" onClick={load}>Refresh</Button>

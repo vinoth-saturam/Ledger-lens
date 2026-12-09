@@ -269,3 +269,20 @@ def test_the_agent_is_not_asked_again_when_nothing_changed_unless_forced() -> No
         )
     )
     assert go(asked, force_agent=True).agent_areas == 1
+
+
+def test_names_lose_table_words() -> None:
+    from .block import plain
+
+    assert (
+        plain("Average units in kpi promo sales lift")
+        == "Average units in promo sales lift"
+    )
+    assert (
+        plain("average shelf share pct in visits")
+        == "Average shelf share percent in visits"
+    )
+    assert (
+        plain("Number of rows in kpi  dispute_ledger")
+        == "Number of rows in dispute ledger"
+    )

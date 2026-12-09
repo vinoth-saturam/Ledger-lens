@@ -27,9 +27,7 @@ def kpi(id_: str, sql: str, **extra: Any) -> str:
     )
 
 
-def run(
-    approved: list[str], proposals: list[dict[str, Any]] | None = None
-) -> tuple[ComputeApprovedKpisOutput, Store]:
+def run(approved: list[str]) -> tuple[ComputeApprovedKpisOutput, Store]:
     store = Store()
     store.write(
         "clean.deductions",
@@ -43,7 +41,7 @@ def run(
         ],
     )
     ctx = make_context(store=store, settings={"approved": approved})
-    inputs = ComputeApprovedKpisInput.model_validate({"proposals": proposals or []})
+    inputs = ComputeApprovedKpisInput()
     return ComputeApprovedKpis().run(inputs, ctx).output, store
 
 
@@ -90,21 +88,12 @@ def test_a_kpi_that_no_longer_runs_is_reported_and_the_rest_still_compute() -> N
     assert "clean.deductions" in store.tables()
 
 
-def test_waiting_counts_the_proposals_nobody_approved() -> None:
-    def proposal(i: str) -> dict[str, Any]:
-        return {
-            "id": i,
-            "name": i,
-            "business_area": "a",
-            "subject_area": "b",
-            "sql": "SELECT 1 AS value FROM clean.deductions",
-        }
-
-    out, _ = run(
-        [kpi("p1", "SELECT count(*) AS value FROM clean.deductions")],
-        [proposal("p1"), proposal("p2"), proposal("p3")],
-    )
-    assert out.waiting == 2
+def test_only_the_approved_kpis_are_looked_at() -> None:
+    """Whatever else was proposed never reaches this block: it has no input to carry it."""
+    assert ComputeApprovedKpisInput.model_fields == {}
+    out, _ = run([kpi("p1", "SELECT count(*) AS value FROM clean.deductions")])
+    assert [c.id for c in out.computed] == ["p1"]
+    assert out.summary == "1 approved KPI(s) computed, 0 failed"
 
 
 def test_a_kpi_about_key_accounts_still_gets_a_table() -> None:

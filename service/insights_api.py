@@ -3,6 +3,7 @@ the knowledge graph and the "what happens here" account of each step."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from typing import Any
@@ -397,9 +398,12 @@ def _narrate(
     request: Request, db: Session, block: str, facts: dict[str, Any]
 ) -> tuple[str, str]:
     manifest = load_block(ROOT / "blocks", block).manifest
+    # The text is kept per block and per what it was written from: a block whose ports or
+    # settings changed gets a new explanation, not the old one
+    stamp = f"{manifest.version}-{hashlib.sha1(json.dumps(facts, sort_keys=True, default=str).encode()).hexdigest()[:10]}"
     cached = db.scalar(
         select(StepExplanation).where(
-            StepExplanation.block == block, StepExplanation.version == manifest.version
+            StepExplanation.block == block, StepExplanation.version == stamp
         )
     )
     if cached is not None:
@@ -421,11 +425,7 @@ def _narrate(
     text = reply.parsed.strip()
     if not text:
         return manifest.description, "manifest"
-    db.add(
-        StepExplanation(
-            block=block, version=manifest.version, text=text, model=model.label
-        )
-    )
+    db.add(StepExplanation(block=block, version=stamp, text=text, model=model.label))
     return text, "model"
 
 
@@ -471,14 +471,15 @@ def explain(
         "writes": manifest.writes,
         "use_case": "ShelfGuard: dispute promotion deductions that were not earned (CPG)",
     }
-    what, how = _narrate(request, db, step.block, facts)
+    narration, source = _narrate(request, db, step.block, facts)
     return {
         "step": step_id,
         "title": title,
         "block": manifest.name,
         "version": manifest.version,
-        "what": what,
-        "narration": how,
+        "what": manifest.description,
+        "narration": narration,
+        "narrationSource": source,
         "useWhen": manifest.use_when,
         "notFor": manifest.not_for,
         "inputs": inputs,

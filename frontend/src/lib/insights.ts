@@ -55,8 +55,8 @@ export type StepExplanation = {
   block: string;
   what: string;
   narration: string;
-  useWhen: string;
-  notFor: string;
+  useWhen: string[];
+  notFor: string[];
   inputs: { name: string; type: string; description: string; fromTitle: string | null }[];
   outputs: { name: string; type: string; description: string }[];
   reads: string[];

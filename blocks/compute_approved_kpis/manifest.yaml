@@ -8,10 +8,7 @@ use_when:
 not_for:
   - Proposing KPIs; propose_kpis does that.
   - Deciding a finding or an amount.
-inputs:
-  - name: proposals
-    type: list[KpiProposal]
-    description: The proposals of this run. Used to count the ones still waiting for approval.
+inputs: []
 outputs:
   - name: computed
     type: list[ComputedKpi]
@@ -19,9 +16,6 @@ outputs:
   - name: failed
     type: list[str]
     description: Approved KPIs that could not be computed, each with the reason.
-  - name: waiting
-    type: int
-    description: Proposals of this run that are not approved yet.
   - name: summary
     type: str
     description: One line for the run log.
