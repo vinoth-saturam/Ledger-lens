@@ -101,8 +101,9 @@ def _spec(use_case: UseCase | None, config: Config | None = None) -> dict[str, A
     if use_case is None:
         return {"spec": None, "version": 0}
     spec = {**use_case.spec, "id": use_case.id}
-    if config is not None and spec.get("graph"):
-        # A canvas drawn before the insight steps existed is shown with their cards
+    if config is not None and spec.get("graph") and not spec.get("insightsOffered"):
+        # A canvas drawn before the insight steps existed is shown with their cards, once: after
+        # its first save a card taken off stays off (the library offers them again)
         spec["graph"] = studio.with_insights(config, spec["graph"])
     return {"spec": spec, "version": use_case.version}
 
@@ -580,6 +581,7 @@ def save_spec(
                     if k in use_case.spec
                 }
             )
+        spec["insightsOffered"] = True
         problems = _apply_settings(db, config, user, use_case, spec.get("graph"))
         use_case.name = str(spec.get("title") or "")[:160]
         use_case.owner = str(spec.get("owner", ""))[:160]

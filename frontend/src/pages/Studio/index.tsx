@@ -81,11 +81,17 @@ export default function StudioPage() {
 }
 
 function Studio({ spec }: { spec: Spec }) {
-  const [mode, setModeOnly] = useState<Mode>("design");
+  // Where you were (Design, Report, Runs, Manage) survives a refresh and a visit to another page
+  const modeKey = `roizor-studio-mode-${spec.id ?? spec.createdAt ?? "new"}`;
+  const [mode, setModeOnly] = useState<Mode>(() => {
+    const saved = sessionStorage.getItem(modeKey);
+    return saved === "report" || saved === "runs" || saved === "manage" ? saved : "design";
+  });
   /** The rail's place: the Studio's own modes show under "optimization" */
   const [place, setPlace] = useState<RailId>(takePlace);
   const setMode = (m: Mode) => {
     setPlace("optimization");
+    sessionStorage.setItem(modeKey, m);
     setModeOnly(m);
   };
   /** The last thing asked of the service, so its outcome is said on screen */

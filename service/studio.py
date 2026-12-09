@@ -465,6 +465,8 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         "blockTypes": block_types,
         "queueType": QUEUE,
         "coreTypes": core_types,
+        # The semantic layer, the KPI proposals and the approved KPIs: offered in the library as their own group
+        "insightTypes": [PREFIX + s.id for s in catalog.insight_steps() if s.block],
         "kinds": list(SUPPORTED_KINDS),
         "outputs": outputs,
         "inputs": inputs,

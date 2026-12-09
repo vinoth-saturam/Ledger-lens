@@ -55,6 +55,8 @@ export type Catalog = {
   kinds?: string[];
   /** Blocks that work in any use case (blocks/layers.yaml), offered in every flow */
   coreTypes?: string[];
+  /** The semantic layer, KPI proposals and approved KPIs: a library group of their own */
+  insightTypes?: string[];
   outputs: Record<string, Record<string, [string, unknown]>>;
   /** What each block takes from other steps, by block type: the types typed connections check */
   inputs?: Record<string, Record<string, [string, unknown]>>;
@@ -130,6 +132,7 @@ export function applyCatalog(c: Catalog) {
   coreGroups.splice(
     0,
     coreGroups.length,
+    ...(c.insightTypes?.length ? [{ id: "insights", title: "Semantic layer & KPIs", types: c.insightTypes.filter((t) => t in c.blockTypes) }] : []),
     ...(c.coreTypes?.length ? [{ id: "platform", title: "Works in any use case", types: c.coreTypes }] : []),
     { id: "core", title: "Exceptions", types: [c.queueType] },
   );

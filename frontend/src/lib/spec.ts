@@ -104,6 +104,10 @@ export function setIntake(f: (i: Intake) => Intake | null) {
 
 let version = 0;
 let edits = 0;
+/** Edits not yet saved by the service, kept across a refresh: which use case, so the next load does not replace them */
+const DIRTY = "roizor-usecase-dirty";
+const markDirty = (spec: Spec | null) => (spec ? localStorage.setItem(DIRTY, String(spec.id ?? spec.createdAt ?? "new")) : localStorage.removeItem(DIRTY));
+const isDirty = (spec: Spec | null) => !!spec && localStorage.getItem(DIRTY) === String(spec.id ?? spec.createdAt ?? "new");
 let timer: number | undefined;
 let sending: Promise<void> = Promise.resolve();
 
@@ -138,6 +142,7 @@ async function send() {
     if (!now || !sameUseCase(now, spec)) return;
     adopt(r.spec, r.version, false);
     if (sent !== edits) schedule(0);
+    else markDirty(null);
   } catch (e) {
     // Changed elsewhere: take the stored one. Read-only roles keep their local view
     if (e instanceof ApiError && e.status === 409) {
@@ -163,6 +168,13 @@ export function flush(): Promise<void> {
 /** What the service holds: on opening, and whenever it has moved on by itself */
 export function loadSpec(spec: Spec | null, serverVersion: number, replace = false) {
   const mine = read().spec;
+  // A refresh within the save delay (or a save that did not get through) left edits only here: keep them and save them
+  if (replace && mine && spec && sameUseCase(mine, spec) && isDirty(mine)) {
+    version = serverVersion;
+    adopt(spec, serverVersion, false);
+    schedule(0);
+    return;
+  }
   if (!replace && (timer !== undefined || serverVersion === version || (mine && spec && !sameUseCase(mine, spec)))) return;
   adopt(spec, serverVersion, replace);
 }
@@ -181,6 +193,7 @@ export function setSpec(f: (s: Spec) => Spec) {
   if (JSON.stringify(spec) === JSON.stringify(s.spec)) return;
   edits++;
   write({ ...s, spec });
+  markDirty(spec);
   schedule(moved ? 0 : 600);
 }
 
@@ -194,3 +207,23 @@ export function startUseCase(spec: Spec) {
   write({ intake: null, spec: next });
   void flush().then(created);
 }
+
+/** Leaving the page (refresh, close, another tab) saves what is pending, with a request that outlives the page */
+function saveOnLeave() {
+  const spec = read().spec;
+  if (!spec || !isDirty(spec)) return;
+  const body = JSON.stringify({ spec, version });
+  // A request that outlives the page may carry 64 KB at most
+  if (body.length > 60_000) return void flush();
+  void fetch("/api/studio/spec", {
+    method: "PUT",
+    credentials: "same-origin",
+    keepalive: true,
+    headers: { "X-Requested-With": "shelfguard", "Content-Type": "application/json" },
+    body,
+  }).catch(() => undefined);
+}
+window.addEventListener("pagehide", saveOnLeave);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") saveOnLeave();
+});

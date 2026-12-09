@@ -131,6 +131,31 @@ def test_the_canvas_is_the_real_pipeline(world: dict[str, Any]) -> None:
     assert "INR 200,000" in catalog["intake"]["changeLimit"]
 
 
+def test_a_card_taken_off_the_canvas_stays_off(world: dict[str, Any]) -> None:
+    """The insight cards are added to an old canvas once; after its first save they are the
+    person's to keep or delete, and a reload does not bring them back."""
+    admin = world["admin"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    graph = catalog["graph"]
+    keep = {"sg-semantic", "sg-proposals", "sg-approved"}
+    nodes = [n for n in graph["nodes"] if n["type"] not in keep]
+    gone = {n["id"] for n in graph["nodes"]} - {n["id"] for n in nodes}
+    old = {
+        "nodes": nodes,
+        "edges": [
+            e for e in graph["edges"] if e["from"] not in gone and e["to"] not in gone
+        ],
+    }
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": old, "createdAt": 2,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    shown = {n["type"] for n in activity(admin)["spec"]["graph"]["nodes"]}
+    assert not (keep & shown)
+
+
 def test_core_blocks_are_offered_to_any_flow(world: dict[str, Any]) -> None:
     """blocks/layers.yaml's core blocks reach the Studio as block types the shipped flow does not use."""
     catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
@@ -139,6 +164,21 @@ def test_core_blocks_are_offered_to_any_flow(world: dict[str, Any]) -> None:
     assert {f["key"] for f in block["fields"]} >= {"recipients", "when", "subject"}
     assert catalog["inputs"]["core-notify_email"] == {}  # connects after any step
     assert "core-notify_email" not in {n["type"] for n in catalog["graph"]["nodes"]}
+
+
+def test_insight_blocks_are_offered_in_the_library(world: dict[str, Any]) -> None:
+    """The semantic layer, KPI proposals and approved KPIs are block types the library lists,
+    each with a card, ports and a flag for the required Email notify recipients."""
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    assert catalog["insightTypes"] == ["sg-semantic", "sg-proposals", "sg-approved"]
+    assert all(t in catalog["blockTypes"] for t in catalog["insightTypes"])
+    assert catalog["inputs"]["sg-proposals"] and catalog["outputs"]["sg-semantic"]
+    recipients = next(
+        f
+        for f in catalog["blockTypes"]["core-notify_email"]["fields"]
+        if f["key"] == "recipients"
+    )
+    assert recipients["required"] is True
 
 
 def test_blocks_carry_the_types_typed_connections_check(world: dict[str, Any]) -> None:
