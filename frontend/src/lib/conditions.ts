@@ -29,9 +29,14 @@ export const conditionLabel = (c: Condition) => conditions.find((x) => x.value =
 /** Whether a step answers a question: it hands on a `passed` flag, so its connections can fire on yes or no */
 export const asks = (from: FlowNode) => outputsOf(from).some((p) => p.name === "passed");
 
-/** Which conditions a connection leaving this step may use: a trigger starts a run, it cannot fail or "complete" */
-export const allowedConditions = (from: FlowNode): Condition[] =>
-  defOf(from).kind === "trigger" ? ["out"] : conditions.map((c) => c.value).filter((c) => (c === "yes" || c === "no" ? asks(from) : true));
+/** Which conditions a connection from this step (to that one, when known) may use: a trigger starts a run, it cannot fail or "complete" */
+export const allowedConditions = (from: FlowNode, to?: FlowNode): Condition[] =>
+  defOf(from).kind === "trigger" || (to && isPipeline(from) && isPipeline(to))
+    ? ["out"]
+    : conditions.map((c) => c.value).filter((c) => (c === "yes" || c === "no" ? asks(from) : true));
+
+/** The pipeline's own steps (and its analyst queue) follow each other on success only: a filing must never run because an earlier step failed */
+const isPipeline = (n: FlowNode) => n.type.startsWith("sg-");
 
 /** Success and yes first, then no, then completion, then failure: the order a walk along the edges takes */
 export const conditionRank = (c: Condition) => ({ out: 0, yes: 0, no: 1, done: 2, fail: 3 })[c];

@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import os
+import re
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
@@ -41,6 +42,9 @@ PREFIX = "sg-"
 # (the default), fail = on failure, done = on completion (either way). Same list as
 # frontend/src/lib/conditions.ts.
 EDGE_CONDITIONS = ("out", "fail", "done", "yes", "no")
+# The kinds of use case this installation can run. The others (analytics, decision,
+# optimization) have no blocks behind them yet, so the Studio does not offer them.
+SUPPORTED_KINDS = ("process-automation",)
 CORE = "core-"  # blocks that work in any use case; see blocks/layers.yaml
 QUEUE = "sg-queue"
 SCHEDULES = (
@@ -268,7 +272,8 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
                  "placeholder": "Choose a schedule"},
                 {"key": "notify", "label": "Email these people", "type": "tags",
                  "placeholder": "name@company.com, then Enter",
-                 "hint": "Told when a live run ends. Empty: no email."},
+                 "hint": "Told when a live run ends. Empty: no email. Not used when the flow "
+                 "has an Email notify card: the card does the telling."},
                 {"key": "notify_on", "label": "Email them", "type": "select",
                  "options": list(notify.WHEN), "placeholder": notify.WHEN[0]},
             ],
@@ -390,6 +395,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         "blockTypes": block_types,
         "queueType": QUEUE,
         "coreTypes": core_types,
+        "kinds": list(SUPPORTED_KINDS),
         "outputs": outputs,
         "inputs": inputs,
         "graph": graph,
@@ -423,13 +429,20 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
 # --- the canvas as the pipeline's configuration ---------------------------------------
 
 
-def graph_problems(config: Config, graph: dict[str, Any] | None) -> list[str]:
-    """What stops the canvas standing for the pipeline: every step must be on it."""
+def graph_problems(
+    config: Config, graph: dict[str, Any] | None, *, full: bool = True
+) -> list[str]:
+    """What stops the canvas standing for the pipeline.
+
+    full: every pipeline step must be on it and wired from the trigger, which a sandbox or
+    live run needs (the results and the filing come from the whole pipeline). A test run
+    of a smaller flow, such as one subject area's starter flow, only needs it to be sound.
+    """
     if not graph:
         return ["the flow is empty"]
     on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
     missing = [s for s in pipeline_steps(config) if PREFIX + s not in on]
-    if missing:
+    if missing and full:
         titles = ", ".join(catalog.STEP_INFO.get(s, ("", s))[1] for s in missing[:3])
         more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
         return [f"these steps are off or missing: {titles}{more}"]
@@ -441,14 +454,57 @@ def graph_problems(config: Config, graph: dict[str, Any] | None) -> list[str]:
         ran = {s["id"] for s in canvas_flow.flow_steps(steps, graph)}
     except ValueError as exc:
         return [str(exc)]
+    if not full:
+        return _smaller_flow_problems(config, graph, ran)
     cut = [s for s in pipeline_steps(config) if s not in ran]
-    if cut:
+    if cut and full:
         titles = ", ".join(catalog.STEP_INFO.get(s, ("", s))[1] for s in cut[:3])
         more = f" and {len(cut) - 3} more" if len(cut) > 3 else ""
         return [
             f"these steps are not connected to the flow from the trigger: {titles}{more}"
         ]
     return []
+
+
+def _smaller_flow_problems(
+    config: Config, graph: dict[str, Any], ran: set[str]
+) -> list[str]:
+    """A flow with fewer pipeline steps is fine. A step on the canvas that is switched off or
+    not wired in, or left without the steps it reads from, is a mistake in the drawing."""
+
+    def title(step_id: str) -> str:
+        return catalog.STEP_INFO.get(step_id, ("", step_id))[1]
+
+    known = set(pipeline_steps(config))
+    for node in graph.get("nodes", []):
+        kind = str(node.get("type", ""))
+        step_id = kind.removeprefix(PREFIX)
+        if not kind.startswith(PREFIX) or step_id not in known:
+            continue
+        if node.get("off"):
+            return [f"“{title(step_id)}” is off or missing"]
+        if step_id not in ran:
+            return [f"“{title(step_id)}” is not connected to the flow from the trigger"]
+    for step in catalog.usecase(config).steps:
+        wants = {
+            m.group(1)
+            for v in step.inputs.values()
+            if isinstance(v, str) and (m := re.match(r"\$(\w+)", v))
+        }
+        lost = sorted(wants - ran) if step.id in ran else []
+        if lost:
+            return [
+                f"“{title(step.id)}” needs “{title(lost[0])}”, which is off or missing"
+            ]
+    return []
+
+
+def partial_flow(config: Config, graph: dict[str, Any] | None) -> bool:
+    """A flow without every pipeline step: it runs, but gives no findings and cannot file."""
+    if not graph:
+        return False
+    on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
+    return any(PREFIX + s not in on for s in pipeline_steps(config))
 
 
 def edge_problems(graph: dict[str, Any]) -> list[str]:
@@ -470,6 +526,15 @@ def edge_problems(graph: dict[str, Any]) -> list[str]:
         elif port != "out" and kinds.get(edge.get("from")) == "trigger":
             found.append(
                 "the trigger starts the run: its connections fire on success only"
+            )
+        elif (
+            port != "out"
+            and str(kinds.get(edge.get("from"), "")).startswith(PREFIX)
+            and str(kinds.get(edge.get("to"), "")).startswith(PREFIX)
+        ):
+            found.append(
+                "pipeline steps follow each other on success only: use an Email notify "
+                "card for failure or completion"
             )
         elif port in ("yes", "no") and kinds.get(edge.get("from")) not in asks:
             found.append(

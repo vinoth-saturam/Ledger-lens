@@ -254,7 +254,7 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
                 <ConnectionRow key={e.id} edge={e} direction="from" carries={carryText(e)} other={byId.get(e.from)} onGo={() => flow.select(e.from)} onRemove={() => flow.disconnect(e.id)} />
               ))}
               {outgoing.map((e) => (
-                <ConnectionRow key={e.id} edge={e} direction="to" carries={carryText(e)} other={byId.get(e.to)} onGo={() => flow.select(e.to)} onRemove={() => flow.disconnect(e.id)} onWhen={allowedConditions(node).length > 1 ? (c) => flow.setCondition(e.id, c) : undefined} allowed={allowedConditions(node)} />
+                <ConnectionRow key={e.id} edge={e} direction="to" carries={carryText(e)} other={byId.get(e.to)} onGo={() => flow.select(e.to)} onRemove={() => flow.disconnect(e.id)} onWhen={allowedConditions(node, byId.get(e.to)).length > 1 ? (c) => flow.setCondition(e.id, c) : undefined} allowed={allowedConditions(node, byId.get(e.to))} />
               ))}
             </ul>
           )}

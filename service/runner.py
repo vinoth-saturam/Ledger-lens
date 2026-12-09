@@ -140,6 +140,16 @@ class Runner:
                 run.finished_at = utcnow()
                 run.errors = [*run.errors, "the service stopped during this run"]
 
+    def _tell_cards(
+        self, db: Session, run: Run, outputs: dict[str, Any], outbox: Path
+    ) -> None:
+        """Emails that Email notify cards wrote during the run are sent like any other."""
+        try:
+            with db.begin_nested():
+                notify.send_cards(db, self.config, run, outputs, outbox)
+        except Exception:
+            logger.error("card notification failed\n%s", traceback.format_exc())
+
     def _tell(self, db: Session, run: Run) -> None:
         """A notification that cannot be written never fails the run."""
         try:
@@ -177,14 +187,27 @@ class Runner:
             overrides = dict(use_case.settings) if use_case else catalog.overrides(db)
             spec = yaml.safe_load(self.config.usecase_path.read_text("utf-8"))
             canvas = use_case.spec.get("graph") if use_case else None
+            partial = False
+            flow_note = ""
             if canvas:
                 # What is drawn is what runs: the cards, and when each connection fires
+                original = [s["id"] for s in spec["steps"]]
+                every = set(original)
                 spec["steps"] = canvas_flow.flow_steps(
                     spec["steps"], canvas, run.until_step or None
                 )
-                if run.until_step:
+                ids = [s["id"] for s in spec["steps"]]
+                # A flow without every pipeline step (a subject area's starter flow) runs,
+                # but its steps give no findings to file, so there are no results to write
+                partial = bool(every - set(ids)) and not run.until_step
+                if ids != original and not run.until_step:
+                    flow_note = (
+                        f"Flow: your canvas ({len(ids)} steps), not the evaluated "
+                        f"pipeline ({len(original)} steps). The scorecard's numbers "
+                        "describe the evaluated pipeline."
+                    )
+                if run.until_step or partial:
                     spec.pop("results", None)
-                    ids = [s["id"] for s in spec["steps"]]
                     overrides = {k: v for k, v in overrides.items() if k in ids}
             elif run.until_step:
                 ids = [s["id"] for s in spec["steps"]]
@@ -200,14 +223,16 @@ class Runner:
             run.current_step = spec["steps"][0]["id"]
             run.settings_used = overrides
             history = _history(db, dataset.id) if live else []
+            outbox_path = Path(spec["outbox"])
             if live:
-                spec["outbox"] = str(outbox_dir(self.config, dataset))
+                outbox_path = outbox_dir(self.config, dataset)
+                spec["outbox"] = str(outbox_path)
 
         work.mkdir(parents=True, exist_ok=True)
         usecase_path = work / "usecase.yaml"
         usecase_path.write_text(yaml.safe_dump(spec, sort_keys=False), "utf-8")
         data_dir = _stage(source, work / "data", history) if history else source
-        lines: list[str] = []
+        lines: list[str] = [flow_note] if flow_note else []
         step_ids = [s["id"] for s in spec["steps"]]
 
         def log(line: str) -> None:
@@ -246,11 +271,12 @@ class Runner:
             assert run is not None
             dataset = db.get(Dataset, run.dataset_id)
             assert dataset is not None
-            ingest(db, self.config, run, dataset, source, result)
+            ingest(db, self.config, run, dataset, source, result, partial=partial)
             save_kpis(db, run.id, tables)
             run.log = "\n".join(lines).replace(str(work), "<run folder>")
             db.flush()
             self._tell(db, run)
+            self._tell_cards(db, run, result.outputs, outbox_path)
             audit.record(
                 db,
                 run.requested_by,
@@ -365,6 +391,8 @@ def ingest(
     dataset: Dataset,
     source: Path,
     result: RunResult,
+    *,
+    partial: bool = False,
 ) -> None:
     record = result.record
     run.record_id = record.run_id
@@ -408,7 +436,7 @@ def ingest(
         errors.append(record.error)
     run.errors = errors
     run.complete = record.status == "ok" and (
-        bool(results and results.complete) or bool(run.until_step)
+        bool(results and results.complete) or bool(run.until_step) or partial
     )
     run.runtime_s = (
         results.runtime_s if results else round(sum(s.seconds for s in record.steps), 3)

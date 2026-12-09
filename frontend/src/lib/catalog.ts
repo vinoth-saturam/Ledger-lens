@@ -51,6 +51,8 @@ export type Catalog = {
   areas: { id: string; name: string; approverRole: string; breakdowns: string[]; subjects: CatalogSubject[] }[];
   blockTypes: Record<string, { kind: StepKind; title: string; description: string; fields: FieldDef[] }>;
   queueType: string;
+  /** The kinds of use case the service can run; the others are not offered */
+  kinds?: string[];
   /** Blocks that work in any use case (blocks/layers.yaml), offered in every flow */
   coreTypes?: string[];
   outputs: Record<string, Record<string, [string, unknown]>>;
@@ -138,6 +140,9 @@ export function applyCatalog(c: Catalog) {
         const value = c.intake[field.key];
         if (value !== undefined) field.value = () => value;
       }
+
+  // Only the kinds with blocks behind them: the others would open a canvas that cannot run
+  if (c.kinds?.length) kinds.splice(0, kinds.length, ...kinds.filter((k) => c.kinds?.includes(k.id)));
 
   Object.assign(useCase, c.useCase);
   const graph = pipelineGraph();

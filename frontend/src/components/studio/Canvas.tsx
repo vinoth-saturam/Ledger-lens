@@ -629,13 +629,15 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
 
           {picked && (
             <div className="flow-label flow-label--action" style={{ transform: `translate(${picked.geo.mid[0]}px, ${picked.geo.mid[1]}px)` }} onPointerDown={(e) => e.stopPropagation()}>
-              <SegmentedControl
-                size="sm"
-                aria-label={`When “${picked.to.title}” runs after “${picked.from.title}”`}
-                value={picked.edge.port}
-                onChange={(port) => setRefusal(flowRef.current.setCondition(picked.edge.id, port) || null)}
-                options={conditions.filter((c) => allowedConditions(picked.from).includes(c.value)).map((c) => ({ value: c.value, label: c.short }))}
-              />
+              {allowedConditions(picked.from, picked.to).length > 1 && (
+                <SegmentedControl
+                  size="sm"
+                  aria-label={`When “${picked.to.title}” runs after “${picked.from.title}”`}
+                  value={picked.edge.port}
+                  onChange={(port) => setRefusal(flowRef.current.setCondition(picked.edge.id, port) || null)}
+                  options={conditions.filter((c) => allowedConditions(picked.from, picked.to).includes(c.value)).map((c) => ({ value: c.value, label: c.short }))}
+                />
+              )}
               <IconButton
                 variant="secondary"
                 size="sm"

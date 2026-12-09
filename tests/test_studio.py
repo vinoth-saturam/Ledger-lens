@@ -882,3 +882,100 @@ def test_every_subject_areas_starter_flow_can_be_wired(world: dict[str, Any]) ->
                     )
             seen += 1
     assert seen >= 2
+
+
+def starter_graph(catalog: dict[str, Any], subject_id: str) -> dict[str, Any]:
+    """The flow the Studio offers for a subject area: its steps and the ones before them, wired."""
+    subject = next(
+        s for a in catalog["areas"] for s in a["subjects"] if s["id"] == subject_id
+    )
+    wanted = {b["id"] for b in subject["blocks"] + subject["needs"]}
+    nodes = {n["id"]: n for n in catalog["graph"]["nodes"]}
+    after = {
+        e["from"]: e["to"] for e in catalog["graph"]["edges"] if e["to"] != "queue"
+    }
+    order, at = [], after["trigger"]
+    while at:
+        order.append(at)
+        at = after.get(at, "")
+    ids = [i for i in order if nodes[i]["type"] in wanted]
+    chain = ["trigger", *ids]
+    return {
+        "nodes": [nodes["trigger"], *(nodes[i] for i in ids)],
+        "edges": [
+            {"id": f"e{k}", "from": a, "to": b, "port": "out"}
+            for k, (a, b) in enumerate(zip(chain, chain[1:], strict=False))
+        ],
+    }
+
+
+def test_a_subject_areas_starter_flow_runs_but_cannot_go_live(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    graph = starter_graph(catalog, "promotion-agreements")
+    assert len(graph["nodes"]) < len(catalog["graph"]["nodes"]) - 3
+    config = world["app"].state.config
+    assert studio.graph_problems(config, graph, full=False) == []
+    assert "off or missing" in studio.graph_problems(config, graph)[0]
+
+    ident = new_use_case(world, 110)["id"]
+    change(admin, ident, graph=graph)
+    ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    with world["app"].state.sessions() as db:
+        run = db.scalars(
+            select(Run).where(Run.use_case_id == ident).order_by(Run.id.desc())
+        ).first()
+        assert run is not None
+        assert run.status == "ok" and run.complete, (run.errors, run.log[-800:])
+        assert "not the evaluated pipeline" in run.log
+        ran = {
+            s.step_id
+            for s in db.scalars(select(RunStep).where(RunStep.run_id == run.id))
+        }
+    assert ran == {n["id"] for n in graph["nodes"] if n["type"] != "trigger"}
+
+
+def test_pipeline_steps_follow_each_other_on_success_only() -> None:
+    nodes = [
+        {"id": "t", "type": "trigger"},
+        {"id": "a", "type": "sg-load"},
+        {"id": "b", "type": "sg-parse"},
+        {"id": "n", "type": "core-notify_email"},
+    ]
+    late = {"nodes": nodes, "edges": [{"from": "a", "to": "b", "port": "done"}]}
+    alert = {"nodes": nodes, "edges": [{"from": "a", "to": "n", "port": "fail"}]}
+    assert "success only" in studio.edge_problems(late)[0]
+    assert studio.edge_problems(alert) == []
+
+
+def test_only_the_kinds_with_blocks_are_offered(world: dict[str, Any]) -> None:
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    assert catalog["kinds"] == ["process-automation"]
+
+
+def test_an_email_card_does_the_telling_so_nobody_is_emailed_twice(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    spec = new_use_case(world, 111)
+    ident = spec["id"]
+    graph = with_notice(
+        spec, "outcomes", "done", recipients=["card@example.com"], subject="Card mail"
+    )
+    with_recipients(spec, "trigger@example.com")  # the old setting, on the same flow
+    change(admin, ident, graph=graph)
+    change(admin, ident, stage="live")
+    subjects = [
+        n["subject"] for n in ok(admin.get("/api/studio/monitor"))["notifications"]
+    ]
+    # the card's email is there once; the Trigger's "N disputes filed" email did not go out
+    assert subjects.count("Card mail") == 1
+    assert subjects[0] == "Card mail"
+    card = ok(admin.get("/api/studio/monitor"))["notifications"][0]
+    assert (
+        card["status"] == "written"
+        and (world["base"] / "outbox" / card["file"]).is_file()
+    )
+    change(admin, ident, stage="draft")

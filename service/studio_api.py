@@ -316,27 +316,19 @@ def test_run(
     with request.app.state.run_lock, request.app.state.sessions.begin() as db:
         use_case = _need(db, useCase)
         graph = use_case.spec.get("graph")
-        problems = studio.graph_problems(config, graph) if graph else []
-        if until and graph:
-            on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
-            needed = steps[: steps.index(until) + 1]
-            problems = [
-                "a step before this one is off or missing"
-                for s in needed
-                if studio.PREFIX + s not in on
-            ][:1]
-            if not problems:
-                try:
-                    reached = canvas_flow.flow_steps(
-                        [{"id": s} for s in steps], graph, until=until
-                    )
-                except ValueError as exc:
-                    problems = [str(exc)]
-                else:
-                    if until not in {s["id"] for s in reached}:
-                        problems = [
-                            "this step is not connected to the flow from the trigger"
-                        ]
+        problems = studio.graph_problems(config, graph, full=False) if graph else []
+        if until and graph and not problems:
+            try:
+                reached = canvas_flow.flow_steps(
+                    [{"id": s} for s in steps], graph, until=until
+                )
+            except ValueError as exc:
+                problems = [str(exc)]
+            else:
+                if until not in {s["id"] for s in reached}:
+                    problems = [
+                        "this step is not connected to the flow from the trigger"
+                    ]
         if problems:
             raise HTTPException(409, f"The flow can't run: {problems[0]}")
         if _busy(db):

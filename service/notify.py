@@ -8,12 +8,15 @@ Dispute packs are never attached: they stay in the outbox.
 from __future__ import annotations
 
 import csv
+import email
 import io
 import logging
 import re
 import smtplib
 import ssl
+from email import policy
 from email.message import EmailMessage
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -70,10 +73,55 @@ def _count(run: Run, route: str) -> int:
     return 0
 
 
+CARD = "core-notify_email"
+
+
+def has_card(spec: dict[str, Any]) -> bool:
+    """Whether the flow has an Email notify card. It then does the telling, and the Trigger's
+    "Email these people" setting stays quiet, so nobody is emailed twice."""
+    nodes = (spec.get("graph") or {}).get("nodes", [])
+    return any(n.get("type") == CARD and not n.get("off") for n in nodes)
+
+
+def send_cards(
+    db: Session,
+    config: Config,
+    run: Run,
+    outputs: dict[str, Any],
+    outbox: Path,
+) -> list[Notification]:
+    """The emails Email notify cards wrote to the outbox during a live run: sent in smtp mode,
+    to the allow-list, like every other email, and listed under Monitor."""
+    if run.mode != "live":
+        return []
+    found = []
+    for step_id, output in outputs.items():
+        if not step_id.startswith(CARD) or not getattr(output, "written", False):
+            continue
+        path = outbox / output.file
+        if not path.is_file():
+            continue
+        message = email.message_from_bytes(path.read_bytes(), policy=policy.SMTP)
+        note = Notification(
+            use_case_id=run.use_case_id,
+            run_id=run.id,
+            recipients=list(output.recipients),
+            subject=str(message["Subject"] or "")[:200],
+            status="failed",
+            file=str(path.relative_to(config.outbox_root))
+            if path.is_relative_to(config.outbox_root)
+            else path.name,
+        )
+        db.add(note)
+        db.flush()
+        found.append(dispatch(config, note, message, list(output.recipients)))
+    return found
+
+
 def after_run(db: Session, config: Config, run: Run) -> Notification | None:
     """Called when a live run ends. None when nobody asked to be told."""
     use_case = db.get(UseCase, run.use_case_id) if run.use_case_id else None
-    if run.mode != "live" or use_case is None:
+    if run.mode != "live" or use_case is None or has_card(use_case.spec):
         return None
     to, when = settings_of(use_case.spec)
     held = _count(run, "analyst")
@@ -152,6 +200,14 @@ def deliver(
     path = folder / f"{name}_{note.id}.eml"
     path.write_bytes(bytes(message))
     note.file = f"{FOLDER}/{path.name}"
+    return dispatch(config, note, message, to)
+
+
+def dispatch(
+    config: Config, note: Notification, message: EmailMessage, to: list[str]
+) -> Notification:
+    """A message already in the outbox: send it only in smtp mode, and only to the allow-list."""
+    settings = config.email
     note.status = "written"
     note.detail = "written to the outbox; not sent (EMAIL_MODE=outbox)"
     if settings.mode != "smtp":
