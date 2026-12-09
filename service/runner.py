@@ -31,7 +31,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from contract.store import Store, StoreError
-from service import audit, catalog, notify, readiness
+from service import audit, canvas_flow, catalog, notify, readiness
 from service import studio_state as studio
 from service.cases import add_event, outbox_dir
 from service.config import Config
@@ -176,7 +176,17 @@ class Runner:
             use_case = db.get(UseCase, run.use_case_id) if run.use_case_id else None
             overrides = dict(use_case.settings) if use_case else catalog.overrides(db)
             spec = yaml.safe_load(self.config.usecase_path.read_text("utf-8"))
-            if run.until_step:
+            canvas = use_case.spec.get("graph") if use_case else None
+            if canvas:
+                # What is drawn is what runs: the cards, and when each connection fires
+                spec["steps"] = canvas_flow.flow_steps(
+                    spec["steps"], canvas, run.until_step or None
+                )
+                if run.until_step:
+                    spec.pop("results", None)
+                    ids = [s["id"] for s in spec["steps"]]
+                    overrides = {k: v for k, v in overrides.items() if k in ids}
+            elif run.until_step:
                 ids = [s["id"] for s in spec["steps"]]
                 spec["steps"] = spec["steps"][: ids.index(run.until_step) + 1]
                 spec.pop("results", None)

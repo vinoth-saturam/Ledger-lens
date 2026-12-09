@@ -26,10 +26,10 @@ import { TextField } from "@/components/ui/text-field";
 import { TextArea } from "@/components/ui/text-area";
 import { Tooltip } from "@/components/ui/tooltip";
 import { blockTypes, paletteDescription, type PaletteGroup } from "@/data/studio-mock";
-import { businessAreas, type SubjectArea } from "@/data/taxonomy";
+import { businessAreas, templates, type SubjectArea } from "@/data/taxonomy";
 import { blockInfo } from "@/lib/blockInfo";
 import { DRAG_MIME, isStep, kindLabel, needsOf, runOrder } from "@/lib/flow";
-import { countStates, covers, groupFields, kpisOf, statusOf, useScope, valueOf, type ScopeGroup } from "@/lib/intake";
+import { countStates, covers, groupFields, kpisOf, statusOf, templateGraph, useScope, valueOf, type ScopeGroup } from "@/lib/intake";
 import type { Spec } from "@/lib/spec";
 import type { Flow } from "@/lib/useFlow";
 import { kpiIcon } from "@/lib/kpiIcon";
@@ -458,6 +458,8 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
   const flowKpis = kpisOf(spec);
   const chosen = areaSubjects.find((s) => s.id === spec.subjects[0]) ?? null;
   const selectedTitle = flow.graph.nodes.find((n) => n.id === flow.selected)?.title;
+  /** The starter flow of the subject area picked: its steps and the ones that must run first, wired */
+  const starter = chosen && scope.area ? templates.find((t) => t.area === scope.area?.id && t.subjectAreas.includes(chosen.id)) : undefined;
 
   /** One subject area at a time */
   const pickSubject = (id: string) => {
@@ -506,9 +508,24 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
           requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>(".subject[data-selected] .subject__main")?.focus());
         }}
         action={
-          <Button variant="primary" size="sm" className="details__button" iconRight={<Icon icon={ArrowRightIcon} />} onClick={() => onSpec((s) => ({ ...s, subjectsPicked: true }))}>
-            Show its blocks
-          </Button>
+          <>
+            <Button variant="primary" size="sm" className="details__button" iconRight={<Icon icon={ArrowRightIcon} />} onClick={() => onSpec((s) => ({ ...s, subjectsPicked: true }))}>
+              Show its blocks
+            </Button>
+            {starter && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="details__button"
+                onClick={() => {
+                  flow.replace(templateGraph(starter));
+                  onSpec((s) => ({ ...s, subjectsPicked: true }));
+                }}
+              >
+                Start its flow on the canvas
+              </Button>
+            )}
+          </>
         }
       />
     ) : tab === "blocks" && !picking && inspected && blockTypes[inspected] ? (

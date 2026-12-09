@@ -1,0 +1,77 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: notify_email
+version: 1.0.0
+description: Tells people what a run did. Builds an email (subject, body and the records as a CSV attachment) and writes it to the outbox as an .eml file. It never connects to a mail server; sending a written message is the platform's job, to an allow-list only. It can be told to write always, only when there are records, or only when the run failed. In a dry run it writes nothing and records what it would have written.
+use_when:
+  - Any use case needs to tell people a run finished, held cases, or failed.
+  - A list of records should reach someone as a CSV attachment.
+not_for:
+  - Sending the message; the platform does that from the outbox.
+  - Messages that need a person's approval before they go.
+  - Chat tools such as Teams or Slack; use a notify block for that channel.
+inputs:
+  - name: subject
+    type: str
+    description: Subject line. Empty means the subject setting.
+  - name: body
+    type: str
+    description: Message text.
+  - name: records
+    type: list[dict]
+    description: Optional rows to attach as a CSV.
+  - name: failed
+    type: bool
+    description: True when the run failed; read by the on_failure condition.
+  - name: summary
+    type: str
+    description: What the step before it reported; the message text when there is no body.
+  - name: error
+    type: str
+    description: What went wrong, when a step before it failed; added to the message text.
+outputs:
+  - name: written
+    type: bool
+    description: True when the email file was written to the outbox.
+  - name: recipients
+    type: list[str]
+    description: Who the email is addressed to.
+  - name: file
+    type: str
+    description: The outbox file name.
+  - name: skipped
+    type: str
+    description: Why no email was written; empty when one was.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed: []
+writes:
+  - outbox/<file_name>.eml
+needs_approval: false
+settings:
+  recipients:
+    default: []
+    description: Who to email. Empty means nobody, and no email is written.
+  when:
+    default: always
+    description: always, when_records (only if there are records) or on_failure (only if the run failed).
+  subject:
+    default: Run finished
+    description: The subject line when the input gives none.
+  sender:
+    default: noreply@example.com
+    description: The From address.
+  attach_records:
+    default: true
+    description: Attach the records as a CSV.
+  max_recipients:
+    default: 10
+    description: Most recipients one email may have.
+  file_name:
+    default: notification
+    description: The outbox file name, without the extension.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence
+  - process_optimization

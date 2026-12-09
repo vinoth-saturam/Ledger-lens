@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useReducer } from "react";
 import { initialSelection } from "@/data/studio-mock";
 import { canConnect } from "./ports";
+import { allowedConditions } from "./conditions";
 import { COL_W, createNode, initialGraph, newId, snap, type ConfigValue, type FlowEdge, type FlowNode, type Graph } from "./flow";
 
 /** A pipeline step runs once per run (the service runs the saved pipeline, one block per step), so it appears once */
@@ -143,7 +144,19 @@ export function useFlow(start?: Graph | null) {
       connect(from: string, to: string, port: FlowEdge["port"] = "out"): string {
         const verdict = canConnect(graph, from, to);
         if (!verdict.ok) return verdict.reason;
+        const source = graph.nodes.find((n) => n.id === from);
+        if (source && !allowedConditions(source).includes(port)) return "The trigger starts the run: its connections can only be on success.";
         commit({ ...graph, edges: [...graph.edges, { id: newId("e"), from, to, port }] });
+        return "";
+      },
+      /** Changes when a connection fires. Refused for a connection that leaves the trigger, which cannot fail */
+      setCondition(edgeId: string, port: FlowEdge["port"]): string {
+        const edge = graph.edges.find((e) => e.id === edgeId);
+        const from = edge && graph.nodes.find((n) => n.id === edge.from);
+        if (!edge || !from) return "That connection is not on the canvas.";
+        if (!allowedConditions(from).includes(port)) return "The trigger starts the run: its connections can only be on success.";
+        if (edge.port === port) return "";
+        commit({ ...graph, edges: graph.edges.map((e) => (e.id === edgeId ? { ...e, port } : e)) });
         return "";
       },
       disconnect(edgeId: string) {

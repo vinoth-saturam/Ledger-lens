@@ -20,7 +20,7 @@ import yaml
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from service import catalog, notify
+from service import canvas_flow, catalog, notify
 from service.config import LOCKED_SETTINGS, ROOT, Config
 from service.models import (
     AuditEntry,
@@ -37,6 +37,11 @@ from service.models import (
 from service.readiness import app_config
 
 PREFIX = "sg-"
+# When a connection fires, as in Azure Data Factory's activity dependencies: out = on success
+# (the default), fail = on failure, done = on completion (either way). Same list as
+# frontend/src/lib/conditions.ts.
+EDGE_CONDITIONS = ("out", "fail", "done", "yes", "no")
+CORE = "core-"  # blocks that work in any use case; see blocks/layers.yaml
 QUEUE = "sg-queue"
 SCHEDULES = (
     "On demand",
@@ -314,6 +319,30 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
             }
         )
 
+    # Blocks that work in any use case (blocks/layers.yaml). Not part of this pipeline's
+    # flow: they are offered in the library to add to any flow.
+    core_types = []
+    for block in catalog.core_blocks():
+        type_ = CORE + block["block"]
+        fields = [
+            f
+            for s in block["settings"]
+            if (f := _field(s["key"], s["description"], s["default"])) is not None
+        ]
+        answers = any(o["name"] == "passed" for o in block["outputs"])
+        block_types[type_] = {
+            "kind": "check" if answers else "automated",
+            "title": block["block"].replace("_", " ").capitalize(),
+            "description": _sentence(block["description"]),
+            "fields": fields,
+        }
+        core_types.append(type_)
+        outputs[type_] = {
+            o["name"]: [o["type"], o["description"]] for o in block["outputs"]
+        }
+        # Inputs a core block can take from any step: none are required, so it connects after any step.
+        inputs[type_] = {}
+
     nodes: list[dict[str, Any]] = [
         {"id": "trigger", "type": "trigger", "column": 0, "row": 0,
          "config": {"when": "On demand"}}
@@ -360,6 +389,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         "areas": business_areas(subject_blocks, upstream(spec)),
         "blockTypes": block_types,
         "queueType": QUEUE,
+        "coreTypes": core_types,
         "outputs": outputs,
         "inputs": inputs,
         "graph": graph,
@@ -403,7 +433,49 @@ def graph_problems(config: Config, graph: dict[str, Any] | None) -> list[str]:
         titles = ", ".join(catalog.STEP_INFO.get(s, ("", s))[1] for s in missing[:3])
         more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
         return [f"these steps are off or missing: {titles}{more}"]
+    found = edge_problems(graph)
+    if found:
+        return found
+    steps = [{"id": s} for s in pipeline_steps(config)]
+    try:
+        ran = {s["id"] for s in canvas_flow.flow_steps(steps, graph)}
+    except ValueError as exc:
+        return [str(exc)]
+    cut = [s for s in pipeline_steps(config) if s not in ran]
+    if cut:
+        titles = ", ".join(catalog.STEP_INFO.get(s, ("", s))[1] for s in cut[:3])
+        more = f" and {len(cut) - 3} more" if len(cut) > 3 else ""
+        return [
+            f"these steps are not connected to the flow from the trigger: {titles}{more}"
+        ]
     return []
+
+
+def edge_problems(graph: dict[str, Any]) -> list[str]:
+    """Each connection fires on success, failure, completion, or yes / no after a check; the trigger only starts a run."""
+    kinds = {n.get("id"): n.get("type") for n in graph.get("nodes", [])}
+    # Blocks that answer a question (an output called passed): only their connections may fire on yes or no
+    asks = {
+        CORE + b["block"]
+        for b in catalog.core_blocks()
+        if any(o["name"] == "passed" for o in b["outputs"])
+    }
+    found = []
+    for edge in graph.get("edges", []):
+        port = edge.get("port", "out")
+        if port not in EDGE_CONDITIONS:
+            found.append(
+                f"a connection fires on {port!r}: use one of {', '.join(EDGE_CONDITIONS)}"
+            )
+        elif port != "out" and kinds.get(edge.get("from")) == "trigger":
+            found.append(
+                "the trigger starts the run: its connections fire on success only"
+            )
+        elif port in ("yes", "no") and kinds.get(edge.get("from")) not in asks:
+            found.append(
+                "only a block that answers a question can fire a connection on yes or no"
+            )
+    return found
 
 
 def graph_settings(

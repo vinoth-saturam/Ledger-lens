@@ -381,6 +381,9 @@ h1, h2, h3, h4 { margin: 0; }
 .flow-edge { fill: none; stroke: var(--page-edge); stroke-width: 1.5; }
 .flow-edge--active { stroke: var(--page-edge-active); }
 .flow-edge--fail { stroke: var(--page-edge-fail); stroke-dasharray: 5 4; }
+.flow-edge--yes { stroke: var(--page-edge-active); }
+.flow-edge--no { stroke: var(--page-edge-fail); }
+.flow-edge--done { stroke: var(--page-edge-active); stroke-dasharray: 2 4; }
 .flow-edge--wire { stroke: var(--page-focus); stroke-dasharray: 6 4; }
 .flow-edge__dot { fill: var(--page-surface); stroke-dasharray: none; }
 .flow-label { position: absolute; top: 0; left: 0; translate: -50% -50%; pointer-events: none; }

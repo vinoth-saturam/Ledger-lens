@@ -18,7 +18,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from contract.model import ModelError
-from service import audit, draft, notify, readiness, reports, studio, studio_state
+from service import (
+    audit,
+    canvas_flow,
+    draft,
+    notify,
+    readiness,
+    reports,
+    studio,
+    studio_state,
+)
 from service.api import Body, Cfg, Db, Me, _user, require
 from service.config import Config
 from service.models import Dataset, Run, UseCase, User
@@ -316,6 +325,18 @@ def test_run(
                 for s in needed
                 if studio.PREFIX + s not in on
             ][:1]
+            if not problems:
+                try:
+                    reached = canvas_flow.flow_steps(
+                        [{"id": s} for s in steps], graph, until=until
+                    )
+                except ValueError as exc:
+                    problems = [str(exc)]
+                else:
+                    if until not in {s["id"] for s in reached}:
+                        problems = [
+                            "this step is not connected to the flow from the trigger"
+                        ]
         if problems:
             raise HTTPException(409, f"The flow can't run: {problems[0]}")
         if _busy(db):

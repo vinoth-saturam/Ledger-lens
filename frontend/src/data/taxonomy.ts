@@ -384,8 +384,8 @@ export type Template = {
   area: string;
   subjectAreas: string[];
   steps: TemplateStep[];
-  /** [from, to] or [from, to, "fail"] */
-  edges: [string, string, ("fail" | undefined)?][];
+  /** [from, to], or [from, to, "fail"] / [from, to, "done"] for a connection on failure / completion */
+  edges: [string, string, ("fail" | "done" | "yes" | "no" | undefined)?][];
 };
 
 const chain = (...ids: string[]) => ids.slice(1).map((id, i): [string, string] => [ids[i], id]);

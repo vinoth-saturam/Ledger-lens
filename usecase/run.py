@@ -33,6 +33,18 @@ usecase.yaml
       - id: ok_to_send              # an approval step
         type: approval
         message: Send the summary?
+      - id: tell                    # a step that follows others on a condition
+        block: notify_email
+        after:                      # success (default), failure or completion
+          - {step: themes, when: completion}
+        carry: true                 # fill its inputs from the steps it follows
+
+A flow without `after` runs in the order listed and stops at the first failure. Once any
+step has `after`, the steps run as a graph (like Azure Data Factory's activity
+dependencies): a step runs when every step it follows ended the way its condition says
+(`success`: ok, `failure`: failed, `completion`: either, `true` / `false`: ok and the
+step's `passed` output is yes / no); otherwise it is skipped. A
+failure no longer stops the run, but the run still ends as failed.
     results:                        # record type -> a list output of a step
       reviews: $themes.results
 """
@@ -52,7 +64,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -75,6 +87,18 @@ from contract.store import Outbox, Store  # noqa: E402
 ApproveMode = Literal["auto", "ask"]
 
 
+When = Literal["success", "failure", "completion", "true", "false"]
+
+
+class Dependency(BaseModel):
+    """A step this one follows, and the outcome that lets it run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    step: str
+    when: When = "success"
+
+
 class Step(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -84,6 +108,18 @@ class Step(BaseModel):
     settings: dict[str, Any] = Field(default_factory=dict)
     inputs: dict[str, Any] = Field(default_factory=dict)
     message: str = ""
+    # None: follows the step listed before it, on success. [] starts the flow.
+    after: list[Dependency] | None = None
+    # Fill the inputs this step does not list from the steps it follows (see _carried).
+    carry: bool = False
+
+    @field_validator("after", mode="before")
+    @classmethod
+    def _short(cls, value: Any) -> Any:
+        """A bare step id means on success."""
+        if isinstance(value, list):
+            return [{"step": v} if isinstance(v, str) else v for v in value]
+        return value
 
     @model_validator(mode="after")
     def _check(self) -> Step:
@@ -107,6 +143,19 @@ class UseCase(BaseModel):
     runs_dir: str = "runs"
     steps: list[Step] = Field(default_factory=list)
     results: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _order(self) -> UseCase:
+        """A step may only follow a step listed before it, so the flow has no loop."""
+        before: set[str] = set()
+        for step in self.steps:
+            for dep in step.after or []:
+                if dep.step not in before:
+                    raise ValueError(
+                        f"step {step.id!r} follows {dep.step!r}, which is not listed before it"
+                    )
+            before.add(step.id)
+        return self
 
 
 @dataclass
@@ -181,6 +230,71 @@ def _merge_settings(
             )
         settings[key] = value
     return settings
+
+
+def _met(when: When, outcome: str | None, output: BaseModel | None = None) -> bool:
+    """Whether a step that ended with `outcome` lets a step that follows it on `when` run.
+
+    `true` and `false` follow a step that answers a question: it succeeded and its
+    output's `passed` is yes or no (a step with no `passed` lets neither run)."""
+    if when == "success":
+        return outcome == "ok"
+    if when == "failure":
+        return outcome == "failed"
+    if when in ("true", "false"):
+        passed = getattr(output, "passed", None)
+        return (
+            outcome == "ok" and isinstance(passed, bool) and passed == (when == "true")
+        )
+    return outcome in ("ok", "failed")
+
+
+def _parents(steps: list[Step], index: int) -> list[Dependency]:
+    step = steps[index]
+    if step.after is not None:
+        return step.after
+    return [Dependency(step=steps[index - 1].id)] if index else []
+
+
+def _carried(
+    model_cls: type[BaseModel],
+    given: dict[str, Any],
+    parents: dict[str, list[Dependency]],
+    start: list[Dependency],
+    outputs: dict[str, BaseModel],
+    outcomes: dict[str, str],
+    errors: dict[str, str],
+) -> dict[str, Any]:
+    """Inputs a step takes from the steps before it, by field name, nearest first.
+
+    Two run facts are always available: `failed` (a step it follows failed) and `error`
+    (what that step said). They are used only when no earlier output has that name.
+    """
+    order: list[str] = []
+    queue = [d.step for d in start]
+    while queue:
+        sid = queue.pop(0)
+        if sid not in order:
+            order.append(sid)
+            queue += [d.step for d in parents.get(sid, [])]
+    direct = [d.step for d in start]
+    facts = {
+        "failed": any(outcomes.get(s) == "failed" for s in direct),
+        "error": "; ".join(errors[s] for s in direct if outcomes.get(s) == "failed"),
+    }
+    found: dict[str, Any] = {}
+    for name in model_cls.model_fields:
+        if name in given:
+            continue
+        for sid in order:
+            output = outputs.get(sid)
+            if output is not None and name in type(output).model_fields:
+                found[name] = output.model_dump()[name]
+                break
+        else:
+            if name in facts:
+                found[name] = facts[name]
+    return {k: v for k, v in found.items() if v is not None}
 
 
 def _approve(
@@ -314,8 +428,27 @@ def run_usecase(
 
     total = len(usecase.steps)
     approved_by_previous = False
+    # A flow where any step says what it follows runs as a graph: a failure does not stop it.
+    graph_mode = any(s.after is not None for s in usecase.steps)
+    parents = {s.id: _parents(usecase.steps, i) for i, s in enumerate(usecase.steps)}
+    outcomes: dict[str, str] = {}
+    errors: dict[str, str] = {}
     for index, step in enumerate(usecase.steps, start=1):
         started = time.perf_counter()
+        if graph_mode and not all(
+            _met(d.when, outcomes.get(d.step), result.outputs.get(d.step))
+            for d in parents[step.id]
+        ):
+            outcomes[step.id] = "skipped"
+            step_record = StepRecord(
+                step_id=step.id,
+                kind=step.type,
+                block=step.block,
+                status="skipped",
+            )
+            record.steps.append(step_record)
+            log(_summary_line(index, total, step_record))
+            continue
         if step.type == "approval":
             answer = _approve(step.message, mode=approve, dry_run=dry_run, ask=ask)
             step_record = StepRecord(
@@ -326,8 +459,12 @@ def run_usecase(
             )
             record.steps.append(step_record)
             log(_summary_line(index, total, step_record))
+            outcomes[step.id] = step_record.status
             if answer.approved is False:
-                record.status = "stopped"
+                if record.status == "ok":
+                    record.status = "stopped"
+                if graph_mode:
+                    continue
                 break
             approved_by_previous = True
             continue
@@ -355,15 +492,28 @@ def run_usecase(
                     )
                     record.steps.append(step_record)
                     log(_summary_line(index, total, step_record))
-                    record.status = "stopped"
+                    outcomes[step.id] = "denied"
+                    if record.status == "ok":
+                        record.status = "stopped"
+                    if graph_mode:
+                        continue
                     break
             settings = _merge_settings(manifest, step, overrides.get(step.id, {}))
-            inputs = loaded_block.block.input_model.model_validate(
-                {
-                    key: _resolve(value, result.outputs)
-                    for key, value in step.inputs.items()
-                }
-            )
+            given = {
+                key: _resolve(value, result.outputs)
+                for key, value in step.inputs.items()
+            }
+            if step.carry:
+                given |= _carried(
+                    loaded_block.block.input_model,
+                    given,
+                    parents,
+                    parents[step.id],
+                    result.outputs,
+                    outcomes,
+                    errors,
+                )
+            inputs = loaded_block.block.input_model.model_validate(given)
             ctx = BlockContext(
                 store=store,
                 graph=graph,
@@ -409,9 +559,14 @@ def run_usecase(
             log(_summary_line(index, total, step_record))
             log(f"    error: {step_record.error}")
             record.status = "failed"
+            outcomes[step.id] = "failed"
+            errors[step.id] = step_record.error or ""
+            if graph_mode:
+                continue
             break
         record.steps.append(step_record)
         log(_summary_line(index, total, step_record))
+        outcomes[step.id] = "ok"
         approved_by_previous = False
 
     if on_store is not None:

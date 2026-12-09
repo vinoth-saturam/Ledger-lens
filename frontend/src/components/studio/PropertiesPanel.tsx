@@ -24,6 +24,7 @@ import { ancestorsOf, canConnect, carriedBy, outputsOf, supplyOf } from "@/lib/p
 import { defOf, isStep, kindLabel, needsOf, outputOf, runOrder, stageIndexOf, unsetOf, type ConfigValue, type FieldDef, type FlowEdge, type FlowNode } from "@/lib/flow";
 import type { Flow } from "@/lib/useFlow";
 import { Icon } from "./Icon";
+import { allowedConditions, conditionLabel, conditionTone, conditions, type Condition } from "@/lib/conditions";
 import { StepActivity, TestNotification, useStepDetail } from "./StepActivity";
 import { KindTile } from "./StepNode";
 
@@ -117,7 +118,7 @@ function Field({ field, value, missing, onChange }: { field: FieldDef; value: Co
 }
 
 /** One connection: the other step (click to go to it), a failure tag, and unlink */
-function ConnectionRow({ edge, other, direction, carries, onGo, onRemove }: { edge: FlowEdge; other: FlowNode | undefined; direction: "from" | "to"; /** The data this connection delivers */ carries: string; onGo: () => void; onRemove: () => void }) {
+function ConnectionRow({ edge, other, direction, carries, onGo, onRemove, onWhen, allowed }: { edge: FlowEdge; other: FlowNode | undefined; direction: "from" | "to"; /** The data this connection delivers */ carries: string; onGo: () => void; onRemove: () => void; /** Given for a connection leaving this step: changes when it fires */ onWhen?: (c: Condition) => void; /** The conditions this connection may use */ allowed?: Condition[] }) {
   const title = other?.title ?? "Unknown step";
   return (
     <li className="conn-row">
@@ -132,7 +133,17 @@ function ConnectionRow({ edge, other, direction, carries, onGo, onRemove }: { ed
       >
         {title}
       </Button>
-      {edge.port === "fail" && <Badge tone="danger">On failure</Badge>}
+      {onWhen ? (
+        <Select
+          size="sm"
+          aria-label={`When “${title}” runs`}
+          options={conditions.filter((c) => (allowed ?? []).includes(c.value) || c.value === edge.port).map((c) => ({ value: c.value, label: c.label, description: c.hint }))}
+          value={edge.port}
+          onChange={(c) => onWhen(c as Condition)}
+        />
+      ) : (
+        edge.port !== "out" && <Badge tone={conditionTone(edge.port)}>{conditionLabel(edge.port)}</Badge>
+      )}
       {carries && <span className="conn-row__type mono small muted" title="The data this connection hands over">{carries}</span>}
       <IconButton variant="ghost" size="sm" icon={XIcon} label={`Remove the connection ${direction} ${title}`} onClick={onRemove} />
     </li>
@@ -243,7 +254,7 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
                 <ConnectionRow key={e.id} edge={e} direction="from" carries={carryText(e)} other={byId.get(e.from)} onGo={() => flow.select(e.from)} onRemove={() => flow.disconnect(e.id)} />
               ))}
               {outgoing.map((e) => (
-                <ConnectionRow key={e.id} edge={e} direction="to" carries={carryText(e)} other={byId.get(e.to)} onGo={() => flow.select(e.to)} onRemove={() => flow.disconnect(e.id)} />
+                <ConnectionRow key={e.id} edge={e} direction="to" carries={carryText(e)} other={byId.get(e.to)} onGo={() => flow.select(e.to)} onRemove={() => flow.disconnect(e.id)} onWhen={allowedConditions(node).length > 1 ? (c) => flow.setCondition(e.id, c) : undefined} allowed={allowedConditions(node)} />
               ))}
             </ul>
           )}

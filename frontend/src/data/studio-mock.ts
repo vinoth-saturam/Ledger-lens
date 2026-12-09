@@ -324,8 +324,9 @@ export type FlowNode = {
   off?: boolean;
 };
 
-/** "fail" is the exception path out of a check */
-export type FlowEdge = { id: string; from: string; to: string; port: "out" | "fail" };
+/** When the connection fires: "out" on success, "fail" on failure (the exception path), "done" on completion, and
+ *  "yes" / "no" after a block that answers a question (an output called passed). See src/lib/conditions.ts */
+export type FlowEdge = { id: string; from: string; to: string; port: "out" | "fail" | "done" | "yes" | "no" };
 
 export type Graph = { nodes: FlowNode[]; edges: FlowEdge[] };
 

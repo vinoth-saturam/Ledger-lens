@@ -14,6 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import yaml
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -56,6 +57,38 @@ STEP_INFO = {
     "rollback": ("file", "Record how to undo"),
     "outcomes": ("track", "Update the ledger"),
 }
+
+
+def layers() -> dict[str, Any]:
+    """blocks/layers.yaml: which blocks work anywhere (core), for one business area, or for one subject area."""
+    found = yaml.safe_load((ROOT / "blocks" / "layers.yaml").read_text("utf-8"))
+    return {k: found.get(k) or {} for k in ("core", "area", "subject")} | {
+        "core": list(found.get("core") or [])
+    }
+
+
+def core_blocks() -> list[dict[str, Any]]:
+    """The blocks that work in any use case, with what the Studio shows: manifest, ports and settings."""
+    found = []
+    for name in layers()["core"]:
+        manifest = load_block(ROOT / "blocks", name).manifest
+        found.append(
+            {
+                "block": manifest.name,
+                "version": manifest.version,
+                "description": manifest.description,
+                "use_when": manifest.use_when,
+                "not_for": manifest.not_for,
+                "inputs": [p.model_dump() for p in manifest.inputs],
+                "outputs": [p.model_dump() for p in manifest.outputs],
+                "writes": manifest.writes,
+                "settings": [
+                    {"key": k, "description": v.description, "default": v.default}
+                    for k, v in manifest.settings.items()
+                ],
+            }
+        )
+    return found
 
 
 def usecase(config: Config) -> UseCase:

@@ -21,7 +21,9 @@ import { ANCHOR_Y, CARD_TOP, COL_W, NODE_W, defOf, isStep, needsOf, snap, stageI
 import { blockTypes } from "@/data/studio-mock";
 import { useScope } from "@/lib/intake";
 import { canConnect } from "@/lib/ports";
-import { areaOf, kindOf, kinds, templates, type Template } from "@/data/taxonomy";
+import { allowedConditions, conditionLabel, conditionTone, conditions } from "@/lib/conditions";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { areaOf, kindOf, templates, type Template } from "@/data/taxonomy";
 import { Popover } from "@/components/ui/popover";
 import { Icon } from "./Icon";
 import type { Flow } from "@/lib/useFlow";
@@ -550,7 +552,7 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
   const linkedIn = new Set([...edges.filter(({ geo, to }) => geo.end[0] === to.x).map(({ to }) => to.id), ...unlinked.map((n) => n.id)]);
   const linkedOut = new Set(edges.filter(({ geo, from }) => geo.start[0] === from.x + NODE_W).map(({ from }) => from.id));
   const cls = (edge: FlowEdge, active: boolean) =>
-    ["flow-edge", edge.port === "fail" && "flow-edge--fail", active && "flow-edge--active"].filter(Boolean).join(" ");
+    ["flow-edge", edge.port === "fail" && "flow-edge--fail", edge.port === "done" && "flow-edge--done", edge.port === "yes" && "flow-edge--yes", edge.port === "no" && "flow-edge--no", active && "flow-edge--active"].filter(Boolean).join(" ");
   const picked = edges.find((x) => x.edge.id === edgeSel);
 
   const steps = graph.nodes.filter(isStep);
@@ -618,15 +620,22 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
           </svg>
 
           {edges
-            .filter(({ edge }) => edge.port === "fail")
+            .filter(({ edge }) => edge.port !== "out")
             .map(({ edge, geo }) => (
               <div key={edge.id} className="flow-label" style={{ transform: `translate(${geo.mid[0]}px, ${geo.mid[1]}px)` }}>
-                <Badge tone="danger">ON FAILURE</Badge>
+                <Badge tone={conditionTone(edge.port)}>{conditionLabel(edge.port).toUpperCase()}</Badge>
               </div>
             ))}
 
           {picked && (
             <div className="flow-label flow-label--action" style={{ transform: `translate(${picked.geo.mid[0]}px, ${picked.geo.mid[1]}px)` }} onPointerDown={(e) => e.stopPropagation()}>
+              <SegmentedControl
+                size="sm"
+                aria-label={`When “${picked.to.title}” runs after “${picked.from.title}”`}
+                value={picked.edge.port}
+                onChange={(port) => setRefusal(flowRef.current.setCondition(picked.edge.id, port) || null)}
+                options={conditions.filter((c) => allowedConditions(picked.from).includes(c.value)).map((c) => ({ value: c.value, label: c.short }))}
+              />
               <IconButton
                 variant="secondary"
                 size="sm"
@@ -870,13 +879,15 @@ function Minimap({ nodes, heights, selected, view, size, onCenter }: {
  *  this business area's come first. Loading one replaces the canvas; ⌘Z brings the old flow back */
 function TemplatesMenu({ onPick }: { onPick: (t: Template) => void }) {
   const [open, setOpen] = useState(false);
-  const { kind, area } = useScope();
-  const score = (t: Template) => (t.area === area?.id ? 1 : 0);
+  const { area, subjects } = useScope();
+  const subject = subjects[0];
   const stepCount = (t: Template) => t.steps.filter((s) => !["trigger", "exception"].includes(blockTypes[s.type]?.kind ?? "")).length;
-  // This kind's group first, then the other kinds in their usual order
-  const groups = [kind.id, ...kinds.map((k) => k.id).filter((id) => id !== kind.id)]
-    .map((id) => ({ kind: kindOf(id), items: templates.filter((t) => t.kind === id).sort((a, b) => score(b) - score(a)) }))
-    .filter((g) => g.items.length);
+  // What suits the use case first: the subject area picked, then the business area's other subject areas, then the rest
+  const groups = [
+    { id: "subject", title: subject ? `For ${subject.name}` : "", note: "Your subject area", items: subject ? templates.filter((t) => t.area === area?.id && t.subjectAreas.includes(subject.id)) : [] },
+    { id: "area", title: area ? `Other ${area.name} subject areas` : "", note: "", items: templates.filter((t) => t.area === area?.id && !(subject && t.subjectAreas.includes(subject.id))) },
+    { id: "other", title: "Other business areas", note: "", items: templates.filter((t) => t.area !== area?.id) },
+  ].filter((g) => g.items.length);
   const row = (t: Template) => {
     const k = kindOf(t.kind);
     const mine = t.area === area?.id;
@@ -922,10 +933,10 @@ function TemplatesMenu({ onPick }: { onPick: (t: Template) => void }) {
             </span>
           </div>
           {groups.map((g) => (
-            <section key={g.kind.id} className="templates__section" aria-label={g.kind.title}>
+            <section key={g.id} className="templates__section" aria-label={g.title}>
               <h3 className="eyebrow templates__group">
-                {g.kind.title}
-                {g.kind.id === kind.id && <span className="templates__yours">Your kind</span>}
+                {g.title}
+                {g.note && <span className="templates__yours">{g.note}</span>}
               </h3>
               <ul className="templates__list">{g.items.map(row)}</ul>
             </section>

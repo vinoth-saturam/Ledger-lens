@@ -38,6 +38,7 @@ from service.models import (  # noqa: E402
     RunCompliance,
     RunFinding,
     RunSalesLift,
+    RunStep,
     UseCase,
 )
 from usecase.run import run_usecase  # noqa: E402
@@ -130,13 +131,24 @@ def test_the_canvas_is_the_real_pipeline(world: dict[str, Any]) -> None:
     assert "INR 200,000" in catalog["intake"]["changeLimit"]
 
 
+def test_core_blocks_are_offered_to_any_flow(world: dict[str, Any]) -> None:
+    """blocks/layers.yaml's core blocks reach the Studio as block types the shipped flow does not use."""
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    assert catalog["coreTypes"] == ["core-notify_email", "core-check_condition"]
+    block = catalog["blockTypes"]["core-notify_email"]
+    assert {f["key"] for f in block["fields"]} >= {"recipients", "when", "subject"}
+    assert catalog["inputs"]["core-notify_email"] == {}  # connects after any step
+    assert "core-notify_email" not in {n["type"] for n in catalog["graph"]["nodes"]}
+
+
 def test_blocks_carry_the_types_typed_connections_check(world: dict[str, Any]) -> None:
     """The canvas connects two steps only if the data fits, so each block's manifest ports
     must reach it, and the shipped flow must be wirable by that rule."""
     catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
     inputs, outputs = catalog["inputs"], catalog["outputs"]
     pipeline = [t for t in catalog["blockTypes"] if t.startswith("sg-")]
-    assert set(inputs) == set(outputs) == set(pipeline) - {catalog["queueType"]}
+    core = set(catalog["coreTypes"])
+    assert set(inputs) == set(outputs) == set(pipeline) - {catalog["queueType"]} | core
     assert inputs["sg-match"]["agreements"][0] == "list[EffectiveTerms]"
     assert inputs["sg-load"] == {}  # reads tables, takes nothing from other steps
 
@@ -743,3 +755,130 @@ def test_the_stored_use_case_survives_the_upgrade(tmp_path: Path) -> None:
         kept = db.scalars(select(UseCase)).one()
         assert kept.spec == spec and kept.version == 7 and kept.live_enabled
         assert kept.name == "Kept" and kept.owner == "Finance"
+
+
+def test_connections_fire_on_success_failure_or_completion() -> None:
+    """Like Azure Data Factory's activity dependencies: the saved flow keeps one condition per connection."""
+    nodes = [{"id": "t", "type": "trigger"}, {"id": "a", "type": "sg-load"}]
+
+    def problems(*edges: dict[str, str]) -> list[str]:
+        return studio.edge_problems({"nodes": nodes, "edges": list(edges)})
+
+    assert problems({"from": "a", "to": "t", "port": "fail"}) == []
+    assert problems({"from": "a", "to": "t", "port": "done"}) == []
+    assert problems({"from": "a", "to": "t"}) == []  # no port: on success
+    assert "use one of" in problems({"from": "a", "to": "t", "port": "later"})[0]
+    assert "trigger" in problems({"from": "t", "to": "a", "port": "done"})[0]
+    assert problems({"from": "t", "to": "a", "port": "out"}) == []
+
+
+def with_notice(
+    spec: dict[str, Any], after: str, port: str, **config: Any
+) -> dict[str, Any]:
+    """The saved flow with an Email notify card placed after a step, firing on `port`."""
+    graph: dict[str, Any] = spec["graph"]
+    model = next(n for n in graph["nodes"] if n["id"] == after)
+    node = {
+        **model,
+        "id": f"core-notify_email-{port}",
+        "type": "core-notify_email",
+        "title": "Email notify",
+        "x": model["x"] + 40,
+        "y": model["y"] + 300,
+        "config": config,
+    }
+    graph["nodes"].append(node)
+    graph["edges"].append(
+        {"id": f"e-{node['id']}", "from": after, "to": node["id"], "port": port}
+    )
+    return graph
+
+
+def test_the_canvas_is_what_runs(world: dict[str, Any]) -> None:
+    """A core card placed on the canvas runs after the step it follows, on the condition drawn."""
+    admin = world["admin"]
+    spec = new_use_case(world, 108)
+    ident = spec["id"]
+    # one card on success of the last step, one on failure of the first: only the first runs
+    with_notice(spec, "outcomes", "out", recipients=["a@example.com"], when="always")
+    graph = with_notice(spec, "load", "fail", recipients=["a@example.com"])
+    change(admin, ident, graph=graph)
+    ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    with world["app"].state.sessions() as db:
+        run = db.scalars(
+            select(Run).where(Run.use_case_id == ident).order_by(Run.id.desc())
+        ).first()
+        assert run is not None and run.status == "ok", (run.errors, run.log[-1500:])
+        steps = {
+            s.step_id: s
+            for s in db.scalars(select(RunStep).where(RunStep.run_id == run.id))
+        }
+    assert steps["core-notify_email-out"].status == "ok"
+    assert steps["core-notify_email-out"].block == "notify_email"
+    assert "would write" in " ".join(steps["core-notify_email-out"].notes)
+    assert steps["core-notify_email-fail"].status == "skipped"
+    # the pipeline itself ran as before
+    assert steps["outcomes"].status == "ok" and steps["load"].status == "ok"
+
+
+def test_a_card_not_reached_from_the_trigger_does_not_run(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    spec = new_use_case(world, 109)
+    ident = spec["id"]
+    graph = with_notice(spec, "outcomes", "out", recipients=["a@example.com"])
+    graph["edges"] = [e for e in graph["edges"] if e["to"] != "core-notify_email-out"]
+    change(admin, ident, graph=graph)
+    ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    with world["app"].state.sessions() as db:
+        run = db.scalars(
+            select(Run).where(Run.use_case_id == ident).order_by(Run.id.desc())
+        ).first()
+        assert run is not None
+        ran = {
+            s.step_id
+            for s in db.scalars(select(RunStep).where(RunStep.run_id == run.id))
+        }
+        assert "core-notify_email-out" not in ran and "outcomes" in ran
+
+
+def test_every_subject_areas_starter_flow_can_be_wired(world: dict[str, Any]) -> None:
+    """The Studio offers one starter flow per subject area: its steps and the steps that
+    must run before them. Each must be wirable by the typed-connection rule."""
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    inputs, outputs = catalog["inputs"], catalog["outputs"]
+    node_type = {n["id"]: n["type"] for n in catalog["graph"]["nodes"]}
+    after = {
+        e["from"]: e["to"] for e in catalog["graph"]["edges"] if e["to"] != "queue"
+    }
+    order, at = [], after["trigger"]
+    while at:
+        order.append(node_type[at])
+        at = after.get(at, "")
+    only_later = {
+        ("sg-rules", "store_overrides"),
+        ("sg-rules", "handoffs"),
+        ("sg-rules", "resolved"),
+    }
+    seen = 0
+    for area in catalog["areas"]:
+        for subject in area["subjects"]:
+            wanted = {b["id"] for b in subject["blocks"] + subject["needs"]}
+            steps = [t for t in order if t in wanted]
+            assert steps, f"{subject['id']} has no steps"
+            for i, step in enumerate(steps):
+                before = [p for t in steps[:i] for p in outputs[t].items()]
+                for name, (kind, _) in inputs[step].items():
+                    if (step, name) in only_later:
+                        continue
+                    fits = any(
+                        (k == kind and any(c.isupper() for c in k))
+                        or (n == name and k.split("[")[0] == kind.split("[")[0])
+                        for n, (k, _) in before
+                    )
+                    assert fits, (
+                        f"{subject['id']}: {step} takes {name}: {kind}, nothing before it supplies it"
+                    )
+            seen += 1
+    assert seen >= 2

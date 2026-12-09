@@ -2,6 +2,7 @@
  * The flow's logic: canvas geometry, readiness, run order, a step's output, and how each kind of step is labelled.
  * The data itself is in src/data/studio-mock.ts.
  */
+import { conditionRank } from "./conditions";
 import {
   blockTypes,
   connections,
@@ -78,7 +79,7 @@ export function runOrder(graph: Graph): FlowNode[] {
     out.push(n);
     graph.edges
       .filter((e) => e.from === id)
-      .sort((a, b) => (a.port === b.port ? 0 : a.port === "out" ? -1 : 1))
+      .sort((a, b) => conditionRank(a.port) - conditionRank(b.port))
       .forEach((e) => visit(e.to));
   };
   graph.nodes.filter((n) => defOf(n).kind === "trigger").forEach((n) => visit(n.id));

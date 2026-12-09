@@ -31,6 +31,8 @@ const byType: Record<string, string> = {
   deliver: "Sends the finished report to the recipients, once every check before it has passed.",
   flag: "Sends a short notification by email or Teams when the run has something to report.",
   dashboard: "Publishes the results to a live dashboard that updates after each run.",
+  "core-notify_email": "Writes an email to the outbox when it is told to (always, only with records, or only on failure). It never sends: the platform does, to an allow-list. Works in any flow: connect it after a step and choose when it fires (on success, on failure or on completion). It takes the step's records and summary, and on a failure the error, from the step before it.",
+  "core-check_condition": "Answers a yes or no question about a figure or a list of records (how many, their total, the largest) and hands on the answer. Connect the steps that follow as If true and If false.",
   outbox: "Writes the approved change to the target system – as a dry run first, and never without an approval before it.",
 };
 
