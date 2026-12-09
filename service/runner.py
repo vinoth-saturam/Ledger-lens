@@ -255,7 +255,10 @@ class Runner:
             run.current_step = spec["steps"][0]["id"]
             run.settings_used = overrides
             # What the app fills in for the insight steps: areas, saved model draft, decisions
-            filled = insights.run_settings(db, dataset, force_agent=force_agent)
+            scope = insights.canvas_scope(use_case.spec if use_case else None)
+            filled = insights.run_settings(
+                db, dataset, force_agent=force_agent, scope=scope
+            )
             step_now = {x["id"] for x in spec["steps"]}
             overrides = {
                 **overrides,
@@ -331,7 +334,7 @@ class Runner:
             assert dataset is not None
             ingest(db, self.config, run, dataset, source, result, partial=partial)
             save_kpis(db, run.id, tables)
-            made = insights.persist(db, run, dataset, result.outputs)
+            made = insights.persist(db, run, dataset, result.outputs, scope)
             if made["semantic"] or made["proposed"] or made["computed"]:
                 lines.append(
                     f"Insights: semantic layer {'saved' if made['semantic'] else 'not built'}, "

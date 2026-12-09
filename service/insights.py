@@ -291,8 +291,30 @@ def create_subject_area(
     return row
 
 
-def area_scopes(db: Session) -> list[dict[str, Any]]:
-    """What the semantic layer and the KPI proposals are told to serve."""
+Scope = tuple[str, list[str]]
+
+
+def canvas_scope(spec: dict[str, Any] | None) -> Scope | None:
+    """The Business Area and Subject Area(s) the canvas stands for: what the semantic layer and the
+    KPI proposals serve. None (every area) when the use case names none."""
+    if not spec or not spec.get("area"):
+        return None
+    return str(spec["area"]), [str(s) for s in spec.get("subjects") or []]
+
+
+def _in_scope(ba: BusinessArea, sa: SubjectArea, scope: Scope | None) -> bool:
+    if scope is None:
+        return True
+    area, subjects = scope
+    if ba.key != area:
+        return False
+    # The ones picked on the canvas, and the ones a person added to this Business Area
+    return not subjects or sa.key in subjects or not sa.builtin
+
+
+def area_scopes(db: Session, scope: Scope | None = None) -> list[dict[str, Any]]:
+    """What the semantic layer and the KPI proposals are told to serve: the canvas's Business Area
+    and Subject Area(s), or every area when `scope` is None or names nothing that exists."""
     found = []
     for ba in db.scalars(select(BusinessArea).order_by(BusinessArea.id)):
         for sa in db.scalars(
@@ -300,6 +322,8 @@ def area_scopes(db: Session) -> list[dict[str, Any]]:
             .where(SubjectArea.business_area_id == ba.id)
             .order_by(SubjectArea.id)
         ):
+            if not _in_scope(ba, sa, scope):
+                continue
             found.append(
                 {
                     "business_area": ba.name,
@@ -308,8 +332,11 @@ def area_scopes(db: Session) -> list[dict[str, Any]]:
                     "problem": sa.problem,
                     "tables": list(sa.tables),
                     "user": ba.user_label,
+                    "key": f"{ba.key}/{sa.key}",
                 }
             )
+    if not found and scope is not None:
+        return area_scopes(db, None)
     return found
 
 
@@ -355,7 +382,11 @@ def kpi_json(row: KpiProposalRow) -> str:
 
 
 def run_settings(
-    db: Session, dataset: Dataset, *, force_agent: bool = False
+    db: Session,
+    dataset: Dataset,
+    *,
+    force_agent: bool = False,
+    scope: Scope | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Settings the insight steps get from the database for one run."""
     kpis = list(
@@ -363,7 +394,10 @@ def run_settings(
             select(KpiProposalRow).where(KpiProposalRow.dataset_id == dataset.id)
         )
     )
-    areas = [json.dumps(a) for a in area_scopes(db)]
+    areas = [
+        json.dumps({k: v for k, v in a.items() if k != "key"})
+        for a in area_scopes(db, scope)
+    ]
     saved = latest_semantic(db, dataset.id)
     draft = saved.draft if saved is not None else {}
     return {
@@ -385,7 +419,11 @@ def run_settings(
 
 
 def persist(
-    db: Session, run: Run, dataset: Dataset, outputs: dict[str, Any]
+    db: Session,
+    run: Run,
+    dataset: Dataset,
+    outputs: dict[str, Any],
+    scope: Scope | None = None,
 ) -> dict[str, int]:
     """Keep the semantic layer and the KPI proposals a run produced, and the values of the
     approved KPIs it computed."""
@@ -419,14 +457,16 @@ def persist(
     if prop is not None:
         # The suggestions are this run's list: earlier ones nobody decided on are replaced, not piled up.
         # A KPI that was approved or turned down is a decision and stays.
+        # Only inside what this run served: another canvas's suggestions are not its to replace.
         now = {p.id for p in prop.proposals}
+        served = {a["key"] for a in area_scopes(db, scope)}
         for old in db.scalars(
             select(KpiProposalRow).where(
                 KpiProposalRow.dataset_id == dataset.id,
                 KpiProposalRow.status == "proposed",
             )
         ):
-            if old.kpi_id not in now:
+            if old.kpi_id not in now and old.area_key in served:
                 db.delete(old)
         for p in prop.proposals:
             row = db.scalar(

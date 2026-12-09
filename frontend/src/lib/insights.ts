@@ -49,6 +49,8 @@ export type AreaTree = {
   subjects: { key: string; name: string; problem: string; tables: string[]; builtin: boolean }[];
 }[];
 
+export type AreaCoverage = { business_area: string; subject_area: string; entities: string[]; missing_tables: string[]; gaps: string[] };
+
 export type StepExplanation = {
   step: string;
   title: string;
@@ -71,7 +73,7 @@ export const insightsApi = {
   decide: (id: string, action: "approve" | "reject" | "reopen", note: string) =>
     api<Kpi>(`/insights/kpis/${encodeURIComponent(id)}/decision`, "POST", { action, note }),
   suggest: (useCase?: number) => api<{ runId: number }>(`/insights/suggest${useCase ? `?useCase=${useCase}` : ""}`, "POST"),
-  semantic: () => api<{ model: { gaps?: unknown; coverage?: unknown } | null; source?: string }>("/insights/semantic"),
+  semantic: () => api<{ model: { coverage?: AreaCoverage[] } | null; source?: string }>("/insights/semantic"),
   areas: () => api<{ areas: AreaTree }>("/insights/areas"),
   tables: () => api<{ tables: { name: string; description?: string }[] }>("/insights/tables"),
   newArea: (name: string, description: string) => api<{ key: string }>("/insights/areas", "POST", { name, description, user: "" }),

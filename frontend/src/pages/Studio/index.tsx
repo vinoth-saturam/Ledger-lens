@@ -19,6 +19,7 @@ import { LibraryPanel, type UseCase } from "@/components/studio/LibraryPanel";
 import { RunPanel, type RunTab } from "@/components/studio/RunPanel";
 import { PropertiesPanel } from "@/components/studio/PropertiesPanel";
 import { TopBar, type Mode } from "@/components/studio/TopBar";
+import { ApprovedKpis } from "@/components/studio/ApprovedKpis";
 import { ReportHub } from "@/components/studio/ReportHub";
 import { ReportView } from "@/components/studio/ReportView";
 import { RunsView } from "@/components/studio/RunsView";
@@ -37,7 +38,8 @@ import { needInputText, needsOf, runOrder } from "@/lib/flow";
 import { useFlow } from "@/lib/useFlow";
 import { ScopeContext, kpisOf, scopeOf, templateGraph } from "@/lib/intake";
 import { flush, setSpec, useUseCase, type Spec } from "@/lib/spec";
-import type { Template } from "@/data/taxonomy";
+import { allSubjectAreas, type Template } from "@/data/taxonomy";
+import { ownArea, ownSubject } from "@/lib/catalog";
 import { useTestRuns } from "@/lib/useTestRuns";
 
 /** Panel widths in px (library includes its 48px rail), as % of the row the first time the screen opens.
@@ -402,7 +404,7 @@ function Studio({ spec }: { spec: Spec }) {
       ) : place === "configure" ? (
         page(<ConfigureView />)
       ) : mode === "report" ? (
-        page(<ReportHub useCase={spec.id} subjects={spec.subjects} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} />} />)
+        page(<ReportHub useCase={spec.id} subjects={spec.subjects} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} approved={<ApprovedKpis areaKey={`${ownArea()}/${ownSubject()}`} name={allSubjectAreas.find((s) => s.id === ownSubject())?.name ?? "this Subject Area"} />} />} />)
       ) : mode === "runs" ? (
         page(
           <RunsView

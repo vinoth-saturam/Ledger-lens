@@ -27,7 +27,7 @@ import { Icon } from "./Icon";
 import { allowedConditions, conditionLabel, conditionTone, conditions, type Condition } from "@/lib/conditions";
 import { StepActivity, TestNotification, useStepDetail } from "./StepActivity";
 import { KindTile } from "./StepNode";
-import { INSIGHT_STEPS, KpiSuggestions, WhatHappens } from "./InsightSections";
+import { INSIGHT_STEPS, KpiSuggestions, SemanticScope, WhatHappens } from "./InsightSections";
 
 /** A side panel's header: the thing's icon on a tile, its name and a quiet line, then actions */
 export function PanelHead({ icon, tile, title, subtitle, actions }: { icon: IconData; tile?: ReactNode; title: string; subtitle?: ReactNode; actions?: ReactNode }) {
@@ -237,7 +237,8 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
         {kindOfNodeIs(node, "trigger") && <TestNotification />}
         {stepId && <StepActivity stepId={stepId} detail={detail} blocked={cannotRun} />}
         {stepId && <WhatHappens stepId={stepId} />}
-        {stepId && INSIGHT_STEPS.has(stepId) && <KpiSuggestions />}
+        {stepId === "semantic" && <SemanticScope />}
+        {stepId && INSIGHT_STEPS.has(stepId) && <KpiSuggestions only={stepId === "approved" ? "approved" : undefined} />}
 
         <PanelSection title="About this step">
           <TextField size="sm" label="Display name" value={node.title} onChange={(e) => flow.update(node.id, { title: e.target.value })} />

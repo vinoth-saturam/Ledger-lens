@@ -13,7 +13,8 @@ import { CodeBlock } from "@/components/ui/code-block";
 import { TextArea } from "@/components/ui/text-area";
 import { TextField } from "@/components/ui/text-field";
 import { ApiError, activity, onActivity } from "@/lib/backend";
-import { insightsApi, type AreaTree, type InsightStatus, type Kpi, type KpiDetail, type StepExplanation } from "@/lib/insights";
+import { allSubjectAreas, areaOf } from "@/data/taxonomy";
+import { insightsApi, type AreaCoverage, type AreaTree, type InsightStatus, type Kpi, type KpiDetail, type StepExplanation } from "@/lib/insights";
 import { useUseCase } from "@/lib/spec";
 import { Icon } from "./Icon";
 import { PlusIcon } from "@/lib/icons";
@@ -223,8 +224,48 @@ export function AddSubjectArea({ areaKey, onDone }: { areaKey: string; onDone: (
   );
 }
 
+/** The "Build the semantic layer" step: the Business Area and Subject Area(s) it serves, and what it found for each */
+export function SemanticScope() {
+  const spec = useUseCase().spec;
+  const [coverage, setCoverage] = useState<AreaCoverage[]>([]);
+  const [source, setSource] = useState("");
+  const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}`);
+  useEffect(() => {
+    insightsApi.semantic().then(
+      (r) => {
+        setCoverage(r.model?.coverage ?? []);
+        setSource(r.source ?? "");
+      },
+      () => setCoverage([]),
+    );
+  }, [stamp]);
+  const area = areaOf(spec?.area);
+  const picked = (spec?.subjects ?? []).map((id) => allSubjectAreas.find((a) => a.id === id)?.name).filter(Boolean);
+  // Only this canvas's Business Area and Subject Area(s): what an earlier build said about other areas is not shown
+  const mine = coverage.filter((c) => (!area || c.business_area === area.name) && (!picked.length || picked.includes(c.subject_area)));
+  return (
+    <PanelSection title="Serves" aside={source && <span className="muted small">{source === "model" ? "model-defined" : "rules"}</span>}>
+      <p className="small">
+        <strong>{area?.name ?? "Every Business Area"}</strong>
+        {picked.length > 0 && <> · {picked.join(", ")}</>}
+      </p>
+      <p className="muted small">The semantic layer is built for this Business Area / Subject Area, and “Propose KPIs” only suggests KPIs for them. Change the Subject Area on the canvas and the next run follows it.</p>
+      {mine.length === 0 && <p className="muted small">Not built for this Subject Area yet: run the flow.</p>}
+      {mine.map((c) => (
+        <div key={`${c.business_area}/${c.subject_area}`} style={{ marginBottom: 6 }}>
+          <p className="small" style={{ fontWeight: 600, margin: 0 }}>{c.business_area} / {c.subject_area}</p>
+          <p className="muted small" style={{ margin: 0 }}>{c.entities.length} table{c.entities.length === 1 ? "" : "s"}: {c.entities.join(", ") || "none"}</p>
+          {c.missing_tables.length > 0 && <p className="small" style={{ margin: 0 }}>Missing: {c.missing_tables.join(", ")}</p>}
+          {c.gaps.map((g) => <p key={g} className="muted small" style={{ margin: 0 }}>Gap: {g}</p>)}
+        </div>
+      ))}
+    </PanelSection>
+  );
+}
+
 /** The KPI boxes for the semantic layer's suggestions */
-export function KpiSuggestions() {
+/** What the KPI step shows: "Propose KPIs" lists every suggestion to review; "Compute approved KPIs" lists only the approved ones */
+export function KpiSuggestions({ only }: { only?: "approved" }) {
   const [kpis, setKpis] = useState<Kpi[]>([]);
   const [status, setStatus] = useState<InsightStatus | null>(null);
   const [message, setMessage] = useState("");
@@ -236,12 +277,39 @@ export function KpiSuggestions() {
   // Read again whenever a run ends, so the list is what the service holds now, not what it held when this opened
   const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}`);
   useEffect(load, [load, stamp]);
-  const groups = [...new Set(kpis.map((k) => k.subjectArea || k.businessArea))].map((name) => ({ name, items: kpis.filter((k) => (k.subjectArea || k.businessArea) === name) }));
+  // The canvas's own Business Area and Subject Area(s) (and the ones added to that Business Area by hand)
+  const spec = useUseCase().spec;
+  const inScope = (k: Kpi) => {
+    if (!spec?.area) return true;
+    const [area, subject] = k.areaKey.split("/");
+    const builtin = allSubjectAreas.some((a) => a.id === subject);
+    return area === spec.area && (!spec.subjects.length || spec.subjects.includes(subject) || !builtin);
+  };
+  const scoped = kpis.filter(inScope);
+  const shownKpis = only === "approved" ? scoped.filter((k) => k.status === "approved") : scoped;
+  const groups = [...new Set(shownKpis.map((k) => k.subjectArea || k.businessArea))].map((name) => ({ name, items: shownKpis.filter((k) => (k.subjectArea || k.businessArea) === name) }));
   const suggest = () => {
     setMessage("");
     insightsApi.suggest(useCase ?? undefined).then(() => setMessage("Started: the pipeline runs up to the proposals, then refresh."), (e) => setMessage(say(e)));
   };
-  const counts = status?.kpis;
+  const counts = { proposed: scoped.filter((k) => k.status === "proposed").length, approved: scoped.filter((k) => k.status === "approved").length };
+  if (only === "approved")
+    return (
+      <PanelSection title="Approved KPIs" aside={counts && <span className="muted small">{counts.approved} approved</span>}>
+        <p className="muted small">The only KPIs this step computes. Review and approve the rest in “Propose KPIs”.</p>
+        {shownKpis.length === 0 && <p className="small">Nothing approved yet.</p>}
+        {groups.map((g) => (
+          <details key={g.name} open style={{ marginBottom: 6 }}>
+            <summary className="small" style={{ cursor: "pointer", fontWeight: 600 }}>
+              {g.name} <span className="muted">({g.items.length})</span>
+            </summary>
+            <ul style={{ padding: 0, margin: "6px 0 0" }}>
+              {g.items.map((k) => <KpiCard key={k.id} kpi={k} onChanged={load} />)}
+            </ul>
+          </details>
+        ))}
+      </PanelSection>
+    );
   return (
     <PanelSection title="KPI suggestions" aside={counts && <span className="muted small">{counts.proposed} to review · {counts.approved} approved</span>}>
       {status && (
@@ -250,7 +318,9 @@ export function KpiSuggestions() {
           {status.semantic ? ` · semantic layer: ${status.semantic.entities} tables, ${status.semantic.measures} measures (${status.semantic.source})` : " · no semantic layer yet"}
         </p>
       )}
-      <p className="muted small">Only approved KPIs are computed, in the next run. Approving never changes a finding, an amount or a filing.</p>
+      <p className="muted small">
+        Suggested for this canvas: {[areaOf(spec?.area)?.name, ...(spec?.subjects ?? []).map((id) => allSubjectAreas.find((a) => a.id === id)?.name)].filter(Boolean).join(" / ") || "every area"}. Only approved KPIs are computed, in the next run. Approving never changes a finding, an amount or a filing.
+      </p>
       {kpis.length === 0 && <p className="small">No suggestions yet. Run the flow, or press Suggest KPIs.</p>}
       {groups.map((g) => (
         <details key={g.name} open style={{ marginBottom: 6 }}>
@@ -271,4 +341,4 @@ export function KpiSuggestions() {
   );
 }
 
-export const INSIGHT_STEPS = new Set(["semantic", "proposals", "approved"]);
+export const INSIGHT_STEPS = new Set(["proposals", "approved"]);

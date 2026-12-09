@@ -8,7 +8,7 @@
  * Switch, Button, ChangeSummary, DecisionInbox): a header with the period and Export; KPI cards that are tabs and
  * pick what the one trend chart shows; the chart with Area or Bars and a comparison; then the top lists.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -92,7 +92,7 @@ function csvOf(r: Report) {
 }
 
 
-export function ReportView({ spec, graph, live, onShowStep }: { spec: Spec; graph: Graph; live: boolean; onShowStep: (id: string) => void }) {
+export function ReportView({ spec, graph, live, onShowStep, approved }: { spec: Spec; graph: Graph; live: boolean; onShowStep: (id: string) => void; /** The KPIs approved on the canvas for this Subject Area */ approved?: ReactNode }) {
   const [period, setPeriod] = useState<Period>("week");
   const [compare, setCompare] = useState(true);
   const [focus, setFocus] = useState<string | null>(null);
@@ -373,6 +373,7 @@ export function ReportView({ spec, graph, live, onShowStep }: { spec: Spec; grap
             </Card>
           </div>
         </section>
+        {approved}
       </div>
     </ScrollArea>
   );
