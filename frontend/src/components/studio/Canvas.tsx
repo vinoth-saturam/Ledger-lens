@@ -251,6 +251,42 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A test run follows its running steps: the view glides to the step that is running (to all of them when the flow splits
+  // and several run at once), and once nothing is left to run it shows the whole flow again
+  const runningKey = Object.entries(run).filter(([, state]) => state === "running").map(([id]) => id).sort().join("|");
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    if (runningKey) {
+      wasRunning.current = true;
+      const ids = new Set(runningKey.split("|"));
+      const on = flowRef.current.graph.nodes.filter((n) => ids.has(n.id));
+      if (!on.length) return;
+      const minX = Math.min(...on.map((n) => n.x));
+      const maxX = Math.max(...on.map((n) => n.x + NODE_W));
+      const minY = Math.min(...on.map((n) => n.y));
+      const maxY = Math.max(...on.map((n) => n.y + (heights[n.id] ?? 140)));
+      const room = { w: el.clientWidth - 96, h: el.clientHeight - 150 };
+      // At 100% when they fit; zoomed out (never below 60%) when parallel steps are far apart
+      const z = clampZ(Math.max(0.6, Math.min(1, room.w / (maxX - minX), room.h / (maxY - minY))));
+      setGlide(true);
+      setView({ z, x: el.clientWidth / 2 - ((minX + maxX) / 2) * z, y: el.clientHeight / 2 - ((minY + maxY) / 2) * z });
+      const t = window.setTimeout(() => setGlide(false), 320);
+      return () => window.clearTimeout(t);
+    }
+    if (!wasRunning.current) return;
+    // Between two steps nothing runs for a moment: only when it stays that way the run is over
+    const t = window.setTimeout(() => {
+      wasRunning.current = false;
+      setGlide(true);
+      fitRef.current();
+      window.setTimeout(() => setGlide(false), 320);
+    }, 700);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runningKey]);
+
   // A step selected from elsewhere (Back / Next, the outline) glides into view if it's not already in view
   const [glide, setGlide] = useState(false);
   /** Set when the selection came from the canvas itself (a click or a drag): then the view stays put */

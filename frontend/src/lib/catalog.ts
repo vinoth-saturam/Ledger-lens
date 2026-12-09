@@ -159,14 +159,18 @@ export function applyCatalog(c: Catalog) {
   const own = home.subjects[0].id;
   // One starter flow per subject area: the steps that make its figures and the ones that must run before them, in run
   // order, wired as the pipeline is, with an Email notify on completion (no recipients: it writes nothing until you add some)
+  const insightIds = new Set((c.insightTypes ?? []).map((t) => t.replace(/^sg-/, "")));
   const forSubject = (areaId: string, s: CatalogSubject) => {
     const want = new Set([...s.needs, ...s.blocks].map((b) => b.id));
-    const ids = order.filter((id) => want.has(`sg-${id}`));
-    const nodes = pipeline.nodes.filter((n) => ids.includes(n.id) || n.id === "queue" && ids.includes("route"));
+    const ids = order.filter((id) => want.has(`sg-${id}`) && !insightIds.has(id));
+    // The semantic layer, the KPI proposals and the approved KPIs branch off the KPI step: any flow that has it carries them
+    const insight = ids.includes("kpis") ? order.filter((id) => insightIds.has(id)) : [];
+    const nodes = pipeline.nodes.filter((n) => ids.includes(n.id) || insight.includes(n.id) || (n.id === "queue" && ids.includes("route")));
     const steps: Template["steps"] = [...(trigger ? [stepOf(trigger)] : []), ...nodes.map(stepOf)];
     const edges: Template["edges"] = [...(trigger && ids.length ? [[trigger.id, ids[0]] as [string, string]] : []), ...ids.slice(1).map((id, k): [string, string] => [ids[k], id])];
     if (ids.includes("route") && pipeline.nodes.some((n) => n.id === "queue")) edges.push(["route", "queue"]);
-    const last = nodes.filter((n) => n.id !== "queue").at(-1);
+    insight.forEach((id, k) => edges.push([k ? insight[k - 1] : "kpis", id]));
+    const last = nodes.filter((n) => n.id !== "queue" && !insight.includes(n.id)).at(-1);
     if (notify && last) {
       steps.push({ id: "notify", type: notify, column: column(last.x) + 1, y: last.y, config: { when: "always" }, title: "Email notify", description: "Tells people when the run ends" });
       edges.push([last.id, "notify", "done"]);
