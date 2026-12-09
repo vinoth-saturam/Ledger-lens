@@ -8,12 +8,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { CodeBlock } from "@/components/ui/code-block";
 import { TextArea } from "@/components/ui/text-area";
 import { TextField } from "@/components/ui/text-field";
 import { ApiError } from "@/lib/backend";
 import { insightsApi, type AreaTree, type InsightStatus, type Kpi, type KpiDetail, type StepExplanation } from "@/lib/insights";
 import { useUseCase } from "@/lib/spec";
+import { Icon } from "./Icon";
+import { PlusIcon } from "@/lib/icons";
 import { PanelSection } from "./PropertiesPanel";
 
 const tone: Record<Kpi["status"], BadgeTone> = { proposed: "info", approved: "success", rejected: "neutral" };
@@ -146,52 +149,77 @@ function KpiCard({ kpi, onChanged }: { kpi: Kpi; onChanged: () => void }) {
   );
 }
 
-function AreaCreator({ areas, onDone }: { areas: AreaTree; onDone: () => void }) {
-  const [area, setArea] = useState("");
+/** The "+" after the last Subject Area in the library: adds a Subject Area under a Business Area (or a new one) */
+export function AddSubjectArea({ areaKey, onDone }: { areaKey: string; onDone: () => void }) {
+  const NEW = "__new__";
+  const [open, setOpen] = useState(false);
+  const [areas, setAreas] = useState<AreaTree>([]);
+  const [area, setArea] = useState(areaKey);
   const [newArea, setNewArea] = useState("");
   const [name, setName] = useState("");
   const [problem, setProblem] = useState("");
-  const [tables, setTables] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) insightsApi.areas().then((r) => setAreas(r.areas), () => setAreas([]));
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    setMessage("");
+  };
   const go = async () => {
     setBusy(true);
     setMessage("");
     try {
       let key = area;
-      if (newArea.trim()) key = (await insightsApi.newArea(newArea.trim(), "")).key;
-      if (!key) throw new ApiError(0, "Pick a Business Area or name a new one");
-      const r = await insightsApi.newSubject(key, name.trim(), "", problem.trim(), tables.split(/[\s,]+/).filter(Boolean));
-      setMessage(r.next);
+      if (area === NEW) key = (await insightsApi.newArea(newArea.trim(), "")).key;
+      if (!key) throw new ApiError(0, "Pick a Business Area");
+      await insightsApi.newSubject(key, name.trim(), "", problem.trim(), []);
       setName("");
       setProblem("");
-      setTables("");
       setNewArea("");
+      setArea(key);
       onDone();
+      close();
     } catch (e) {
       setMessage(say(e));
     } finally {
       setBusy(false);
     }
   };
+  const ready = name.trim().length >= 3 && problem.trim().length >= 10 && (area !== NEW || newArea.trim().length >= 3);
   return (
-    <details>
-      <summary className="small">Add a Business / Subject Area</summary>
-      <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
-        <label className="small">Business Area
-          <select value={area} onChange={(e) => setArea(e.target.value)} style={{ width: "100%" }}>
-            <option value="">(choose)</option>
-            {areas.map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
-          </select>
-        </label>
-        <TextField size="sm" label="…or a new Business Area" value={newArea} onChange={(e) => setNewArea(e.target.value)} />
-        <TextField size="sm" label="Subject Area name" value={name} onChange={(e) => setName(e.target.value)} />
-        <TextArea label="Problem it should help solve" value={problem} onChange={(e) => setProblem(e.target.value)} minRows={2} maxRows={5} />
-        <TextField size="sm" label="Tables (e.g. clean.deductions, clean.visits)" value={tables} onChange={(e) => setTables(e.target.value)} />
-        <Button size="sm" disabled={busy || !name.trim() || !problem.trim()} onClick={go}>Add area</Button>
-        {message && <p className="muted small" role="status">{message}</p>}
-      </div>
-    </details>
+    <div className="subject-add" style={{ marginTop: 4 }}>
+      {!open ? (
+        <Button variant="ghost" size="sm" icon={<Icon icon={PlusIcon} />} onClick={() => setOpen(true)} aria-expanded={false}>
+          Add a Subject Area
+        </Button>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ready && !busy) void go();
+          }}
+          style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, border: "1px solid var(--border, #e2e8f0)", borderRadius: 10 }}
+        >
+          <Select
+            size="sm"
+            label="Business Area"
+            value={area}
+            onChange={setArea}
+            options={[...areas.map((a) => ({ value: a.key, label: a.name })), { value: NEW, label: "New Business Area…" }]}
+          />
+          {area === NEW && <TextField size="sm" label="New Business Area name" value={newArea} onChange={(e) => setNewArea(e.target.value)} />}
+          <TextField size="sm" label="Subject Area name" value={name} onChange={(e) => setName(e.target.value)} />
+          <TextArea label="Problem it should help solve" value={problem} onChange={(e) => setProblem(e.target.value)} minRows={3} maxRows={6} hint="One or two sentences: the KPI suggestions follow it." />
+          {message && <p className="small" role="alert">{message}</p>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <Button type="button" size="sm" variant="ghost" onClick={close}>Cancel</Button>
+            <Button type="submit" size="sm" disabled={!ready || busy}>Add</Button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -199,13 +227,11 @@ function AreaCreator({ areas, onDone }: { areas: AreaTree; onDone: () => void })
 export function KpiSuggestions() {
   const [kpis, setKpis] = useState<Kpi[]>([]);
   const [status, setStatus] = useState<InsightStatus | null>(null);
-  const [areas, setAreas] = useState<AreaTree>([]);
   const [message, setMessage] = useState("");
   const useCase = useUseCase().spec?.id;
   const load = useCallback(() => {
     insightsApi.kpis().then((r) => setKpis(r.kpis)).catch(() => setKpis([]));
     insightsApi.status().then(setStatus).catch(() => setStatus(null));
-    insightsApi.areas().then((r) => setAreas(r.areas)).catch(() => setAreas([]));
   }, []);
   useEffect(load, [load]);
   const suggest = () => {
@@ -231,7 +257,6 @@ export function KpiSuggestions() {
         <Button size="sm" variant="ghost" onClick={load}>Refresh</Button>
       </div>
       {message && <p className="muted small" role="status">{message}</p>}
-      <AreaCreator areas={areas} onDone={load} />
     </PanelSection>
   );
 }

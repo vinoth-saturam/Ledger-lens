@@ -7,11 +7,22 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type { SubjectArea } from "@/data/taxonomy";
 import { ChartColumnIcon } from "@/lib/icons";
 import { insightsApi, type Kpi } from "@/lib/insights";
 import { ClientReport } from "./ClientReport";
 import { TileIcon } from "./Dashboard";
+
+/** What a report needs of a Subject Area: a built-in one has client reports, one you created has a problem and tables */
+export type ReportSubject = {
+  id: string;
+  name: string;
+  areaName: string;
+  areaKey: string;
+  reports?: { id: string; title: string }[];
+  problem?: string;
+  tables?: string[];
+  own?: boolean;
+};
 
 const shown = (k: Kpi) => {
   if (k.value === null || k.value === undefined) return "–";
@@ -19,16 +30,16 @@ const shown = (k: Kpi) => {
   return k.unit && k.unit !== "count" ? `${n} ${k.unit}` : n;
 };
 
-export function SubjectReport({ subject, areaName, areaKey, useCase }: { subject: SubjectArea; areaName: string; areaKey: string; useCase: number | undefined }) {
+export function SubjectReport({ subject, useCase }: { subject: ReportSubject; useCase: number | undefined }) {
   const [kpis, setKpis] = useState<Kpi[]>([]);
   useEffect(() => {
     let live = true;
     insightsApi
       .kpis()
-      .then((r) => live && setKpis(r.kpis.filter((k) => k.areaKey === areaKey)))
+      .then((r) => live && setKpis(r.kpis.filter((k) => k.areaKey === subject.areaKey)))
       .catch(() => live && setKpis([]));
     return () => void (live = false);
-  }, [areaKey]);
+  }, [subject.areaKey]);
   const approved = kpis.filter((k) => k.status === "approved");
   const waiting = kpis.filter((k) => k.status === "proposed").length;
   return (
@@ -40,9 +51,14 @@ export function SubjectReport({ subject, areaName, areaKey, useCase }: { subject
               <TileIcon icon={ChartColumnIcon} />
               {subject.name}
             </h1>
-            <p className="muted small">{areaName} · report for this Subject Area only</p>
+            <p className="muted small">{subject.areaName} · report for this Subject Area only</p>
           </div>
         </header>
+        {subject.own && (
+          <div className="view__note" role="note">
+            <span className="small">{subject.problem}{subject.tables?.length ? ` Tables: ${subject.tables.join(", ")}.` : ""}</span>
+          </div>
+        )}
         <section className="report__section" aria-label="KPIs of this Subject Area">
           <h2 className="report__subhead">KPIs{waiting > 0 && <Badge tone="info">{`${waiting} suggested, not approved yet`}</Badge>}</h2>
           {approved.length === 0 ? (

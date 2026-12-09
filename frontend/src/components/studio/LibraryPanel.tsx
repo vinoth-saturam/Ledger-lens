@@ -7,8 +7,8 @@
  * does and how it runs, in the details at the bottom of the panel (add it from there, or double-click); drag it onto
  * the canvas to place it.
  */
-import { useRef, useState, type DragEvent, type ReactNode } from "react";
-import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ArrowRightIcon, GripIcon, PlusIcon, SearchIcon, TableIcon, XIcon } from "@/lib/icons";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, DatabaseIcon, ArrowRightIcon, GripIcon, PlusIcon, SearchIcon, TableIcon, XIcon } from "@/lib/icons";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,8 @@ import { TextField } from "@/components/ui/text-field";
 import { TextArea } from "@/components/ui/text-area";
 import { Tooltip } from "@/components/ui/tooltip";
 import { blockTypes, paletteDescription, type PaletteGroup } from "@/data/studio-mock";
+import { AddSubjectArea } from "./InsightSections";
+import { insightsApi } from "@/lib/insights";
 import { businessAreas, templates, type SubjectArea } from "@/data/taxonomy";
 import { blockInfo } from "@/lib/blockInfo";
 import { DRAG_MIME, isStep, kindLabel, needsOf, runOrder } from "@/lib/flow";
@@ -445,6 +447,14 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
   const [subjectOpen, setSubjectOpen] = useState(true);
   const panelRef = useRef<HTMLDivElement>(null);
   const q = query.trim().toLowerCase();
+  const [made, setMade] = useState<{ key: string; name: string; problem: string }[]>([]);
+  const loadMade = useCallback(() => {
+    insightsApi.areas().then(
+      (r) => setMade(r.areas.filter((a) => a.key === scope.area?.id).flatMap((a) => a.subjects.filter((s) => !s.builtin).map((s) => ({ key: s.key, name: s.name, problem: s.problem })))),
+      () => setMade([]),
+    );
+  }, [scope.area?.id]);
+  useEffect(loadMade, [loadMade]);
   const picking = !spec.subjectsPicked || !scope.subjects.length;
   const groups = scope.groups
     .map((g) => ({
@@ -600,7 +610,19 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
                       suggested={covers(a, askedKpis).length > 0}
                     />
                   ))}
+                  {made.map((m) => (
+                    <div key={m.key} className="subject" title={m.problem}>
+                      <span className="subject__main">
+                        <span className="subject__tile"><Icon icon={DatabaseIcon} size={16} /></span>
+                        <span className="subject__text">
+                          <span className="subject__name">{m.name}</span>
+                          <span className="subject__hint small">Created by you · report in Report</span>
+                        </span>
+                      </span>
+                    </div>
+                  ))}
                 </div>
+                <AddSubjectArea areaKey={scope.area?.id ?? ""} onDone={loadMade} />
               </div>
             )}
             {tab === "blocks" && !picking && (
