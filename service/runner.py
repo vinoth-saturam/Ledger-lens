@@ -31,11 +31,12 @@ from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from contract.store import Store, StoreError
-from service import audit, canvas_flow, catalog, notify, readiness
+from service import audit, canvas_flow, catalog, insights, notify, readiness
 from service import studio_state as studio
 from service.cases import add_event, outbox_dir
-from service.config import Config
+from service.config import ROOT, Config
 from service.db import SessionFactory
+from service.graphstore import GraphStore
 from service.models import (
     OPEN_CASE_STATUSES,
     Case,
@@ -50,6 +51,7 @@ from service.models import (
     UseCase,
     utcnow,
 )
+from service.warehouse import Warehouse
 from usecase.run import RunResult, run_usecase
 
 logger = logging.getLogger("shelfguard.runner")
@@ -69,6 +71,17 @@ KPI_TABLES: tuple[
 )
 
 
+def studio_graph(config: Config, graph: Any) -> Any:
+    from service import studio as studio_module
+
+    return studio_module.with_insights(config, graph)
+
+
+def _insight_steps() -> list[dict[str, Any]]:
+    found = yaml.safe_load((ROOT / "usecase" / "insights.yaml").read_text("utf-8"))
+    return list(found.get("steps", []))
+
+
 def unsafe(run: Run) -> str:
     """Why a dry run does not allow filing for real, or "" when it does."""
     if run.status != "ok":
@@ -85,16 +98,25 @@ def money(value: Any) -> Decimal:
 
 
 class Runner:
-    def __init__(self, config: Config, sessions: SessionFactory) -> None:
+    def __init__(
+        self,
+        config: Config,
+        sessions: SessionFactory,
+        warehouse: Warehouse | None = None,
+        graphs: GraphStore | None = None,
+    ) -> None:
         self.config = config
         self.sessions = sessions
+        self.warehouse = warehouse or Warehouse("")
+        self.graphs = graphs or GraphStore("", "", "")
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="run")
 
-    def submit(self, run_id: int) -> None:
+    def submit(self, run_id: int, force_agent: bool = False) -> None:
+        """force_agent: ask the KPI agent again even if nothing changed (a person asked)."""
         if self.config.background_runs:
-            self._pool.submit(self.execute, run_id)
+            self._pool.submit(self.execute, run_id, force_agent)
         else:
-            self.execute(run_id)
+            self.execute(run_id, force_agent)
 
     def submit_gated(self, check_id: int, live_id: int) -> None:
         """A dry run first; the live run goes ahead only if that one is safe."""
@@ -158,10 +180,10 @@ class Runner:
         except Exception:
             logger.error("notification failed\n%s", traceback.format_exc())
 
-    def execute(self, run_id: int) -> None:
+    def execute(self, run_id: int, force_agent: bool = False) -> None:
         work = self.config.runs_root / "app" / str(run_id)
         try:
-            self._execute(run_id, work)
+            self._execute(run_id, work, force_agent)
         except Exception as exc:  # the run is marked failed, the service goes on
             logger.error("run %s failed\n%s", run_id, traceback.format_exc())
             with self.sessions.begin() as db:
@@ -174,7 +196,7 @@ class Runner:
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
-    def _execute(self, run_id: int, work: Path) -> None:
+    def _execute(self, run_id: int, work: Path, force_agent: bool = False) -> None:
         with self.sessions.begin() as db:
             run = db.get(Run, run_id)
             if run is None:
@@ -183,26 +205,36 @@ class Runner:
             assert dataset is not None
             live = run.mode == "live"
             source = catalog.dataset_dir(self.config, dataset)
+            dataset_name = dataset.name
             use_case = db.get(UseCase, run.use_case_id) if run.use_case_id else None
             overrides = dict(use_case.settings) if use_case else catalog.overrides(db)
             spec = yaml.safe_load(self.config.usecase_path.read_text("utf-8"))
-            canvas = use_case.spec.get("graph") if use_case else None
+            # The insight steps (semantic layer, KPI proposals, approved KPIs) follow the evaluated
+            # pipeline in the app; make eval and make demo never run them.
+            original = [s["id"] for s in spec["steps"]]
+            if use_case is not None:
+                spec["steps"] = [*spec["steps"], *_insight_steps()]
+            canvas = (
+                studio_graph(self.config, use_case.spec.get("graph"))
+                if use_case
+                else None
+            )
             partial = False
             flow_note = ""
             if canvas:
                 # What is drawn is what runs: the cards, and when each connection fires
-                original = [s["id"] for s in spec["steps"]]
                 every = set(original)
                 spec["steps"] = canvas_flow.flow_steps(
                     spec["steps"], canvas, run.until_step or None
                 )
                 ids = [s["id"] for s in spec["steps"]]
+                core = [i for i in ids if i in every]
                 # A flow without every pipeline step (a subject area's starter flow) runs,
                 # but its steps give no findings to file, so there are no results to write
-                partial = bool(every - set(ids)) and not run.until_step
-                if ids != original and not run.until_step:
+                partial = bool(every - set(core)) and not run.until_step
+                if core != original and not run.until_step:
                     flow_note = (
-                        f"Flow: your canvas ({len(ids)} steps), not the evaluated "
+                        f"Flow: your canvas ({len(core)} steps), not the evaluated "
                         f"pipeline ({len(original)} steps). The scorecard's numbers "
                         "describe the evaluated pipeline."
                     )
@@ -222,6 +254,17 @@ class Runner:
             run.steps_total = len(spec["steps"])
             run.current_step = spec["steps"][0]["id"]
             run.settings_used = overrides
+            # What the app fills in for the insight steps: areas, saved model draft, decisions
+            filled = insights.run_settings(db, dataset, force_agent=force_agent)
+            step_now = {x["id"] for x in spec["steps"]}
+            overrides = {
+                **overrides,
+                **{
+                    k: {**overrides.get(k, {}), **v}
+                    for k, v in filled.items()
+                    if k in step_now
+                },
+            }
             history = _history(db, dataset.id) if live else []
             outbox_path = Path(spec["outbox"])
             if live:
@@ -249,8 +292,10 @@ class Runner:
                         )
 
         tables: dict[str, list[dict[str, Any]]] = {}
+        held: list[Store] = []
 
         def keep(store: Store) -> None:
+            held.append(store)  # the store lives as long as this list does
             if not run_until:  # a step run is only for looking at one step
                 tables.update(read_kpis(store))
 
@@ -266,6 +311,19 @@ class Runner:
             log=log,
             on_store=keep,
         )
+        # The warehouse and the knowledge graph keep what this run built. A run that stopped
+        # after one step has only some of the tables, so only a run that reached the
+        # insight steps (or all of the pipeline) is kept. Neither can fail the run.
+        if held and (not run_until or run_until in insights.INSIGHT_IDS):
+            lines.extend(
+                self._keep_outside(
+                    held[0],
+                    dataset_name,
+                    run_id,
+                    result,
+                    partial=bool(run_until) or partial,
+                )
+            )
         with self.sessions.begin() as db:
             run = db.get(Run, run_id)
             assert run is not None
@@ -273,6 +331,14 @@ class Runner:
             assert dataset is not None
             ingest(db, self.config, run, dataset, source, result, partial=partial)
             save_kpis(db, run.id, tables)
+            made = insights.persist(db, run, dataset, result.outputs)
+            if made["semantic"] or made["proposed"] or made["computed"]:
+                lines.append(
+                    f"Insights: semantic layer {'saved' if made['semantic'] else 'not built'}, "
+                    f"{made['proposed']} new KPI suggestion(s), {made['computed']} approved "
+                    "KPI(s) computed"
+                )
+            lines.extend(self._keep_graph_meta(db, dataset))
             run.log = "\n".join(lines).replace(str(work), "<run folder>")
             db.flush()
             self._tell(db, run)
@@ -286,6 +352,71 @@ class Runner:
                 mode=run.mode,
                 dataset=dataset.name,
             )
+
+    def _keep_outside(
+        self,
+        store: Store,
+        dataset: str,
+        run_id: int,
+        result: RunResult,
+        partial: bool = False,
+    ) -> list[str]:
+        """Copy the run's tables to the warehouse and its graph to Neo4j. Returns log lines."""
+        lines: list[str] = []
+        semantic: Any = result.outputs.get("semantic")
+        graph: Any = result.outputs.get("graph")
+        if self.warehouse.configured:
+            try:
+                sem = semantic.semantic.model_dump(mode="json") if semantic else None
+                lines.append(
+                    self.warehouse.sync(
+                        dataset, store, run_id=run_id, semantic=sem, partial=partial
+                    ).line()
+                )
+            except Exception as exc:
+                logger.error("warehouse sync failed\n%s", traceback.format_exc())
+                lines.append(
+                    f"Warehouse: not updated ({type(exc).__name__}: {str(exc)[:200]})"
+                )
+        else:
+            lines.append("Warehouse: not connected, so this run's tables were not kept")
+        if self.graphs.configured and graph is not None:
+            try:
+                counts = self.graphs.sync_instance(
+                    warehouse_slug(dataset), run_id, graph.graph.model_dump(mode="json")
+                )
+                lines.append(
+                    f"Neo4j: knowledge graph of {counts['nodes']} nodes and "
+                    f"{counts['edges']} relationships written"
+                )
+            except Exception as exc:
+                logger.error("graph sync failed\n%s", traceback.format_exc())
+                lines.append(
+                    f"Neo4j: not updated ({type(exc).__name__}: {str(exc)[:200]})"
+                )
+        elif not self.graphs.configured:
+            lines.append("Neo4j: not connected, so the knowledge graph was not kept")
+        return lines
+
+    def _keep_graph_meta(self, db: Session, dataset: Dataset) -> list[str]:
+        """The areas and the KPIs, as they are in the database now, into Neo4j."""
+        if not self.graphs.configured:
+            return []
+        try:
+            self.graphs.sync_areas(insights.graph_areas(db))
+            self.graphs.sync_kpis(
+                warehouse_slug(dataset.name), insights.graph_kpis(db, dataset)
+            )
+        except Exception as exc:
+            logger.error("graph areas sync failed\n%s", traceback.format_exc())
+            return [f"Neo4j: areas and KPIs not updated ({type(exc).__name__})"]
+        return []
+
+
+def warehouse_slug(dataset: str) -> str:
+    from service.warehouse import slug
+
+    return slug(dataset)
 
 
 def read_kpis(store: Store) -> dict[str, list[dict[str, Any]]]:

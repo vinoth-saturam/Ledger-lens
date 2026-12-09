@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: compute_approved_kpis
+version: 1.0.0
+description: Computes the KPIs a person approved, and only those. Proposals are suggestions; a KPI becomes a table here once someone with the right role approved it, so the first run after an approval is the first to compute it. Each approved query passes the same read-only guard as when it was proposed, and its result is written to a KPI table of its own, with one summary table listing every approved KPI and its latest value. A KPI whose query no longer runs is reported and skipped; it never fails the run. It never touches a finding, an amount or a filing.
+use_when:
+  - KPIs were proposed and some have been approved, and the approved ones should be kept up to date in every run.
+  - The KPI tables should exist in the warehouse for reports and dashboards.
+not_for:
+  - Proposing KPIs; propose_kpis does that.
+  - Deciding a finding or an amount.
+inputs:
+  - name: proposals
+    type: list[KpiProposal]
+    description: The proposals of this run. Used to count the ones still waiting for approval.
+outputs:
+  - name: computed
+    type: list[ComputedKpi]
+    description: Each approved KPI that was computed, with its latest value and the table it was written to.
+  - name: failed
+    type: list[str]
+    description: Approved KPIs that could not be computed, each with the reason.
+  - name: waiting
+    type: int
+    description: Proposals of this run that are not approved yet.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.*
+  - kpi.*
+writes:
+  - kpi.approved_kpis
+  - kpi.kpi_<id> (one table per approved KPI)
+needs_approval: false
+settings:
+  approved:
+    default: []
+    description: The approved KPIs, each as a JSON text with id, name, area, unit, direction, grain and query. The app fills this in from the approvals; nothing else may.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence

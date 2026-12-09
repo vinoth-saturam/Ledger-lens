@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: build_semantic_layer
+version: 1.0.0
+description: Builds the business vocabulary over the clean and KPI tables - tables as entities with described columns (key, dimension, measure, time, flag), how they join, the measures that can be computed, and for each business and subject area which tables serve it, which it asked for that do not exist and what data it still lacks. Code reads the real tables so the structure is always true. A model, when there is one, writes the meanings from the ontology and the area's problem and may add measures; each answer is checked against the tables and every measure is run before it is kept. Without a model, or when its answer fails the checks, the rules' version is the result.
+use_when:
+  - Clean tables exist and people or programs need to know what they mean and how they join.
+  - KPIs are about to be proposed for a business area and subject area and need a checked vocabulary.
+  - A new business or subject area is added and its tables must be matched against what exists.
+not_for:
+  - Computing any business figure or finding; it only describes tables and defines measures.
+  - Cleaning or joining data; the load and clean steps do that.
+inputs:
+  - name: tables
+    type: dict[str, int]
+    description: The KPI tables already built in this run, with row counts. Used to run this step after them.
+outputs:
+  - name: semantic
+    type: SemanticModel
+    description: Entities, relationships, measures, per-area coverage (tables found, missing, data gaps) and a glossary.
+  - name: entities
+    type: int
+    description: Number of tables described.
+  - name: measures
+    type: int
+    description: Number of measures defined.
+  - name: used_model
+    type: bool
+    description: True when the model's descriptions passed the checks and were used.
+  - name: reused
+    type: bool
+    description: True when the model's earlier draft was reused because the tables, areas and ontology did not change, so the model was not called.
+  - name: schema_hash
+    type: str
+    description: A fingerprint of the tables, areas and ontology this layer was built from.
+  - name: draft
+    type: dict
+    description: The model's checked draft with its fingerprint, for the app to keep and hand back next time.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.*
+  - kpi.*
+writes: []
+needs_approval: false
+settings:
+  use_model:
+    default: true
+    description: Let the model write the meanings and extra measures. Turn off to use the rules' version only.
+  max_repairs:
+    default: 1
+    description: How many times a failed model answer is sent back to be corrected.
+  areas:
+    default: []
+    description: The business and subject areas to serve, each as a JSON text (business_area, subject_area, description, problem, tables, user). The app fills this in from its list of areas.
+  ontology:
+    default: ""
+    description: The use case's ontology (graph/ontology.yaml) as text, so meanings follow it. The app fills this in.
+  sample_values:
+    default: 5
+    description: How many sample values of a text column the model is shown.
+  previous:
+    default: ""
+    description: The earlier model draft with its fingerprint, as text. When the fingerprint still matches, the draft is reused and the model is not called. The app fills this in.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence

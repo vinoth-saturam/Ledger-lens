@@ -61,6 +61,7 @@ COLUMNS = (
     ("match", "refs", "rules", "agent", "final", "verify"),
     ("route",),
     ("cap", "file", "rollback", "outcomes"),
+    catalog.INSIGHT_IDS,
 )
 AREA_ID = "commercial-finance"
 SUBJECT_ID = "promotion-deductions"
@@ -131,6 +132,60 @@ def _sentence(text: str) -> str:
 
 def pipeline_steps(config: Config) -> list[str]:
     return [s.id for s in catalog.usecase(config).steps if s.block]
+
+
+def all_step_ids(config: Config) -> list[str]:
+    """The pipeline's steps, then the insight steps (semantic layer, KPI proposals, approved KPIs)."""
+    return [s.id for s in catalog.all_steps(config) if s.block]
+
+
+def with_insights(
+    config: Config, graph: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """A saved canvas drawn before the insight steps existed gets their three cards, branching off
+    the KPI step. A canvas that already has them, or has no KPI step, is returned as it is."""
+    if not graph:
+        return graph
+    nodes = list(graph.get("nodes", []))
+    types = {n.get("type") for n in nodes}
+    kpis = next(
+        (n for n in nodes if n.get("type") == PREFIX + "kpis" and not n.get("off")),
+        None,
+    )
+    wanted = [
+        s for s in catalog.insight_steps() if s.block and PREFIX + s.id not in types
+    ]
+    if kpis is None or not wanted:
+        return graph
+    info = {s["id"]: s for s in catalog.flow_extensions(config)}
+    edges = list(graph.get("edges", []))
+    ids = {n.get("id") for n in nodes}
+    previous = kpis["id"]
+    x = max((n.get("x", 0) for n in nodes), default=0) + COLUMN_W
+    for row, step in enumerate(wanted):
+        node_id = step.id if step.id not in ids else f"{step.id}-insight"
+        shown = info.get(step.id, {})
+        nodes.append(
+            {
+                "id": node_id,
+                "type": PREFIX + step.id,
+                "title": shown.get("title", step.id),
+                "description": _sentence(shown.get("description", "")),
+                "x": x,
+                "y": 40 + row * ROW_H,
+                "config": {},
+            }
+        )
+        edges.append(
+            {
+                "id": f"e-{previous}-{node_id}",
+                "from": previous,
+                "to": node_id,
+                "port": "out",
+            }
+        )
+        previous = node_id
+    return {**graph, "nodes": nodes, "edges": edges}
 
 
 def kpi_definitions() -> dict[str, list[dict[str, str]]]:
@@ -292,7 +347,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
     outputs: dict[str, dict[str, list[str]]] = {}
     inputs: dict[str, dict[str, list[str]]] = {}
     subject_blocks = []
-    for step in flow["steps"]:
+    for step in [*flow["steps"], *flow["extensions"]]:
         type_ = PREFIX + step["id"]
         kind = "ai" if step["kind"] in ("agent", "ai") else step["kind"]
         fields = [
@@ -315,14 +370,15 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         inputs[type_] = {
             i["name"]: [i["type"], i["description"]] for i in step["inputs"]
         }
-        subject_blocks.append(
-            {
-                "id": type_,
-                "name": step["title"],
-                "type": {"ai": "ai", "check": "check"}.get(kind, "read"),
-                "description": _sentence(step["description"]),
-            }
-        )
+        if not step["extension"]:  # the insight steps belong to no subject area's list
+            subject_blocks.append(
+                {
+                    "id": type_,
+                    "name": step["title"],
+                    "type": {"ai": "ai", "check": "check"}.get(kind, "read"),
+                    "description": _sentence(step["description"]),
+                }
+            )
 
     # Blocks that work in any use case (blocks/layers.yaml). Not part of this pipeline's
     # flow: they are offered in the library to add to any flow.
@@ -367,6 +423,11 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
     chain = ["trigger", *order]
     edges = [{"from": a, "to": b} for a, b in zip(chain, chain[1:], strict=False)]
     edges.append({"from": "route", "to": "queue"})
+    # The insight steps branch off the KPI step: the semantic layer, then the proposals, then the
+    # KPIs a person approved. They are not part of the filing path.
+    insight = [s.id for s in catalog.insight_steps() if s.id in placed]
+    for a, b in zip(["kpis", *insight], insight, strict=False):
+        edges.append({"from": a, "to": b})
     graph = {
         "nodes": [
             {

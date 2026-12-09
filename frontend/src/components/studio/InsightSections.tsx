@@ -1,0 +1,239 @@
+/*
+ * Two sections of a step's properties panel:
+ *  - "What happens here": what the step does, what it takes (and from which step), what it hands on, what it reads and writes
+ *  - "KPI suggestions" (semantic / proposals / approved steps): the KPIs the agent proposes, each opening to show its
+ *    logic (definition, SQL, lineage) with Approve / Reject; plus "Suggest KPIs" and the Business / Subject Area creator.
+ * Approving is a decision about a metric, never about a filing: only approved KPIs are computed, in the next run.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/ui/code-block";
+import { TextArea } from "@/components/ui/text-area";
+import { TextField } from "@/components/ui/text-field";
+import { ApiError } from "@/lib/backend";
+import { insightsApi, type AreaTree, type InsightStatus, type Kpi, type KpiDetail, type StepExplanation } from "@/lib/insights";
+import { useUseCase } from "@/lib/spec";
+import { PanelSection } from "./PropertiesPanel";
+
+const tone: Record<Kpi["status"], BadgeTone> = { proposed: "info", approved: "success", rejected: "neutral" };
+const say = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong");
+
+/** What this step does and what data it hands on */
+export function WhatHappens({ stepId }: { stepId: string }) {
+  const [info, setInfo] = useState<StepExplanation | null>(null);
+  const [error, setError] = useState("");
+  const useCase = useUseCase().spec?.id;
+  useEffect(() => {
+    let live = true;
+    setInfo(null);
+    setError("");
+    insightsApi
+      .explain(stepId, useCase ?? undefined)
+      .then((r) => live && setInfo(r))
+      .catch((e) => live && setError(say(e)));
+    return () => {
+      live = false;
+    };
+  }, [stepId, useCase]);
+  return (
+    <PanelSection title="What happens here" aside={info?.usesModel ? <Badge tone="purple">Uses a model</Badge> : undefined}>
+      {error && <p className="muted small">{error}</p>}
+      {!info && !error && <p className="muted small">Reading the block…</p>}
+      {info && (
+        <>
+          <p className="small">{info.narration || info.what}</p>
+          {info.inputs.length > 0 && (
+            <>
+              <p className="eyebrow">Takes</p>
+              <ul className="conn-list">
+                {info.inputs.map((p) => (
+                  <li key={p.name} className="conn-row">
+                    <span className="conn-row__label" title={p.description}><span className="mono small">{p.name}</span> <span className="mono small muted">{p.type}</span></span>
+                    {p.fromTitle ? <Badge tone="success">{p.fromTitle}</Badge> : <Badge>settings</Badge>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {info.outputs.length > 0 && (
+            <>
+              <p className="eyebrow">Output data</p>
+              <ul className="conn-list">
+                {info.outputs.map((p) => (
+                  <li key={p.name} className="conn-row">
+                    <span className="conn-row__label" title={p.description}><span className="mono small">{p.name}</span> <span className="mono small muted">{p.type}</span></span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {info.writes.length > 0 && <p className="muted small">Writes: {info.writes.join(", ")}</p>}
+          {info.reads.length > 0 && <p className="muted small">Reads: {info.reads.join(", ")}</p>}
+          {info.useWhen && <p className="muted small">Use when: {info.useWhen}</p>}
+        </>
+      )}
+    </PanelSection>
+  );
+}
+
+function KpiCard({ kpi, onChanged }: { kpi: Kpi; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [detail, setDetail] = useState<KpiDetail | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (open && !detail) insightsApi.kpi(kpi.id).then(setDetail).catch((e) => setError(say(e)));
+  }, [open, detail, kpi.id]);
+  const decide = (action: "approve" | "reject" | "reopen") => {
+    setBusy(true);
+    setError("");
+    insightsApi
+      .decide(kpi.id, action, note)
+      .then(() => {
+        setDetail(null);
+        onChanged();
+      })
+      .catch((e) => setError(say(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <li className="kpi-box" style={{ border: "1px dashed var(--border, #cbd5e1)", borderRadius: 8, padding: 10, marginBottom: 8, listStyle: "none" }}>
+      <button type="button" className="kpi-box__head" onClick={() => setOpen(!open)} aria-expanded={open} style={{ all: "unset", cursor: "pointer", display: "flex", gap: 8, width: "100%", alignItems: "center" }}>
+        <span style={{ flex: 1 }}>
+          <strong className="small">{kpi.name}</strong>
+          <span className="muted small" style={{ display: "block" }}>{kpi.subjectArea || kpi.businessArea}{kpi.unit ? ` · ${kpi.unit}` : ""}</span>
+        </span>
+        <Badge tone={tone[kpi.status]}>{kpi.status}</Badge>
+      </button>
+      {open && (
+        <div style={{ marginTop: 8 }}>
+          <p className="small">{kpi.definition}</p>
+          {kpi.rationale && <p className="muted small">Why: {kpi.rationale}</p>}
+          {kpi.value !== null && <p className="small">Value on the current data: <strong>{kpi.value}</strong>{kpi.unit && kpi.unit !== "count" ? ` ${kpi.unit}` : ""}</p>}
+          <p className="eyebrow">Logic</p>
+          <CodeBlock code={kpi.sql} language="sql" wrap maxHeight={200} />
+          {detail && detail.lineage.length > 0 && (
+            <>
+              <p className="eyebrow">Connections</p>
+              <ul className="conn-list">
+                {detail.lineage.map((l) => (
+                  <li key={l.table} className="conn-row">
+                    <span className="conn-row__label"><span className="mono small">{l.table}</span>{l.meaning && <span className="muted small"> · {l.meaning}</span>}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="muted small">Path: {detail.steps.join(" → ")} → this KPI. {detail.when}.</p>
+            </>
+          )}
+          {kpi.status === "proposed" && (
+            <>
+              <TextField size="sm" label="Note (required to reject)" value={note} onChange={(e) => setNote(e.target.value)} />
+              <div className="toolbar__group" style={{ marginTop: 6 }}>
+                <Button size="sm" disabled={busy} onClick={() => decide("approve")}>Approve</Button>
+                <Button size="sm" variant="ghost" disabled={busy || note.trim().length < 3} onClick={() => decide("reject")}>Reject</Button>
+              </div>
+            </>
+          )}
+          {kpi.status !== "proposed" && (
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => decide("reopen")}>Reopen</Button>
+          )}
+          {error && <p className="muted small" role="alert">{error}</p>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function AreaCreator({ areas, onDone }: { areas: AreaTree; onDone: () => void }) {
+  const [area, setArea] = useState("");
+  const [newArea, setNewArea] = useState("");
+  const [name, setName] = useState("");
+  const [problem, setProblem] = useState("");
+  const [tables, setTables] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      let key = area;
+      if (newArea.trim()) key = (await insightsApi.newArea(newArea.trim(), "")).key;
+      if (!key) throw new ApiError(0, "Pick a Business Area or name a new one");
+      const r = await insightsApi.newSubject(key, name.trim(), "", problem.trim(), tables.split(/[\s,]+/).filter(Boolean));
+      setMessage(r.next);
+      setName("");
+      setProblem("");
+      setTables("");
+      setNewArea("");
+      onDone();
+    } catch (e) {
+      setMessage(say(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details>
+      <summary className="small">Add a Business / Subject Area</summary>
+      <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
+        <label className="small">Business Area
+          <select value={area} onChange={(e) => setArea(e.target.value)} style={{ width: "100%" }}>
+            <option value="">(choose)</option>
+            {areas.map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
+          </select>
+        </label>
+        <TextField size="sm" label="…or a new Business Area" value={newArea} onChange={(e) => setNewArea(e.target.value)} />
+        <TextField size="sm" label="Subject Area name" value={name} onChange={(e) => setName(e.target.value)} />
+        <TextArea label="Problem it should help solve" value={problem} onChange={(e) => setProblem(e.target.value)} minRows={2} maxRows={5} />
+        <TextField size="sm" label="Tables (e.g. clean.deductions, clean.visits)" value={tables} onChange={(e) => setTables(e.target.value)} />
+        <Button size="sm" disabled={busy || !name.trim() || !problem.trim()} onClick={go}>Add area</Button>
+        {message && <p className="muted small" role="status">{message}</p>}
+      </div>
+    </details>
+  );
+}
+
+/** The KPI boxes for the semantic layer's suggestions */
+export function KpiSuggestions() {
+  const [kpis, setKpis] = useState<Kpi[]>([]);
+  const [status, setStatus] = useState<InsightStatus | null>(null);
+  const [areas, setAreas] = useState<AreaTree>([]);
+  const [message, setMessage] = useState("");
+  const useCase = useUseCase().spec?.id;
+  const load = useCallback(() => {
+    insightsApi.kpis().then((r) => setKpis(r.kpis)).catch(() => setKpis([]));
+    insightsApi.status().then(setStatus).catch(() => setStatus(null));
+    insightsApi.areas().then((r) => setAreas(r.areas)).catch(() => setAreas([]));
+  }, []);
+  useEffect(load, [load]);
+  const suggest = () => {
+    setMessage("");
+    insightsApi.suggest(useCase ?? undefined).then(() => setMessage("Started: the pipeline runs up to the proposals, then refresh."), (e) => setMessage(say(e)));
+  };
+  const counts = status?.kpis;
+  return (
+    <PanelSection title="KPI suggestions" aside={counts && <span className="muted small">{counts.proposed} to review · {counts.approved} approved</span>}>
+      {status && (
+        <p className="muted small">
+          Warehouse {status.warehouse.connected ? "connected" : "not connected"} · Neo4j {status.neo4j.connected ? "connected" : "not connected"}
+          {status.semantic ? ` · semantic layer: ${status.semantic.entities} tables, ${status.semantic.measures} measures (${status.semantic.source})` : " · no semantic layer yet"}
+        </p>
+      )}
+      <p className="muted small">Only approved KPIs are computed, in the next run. Approving never changes a finding, an amount or a filing.</p>
+      {kpis.length === 0 && <p className="small">No suggestions yet. Run the flow, or press Suggest KPIs.</p>}
+      <ul style={{ padding: 0, margin: 0 }}>
+        {kpis.map((k) => <KpiCard key={k.id} kpi={k} onChanged={load} />)}
+      </ul>
+      <div className="toolbar__group" style={{ margin: "8px 0" }}>
+        <Button size="sm" variant="ghost" onClick={suggest}>Suggest KPIs</Button>
+        <Button size="sm" variant="ghost" onClick={load}>Refresh</Button>
+      </div>
+      {message && <p className="muted small" role="status">{message}</p>}
+      <AreaCreator areas={areas} onDone={load} />
+    </PanelSection>
+  );
+}
+
+export const INSIGHT_STEPS = new Set(["semantic", "proposals", "approved"]);

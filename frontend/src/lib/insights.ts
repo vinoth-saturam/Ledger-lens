@@ -1,0 +1,81 @@
+/*
+ * The insight layer as the Studio uses it: KPI suggestions the semantic layer's agent proposes (approved on the
+ * canvas), business/subject areas, and what each step does. Everything goes through /api/insights.
+ */
+import { api } from "@/lib/backend";
+
+export type Kpi = {
+  id: string;
+  name: string;
+  businessArea: string;
+  subjectArea: string;
+  areaKey: string;
+  unit: string;
+  direction: string;
+  grain: string;
+  definition: string;
+  sql: string;
+  sources: string[];
+  rationale: string;
+  value: number | null;
+  rows: number;
+  sample: unknown[];
+  origin: string;
+  status: "proposed" | "approved" | "rejected";
+  decidedAt: string | null;
+  decisionNote: string;
+  computed: boolean;
+};
+
+export type KpiDetail = Kpi & {
+  lineage: { table: string; layer: string; meaning: string; rows: number }[];
+  steps: string[];
+  history: { at: string; action: string; by: string | number; detail: string }[];
+  when: string;
+};
+
+export type InsightStatus = {
+  dataset: string | null;
+  warehouse: { connected: boolean; configured?: boolean; error?: string };
+  neo4j: { connected: boolean; configured?: boolean; error?: string };
+  semantic: { source: string; entities: number; measures: number; runId: number } | null;
+  kpis: { proposed: number; approved: number; rejected: number };
+};
+
+export type AreaTree = {
+  key: string;
+  name: string;
+  user: boolean;
+  subjects: { key: string; name: string; problem: string; tables: string[]; builtin: boolean }[];
+}[];
+
+export type StepExplanation = {
+  step: string;
+  title: string;
+  block: string;
+  what: string;
+  narration: string;
+  useWhen: string;
+  notFor: string;
+  inputs: { name: string; type: string; description: string; fromTitle: string | null }[];
+  outputs: { name: string; type: string; description: string }[];
+  reads: string[];
+  writes: string[];
+  usesModel: boolean;
+};
+
+export const insightsApi = {
+  status: () => api<InsightStatus>("/insights/status"),
+  kpis: () => api<{ kpis: Kpi[] }>("/insights/kpis"),
+  kpi: (id: string) => api<KpiDetail>(`/insights/kpis/${encodeURIComponent(id)}`),
+  decide: (id: string, action: "approve" | "reject" | "reopen", note: string) =>
+    api<Kpi>(`/insights/kpis/${encodeURIComponent(id)}/decision`, "POST", { action, note }),
+  suggest: (useCase?: number) => api<{ runId: number }>(`/insights/suggest${useCase ? `?useCase=${useCase}` : ""}`, "POST"),
+  semantic: () => api<{ model: { gaps?: unknown; coverage?: unknown } | null; source?: string }>("/insights/semantic"),
+  areas: () => api<{ areas: AreaTree }>("/insights/areas"),
+  tables: () => api<{ tables: { name: string; description?: string }[] }>("/insights/tables"),
+  newArea: (name: string, description: string) => api<{ key: string }>("/insights/areas", "POST", { name, description, user: "" }),
+  newSubject: (area: string, name: string, description: string, problem: string, tables: string[]) =>
+    api<{ key: string; next: string }>(`/insights/areas/${encodeURIComponent(area)}/subjects`, "POST", { name, description, problem, tables }),
+  explain: (step: string, useCase?: number) => api<StepExplanation>(`/insights/explain/${encodeURIComponent(step)}${useCase ? `?useCase=${useCase}` : ""}`),
+};

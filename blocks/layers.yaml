@@ -9,6 +9,9 @@
 core:
   - notify_email
   - check_condition
+  - build_semantic_layer
+  - propose_kpis
+  - compute_approved_kpis
 area:
   commercial-finance:
     - route_by_limits

@@ -5,17 +5,21 @@ from __future__ import annotations
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import Any
 
+import yaml
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from contract.model import make_model
-from service import catalog, readiness, security, studio_api
+from service import catalog, insights, insights_api, readiness, security, studio_api
 from service.api import router
 from service.config import Config, from_env
 from service.db import make_engine, make_sessions
+from service.graphstore import GraphStore
 from service.runner import Runner
+from service.warehouse import Warehouse
 
 DRAFTS_PER_WINDOW = 20
 MAILS_PER_WINDOW = 5
@@ -28,11 +32,18 @@ def create_app(config: Config | None = None) -> FastAPI:
     config = config or from_env()
     engine = make_engine(config.database_url)
     sessions = make_sessions(engine)
-    runner = Runner(config, sessions)
+    warehouse = Warehouse(config.stores.warehouse_url)
+    graphs = GraphStore(
+        config.stores.neo4j_uri,
+        config.stores.neo4j_user,
+        config.stores.neo4j_password,
+    )
+    runner = Runner(config, sessions, warehouse, graphs)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         runner.recover()
+        _prepare_stores(app, sessions)
         with sessions.begin() as db:
             datasets = catalog.sync_datasets(db, config)
             settings = readiness.app_config(db)
@@ -47,6 +58,8 @@ def create_app(config: Config | None = None) -> FastAPI:
         yield
         stop.set()
         runner.close()
+        warehouse.close()
+        graphs.close()
         engine.dispose()
 
     app = FastAPI(
@@ -61,6 +74,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.sessions = sessions
     app.state.runner = runner
+    app.state.warehouse = warehouse
+    app.state.graphs = graphs
     app.state.run_lock = threading.Lock()
     app.state.make_model = make_model  # tests hand in a fake
     app.state.drafts = security.Throttle(DRAFTS_PER_WINDOW, config.login_window_s)
@@ -93,8 +108,31 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     app.include_router(router)
     app.include_router(studio_api.router)
+    app.include_router(insights_api.router)
     _serve_front_end(app, config)
     return app
+
+
+def _prepare_stores(app: FastAPI, sessions: Any) -> None:
+    """The statement's areas, the warehouse's log table and Neo4j's constraints and ontology.
+    The warehouse and Neo4j are optional: a missing one is reported on the Studio, not raised."""
+    with sessions.begin() as db:
+        insights.seed_areas(db)
+    warehouse: Warehouse = app.state.warehouse
+    graphs: GraphStore = app.state.graphs
+    if warehouse.configured:
+        try:
+            warehouse.init()
+        except Exception:
+            studio_api.logger.exception("the warehouse could not be prepared")
+    if graphs.configured:
+        try:
+            graphs.init()
+            graphs.sync_ontology(yaml.safe_load(insights.ONTOLOGY.read_text("utf-8")))
+            with sessions.begin() as db:
+                graphs.sync_areas(insights.graph_areas(db))
+        except Exception:
+            studio_api.logger.exception("Neo4j could not be prepared")
 
 
 def _clock(app: FastAPI, stop: threading.Event) -> None:

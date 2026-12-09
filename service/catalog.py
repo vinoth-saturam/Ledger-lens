@@ -56,7 +56,12 @@ STEP_INFO = {
     "file": ("file", "File disputes"),
     "rollback": ("file", "Record how to undo"),
     "outcomes": ("track", "Update the ledger"),
+    # The insight steps (usecase/insights.yaml)
+    "semantic": ("check", "Build the semantic layer"),
+    "proposals": ("check", "Propose KPIs"),
+    "approved": ("track", "Compute approved KPIs"),
 }
+INSIGHT_IDS = ("semantic", "proposals", "approved")
 
 
 def layers() -> dict[str, Any]:
@@ -70,7 +75,11 @@ def layers() -> dict[str, Any]:
 def core_blocks() -> list[dict[str, Any]]:
     """The blocks that work in any use case, with what the Studio shows: manifest, ports and settings."""
     found = []
+    # The insight steps are cards of their own on the canvas (sg-semantic and so on)
+    own = {step.block for step in insight_steps(ROOT / "usecase" / "insights.yaml")}
     for name in layers()["core"]:
+        if name in own:
+            continue
         manifest = load_block(ROOT / "blocks", name).manifest
         found.append(
             {
@@ -95,6 +104,20 @@ def usecase(config: Config) -> UseCase:
     return load_usecase(config.usecase_path)
 
 
+def insight_steps(path: Path | None = None) -> list[Step]:
+    """The semantic layer, KPI proposals and approved KPIs (usecase/insights.yaml). They run after
+    the evaluated pipeline's steps in the app and are not part of `make eval`."""
+    found = yaml.safe_load(
+        (path or ROOT / "usecase" / "insights.yaml").read_text("utf-8")
+    )
+    return [Step.model_validate(s) for s in found.get("steps", [])]
+
+
+def all_steps(config: Config) -> list[Step]:
+    """The pipeline's steps, then the insight steps."""
+    return [*usecase(config).steps, *insight_steps()]
+
+
 def _step_kind(step: Step, uses_model: bool) -> str:
     if step.block == "review_unclear_cases":
         return "agent"
@@ -112,60 +135,77 @@ def overrides(db: Session) -> dict[str, dict[str, Any]]:
     return found
 
 
+def _flow_step(
+    config: Config,
+    changed: dict[str, dict[str, Any]],
+    step: Step,
+    position: int,
+    extension: bool,
+) -> dict[str, Any]:
+    blocks_dir = ROOT / "blocks"
+    assert step.block is not None
+    manifest = load_block(blocks_dir, step.block).manifest
+    uses_model = (blocks_dir / step.block / "prompt.md").exists()
+    stage, title = STEP_INFO.get(step.id, ("check", step.id.replace("_", " ")))
+    settings = []
+    for key, item in manifest.settings.items():
+        configured = step.settings.get(key, item.default)
+        mine = changed.get(step.id, {})
+        settings.append(
+            {
+                "key": key,
+                "description": item.description,
+                "default": configured,
+                "value": mine.get(key, configured),
+                "overridden": key in mine,
+                "locked": key in LOCKED_SETTINGS,
+            }
+        )
+    needs = sorted(
+        {
+            match.group(1)
+            for value in step.inputs.values()
+            if isinstance(value, str)
+            and (match := re.match(r"\$(\w+)", value)) is not None
+        }
+    )
+    return {
+        "id": step.id,
+        "position": position,
+        "stage": stage,
+        "title": title,
+        "kind": _step_kind(step, uses_model),
+        "uses_model": uses_model,
+        "extension": extension,
+        "needs": needs,
+        "block": manifest.name,
+        "version": manifest.version,
+        "description": manifest.description,
+        "use_when": manifest.use_when,
+        "not_for": manifest.not_for,
+        "inputs": [p.model_dump() for p in manifest.inputs],
+        "outputs": [p.model_dump() for p in manifest.outputs],
+        "data_needed": manifest.data_needed,
+        "writes": manifest.writes,
+        "settings": settings,
+    }
+
+
 def flow(db: Session, config: Config) -> dict[str, Any]:
+    """The pipeline's steps (`steps`: what make eval runs and the scorecard describes) and,
+    apart, the insight steps the app adds after them (`extensions`)."""
     spec = usecase(config)
     changed = overrides(db)
-    steps = []
-    for position, step in enumerate(spec.steps, start=1):
-        if step.block is None:
-            continue
-        blocks_dir = ROOT / spec.blocks_dir
-        manifest = load_block(blocks_dir, step.block).manifest
-        uses_model = (blocks_dir / step.block / "prompt.md").exists()
-        stage, title = STEP_INFO.get(step.id, ("check", step.id.replace("_", " ")))
-        settings = []
-        for key, item in manifest.settings.items():
-            configured = step.settings.get(key, item.default)
-            mine = changed.get(step.id, {})
-            settings.append(
-                {
-                    "key": key,
-                    "description": item.description,
-                    "default": configured,
-                    "value": mine.get(key, configured),
-                    "overridden": key in mine,
-                    "locked": key in LOCKED_SETTINGS,
-                }
-            )
-        needs = sorted(
-            {
-                match.group(1)
-                for value in step.inputs.values()
-                if isinstance(value, str)
-                and (match := re.match(r"\$(\w+)", value)) is not None
-            }
-        )
-        steps.append(
-            {
-                "id": step.id,
-                "position": position,
-                "stage": stage,
-                "title": title,
-                "kind": _step_kind(step, uses_model),
-                "uses_model": uses_model,
-                "needs": needs,
-                "block": manifest.name,
-                "version": manifest.version,
-                "description": manifest.description,
-                "use_when": manifest.use_when,
-                "not_for": manifest.not_for,
-                "inputs": [p.model_dump() for p in manifest.inputs],
-                "outputs": [p.model_dump() for p in manifest.outputs],
-                "data_needed": manifest.data_needed,
-                "writes": manifest.writes,
-                "settings": settings,
-            }
-        )
+    steps = [
+        _flow_step(config, changed, step, position, False)
+        for position, step in enumerate(spec.steps, start=1)
+        if step.block is not None
+    ]
+    extensions = [
+        _flow_step(config, changed, step, len(spec.steps) + i, True)
+        for i, step in enumerate(insight_steps(), start=1)
+        if step.block is not None
+    ]
     return {
         "name": spec.name,
         "statement": spec.statement,
@@ -173,18 +213,28 @@ def flow(db: Session, config: Config) -> dict[str, Any]:
         "type": "Process Automation",
         "stages": [{"id": i, "title": t, "text": x} for i, t, x in STAGES],
         "steps": steps,
+        "extensions": extensions,
     }
+
+
+def flow_extensions(config: Config) -> list[dict[str, Any]]:
+    """The insight steps as the Studio lists them (title, description, ports)."""
+    changed: dict[str, dict[str, Any]] = {}
+    return [
+        _flow_step(config, changed, step, i, True)
+        for i, step in enumerate(insight_steps(), start=1)
+        if step.block is not None
+    ]
 
 
 def check_settings(
     config: Config, step_id: str, values: dict[str, Any]
 ) -> dict[str, Any]:
     """Validate changed settings against the block's own settings model."""
-    spec = usecase(config)
-    step = next((s for s in spec.steps if s.id == step_id and s.block), None)
+    step = next((s for s in all_steps(config) if s.id == step_id and s.block), None)
     if step is None or step.block is None:
         raise LookupError(f"no step {step_id!r}")
-    loaded = load_block(ROOT / spec.blocks_dir, step.block)
+    loaded = load_block(ROOT / usecase(config).blocks_dir, step.block)
     for key in values:
         if key not in loaded.manifest.settings:
             raise ValueError(f"unknown setting {key!r}")

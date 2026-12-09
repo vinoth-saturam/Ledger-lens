@@ -97,19 +97,20 @@ def _need(db: Session, use_case_id: int | None) -> UseCase:
     return found
 
 
-def _spec(use_case: UseCase | None) -> dict[str, Any]:
+def _spec(use_case: UseCase | None, config: Config | None = None) -> dict[str, Any]:
     if use_case is None:
         return {"spec": None, "version": 0}
-    return {
-        "spec": {**use_case.spec, "id": use_case.id},
-        "version": use_case.version,
-    }
+    spec = {**use_case.spec, "id": use_case.id}
+    if config is not None and spec.get("graph"):
+        # A canvas drawn before the insight steps existed is shown with their cards
+        spec["graph"] = studio.with_insights(config, spec["graph"])
+    return {"spec": spec, "version": use_case.version}
 
 
 def _activity(db: Session, config: Config, use_case: UseCase | None) -> dict[str, Any]:
     ident = use_case.id if use_case else None
     return {
-        **_spec(use_case),
+        **_spec(use_case, config),
         "testRuns": studio.test_runs(db, ident),
         "sandboxRuns": studio.scheduled_runs(db, ident, "sandbox"),
         "liveRuns": studio.scheduled_runs(db, ident, "live"),
@@ -310,12 +311,12 @@ def test_run(
 ) -> dict[str, Any]:
     """A dry run of the whole pipeline, or of the steps up to `until`."""
     require(user, "admin", "analyst")
-    steps = studio.pipeline_steps(config)
+    steps = studio.all_step_ids(config)
     if until and until not in steps:
         raise HTTPException(404, "That step is not part of the pipeline")
     with request.app.state.run_lock, request.app.state.sessions.begin() as db:
         use_case = _need(db, useCase)
-        graph = use_case.spec.get("graph")
+        graph = studio.with_insights(config, use_case.spec.get("graph"))
         problems = studio.graph_problems(config, graph, full=False) if graph else []
         if until and graph and not problems:
             try:
@@ -589,7 +590,7 @@ def save_spec(
         app.name = use_case.name or app.name
         app.owner = use_case.owner
         studio_state.sync_live(db, app)
-        reply = {**_spec(use_case), "problems": problems}
+        reply = {**_spec(use_case, config), "problems": problems}
         ident = use_case.id
     for run_id in runs:
         request.app.state.runner.submit(run_id)
@@ -598,5 +599,5 @@ def save_spec(
     if runs or live is not None:
         # In background mode the runs are only queued; otherwise they have finished.
         with request.app.state.sessions() as db:
-            reply.update(_spec(db.get(UseCase, ident)))
+            reply.update(_spec(db.get(UseCase, ident), config))
     return reply

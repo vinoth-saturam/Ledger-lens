@@ -9,7 +9,7 @@ DATA_DIR ?= data/out
 SAMPLE := examples/sample_reviews
 SAMPLE_DATA_DIR ?= $(SAMPLE)/data/out
 
-.PHONY: help setup check format data eval demo sample-data sample-eval sample-demo clean app-db app-user api ui app ui-check
+.PHONY: help setup check format data eval demo sample-data sample-eval sample-demo clean app-db app-user infra-up infra-down warehouse-db api ui app ui-check
 
 help:
 	@echo "make setup         create .venv and install everything (uv)"
@@ -22,6 +22,8 @@ help:
 	@echo "Web app (needs APP_DATABASE_URL; see service/README.md):"
 	@echo "make app-db                      create or update the app's tables"
 	@echo "make app-user EMAIL=a@b.com ROLE=admin   add a user (asks for a password)"
+	@echo "make warehouse-db                 create the warehouse database (asks for sudo once) and its tables"
+	@echo "make infra-up | infra-down       start / stop Neo4j (Docker)"
 	@echo "make api | make ui               service on :8000, front end on :5173 (development)"
 	@echo "make app                         build the front end and serve everything on :8000"
 	@echo "make ui-check                    type-check and build the front end"
@@ -69,6 +71,17 @@ app-db:
 app-user: app-db
 	@test -n "$(EMAIL)" || (echo "usage: make app-user EMAIL=a@b.com [NAME='A B'] [ROLE=admin]"; exit 1)
 	$(UV_APP) python -m service.manage create-user --email "$(EMAIL)" --name "$(NAME)" --role $(ROLE)
+
+# The warehouse is a second database on the same PostgreSQL; Neo4j runs in Docker.
+infra-up:
+	bash service/setup_neo4j.sh
+
+infra-down:
+	docker stop shelfguard-neo4j
+
+warehouse-db:
+	bash service/setup_warehouse.sh
+	$(UV_APP) python -m service.manage warehouse-init
 
 api: app-db
 	$(UV_APP) uvicorn service.main:create_app --factory --host 127.0.0.1 --port $(APP_PORT)

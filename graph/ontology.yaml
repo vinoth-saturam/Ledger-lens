@@ -90,6 +90,11 @@ run_kpis:
     block: compute_compliance_kpis
     definition: Weekly units of the covered products in the covered stores during the promotion, against the average week before it started, as a percentage.
     used_for: supporting information only; it never decides a finding
+  approved_kpis:
+    table: kpi.approved_kpis
+    block: compute_approved_kpis
+    definition: One row for each KPI a person approved in the Studio, with its latest value. Each approved KPI also has a table of its own, kpi.kpi_<id>. A KPI is computed from the run after its approval.
+    used_for: the reports and dashboards that follow the approved KPIs; never a finding
   dispute_ledger:
     table: kpi.dispute_ledger
     block: record_dispute_outcomes

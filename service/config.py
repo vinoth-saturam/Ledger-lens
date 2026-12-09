@@ -18,6 +18,14 @@ LOCKED_SETTINGS = frozenset(
         "limit_param",
         "fallback_limit_inr",
         "history_table",
+        # The app fills these in from its database; nobody edits them in a properties panel
+        "areas",
+        "ontology",
+        "previous",
+        "existing",
+        "approved",
+        "skip_agent_for",
+        "force_agent",
     }
 )
 
@@ -34,6 +42,17 @@ class Email:
     password: str = field(default="", repr=False)
     sender: str = "shelfguard@localhost"
     allow: tuple[str, ...] = ()  # addresses, or @domain
+
+
+@dataclass(frozen=True)
+class Stores:
+    """The warehouse and the knowledge graph. Both are optional: without them the app works
+    as before and the Studio says what is not connected. A run never fails because of them."""
+
+    warehouse_url: str = ""
+    neo4j_uri: str = ""
+    neo4j_user: str = "neo4j"
+    neo4j_password: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
@@ -58,6 +77,7 @@ class Config:
     login_window_s: int = 300
     background_runs: bool = True
     email: Email = field(default_factory=Email)
+    stores: Stores = field(default_factory=Stores)
     frontend_dist: Path | None = field(default=ROOT / "frontend" / "dist")
 
 
@@ -95,6 +115,19 @@ def email_from_env() -> Email:
     )
 
 
+def stores_from_env() -> Stores:
+    def value(name: str) -> str:
+        return os.environ.get(name, "").strip()
+
+    warehouse = value("WAREHOUSE_DATABASE_URL")
+    return Stores(
+        warehouse_url=normalise_url(warehouse) if warehouse else "",
+        neo4j_uri=value("NEO4J_URI"),
+        neo4j_user=value("NEO4J_USER") or "neo4j",
+        neo4j_password=os.environ.get("NEO4J_PASSWORD", ""),
+    )
+
+
 def from_env() -> Config:
     url = os.environ.get("APP_DATABASE_URL", "").strip()
     if not url:
@@ -118,4 +151,5 @@ def from_env() -> Config:
         session_hours=int(os.environ.get("APP_SESSION_HOURS") or 8),
         cookie_secure=os.environ.get("APP_COOKIE_SECURE", "").lower() == "true",
         email=email_from_env(),
+        stores=stores_from_env(),
     )
