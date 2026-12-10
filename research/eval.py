@@ -600,7 +600,7 @@ def main() -> None:
     lines = [
         "# Scorecard",
         "",
-        f"- Data: `{shown}`",
+        f"- Data: `{shown.as_posix()}`",
         f"- Generated: {datetime.now(UTC):%Y-%m-%d %H:%M} UTC",
         f"- Run: {run.record.status}, {len(run.record.steps)} steps",
     ]

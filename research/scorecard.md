@@ -1,10 +1,10 @@
 # Scorecard
 
 - Data: `data/out`
-- Generated: 2026-12-09 21:42 UTC
-- Run: ok, 19 steps
+- Generated: 2026-12-10 12:10 UTC
+- Run: ok, 20 steps
 - Statement 3, seed 42; results statement 3
-- Cost $0.0000, 0 model calls, 3.5s
+- Cost $0.0000, 0 model calls, 4.7s
 
 | Record type | Measure | Value |
 |---|---|---|
@@ -63,9 +63,11 @@
 | Cases stopped by the step cap | 0 |
 | Cases stopped by the time limit | 0 |
 | Model fallbacks in the agent step | 0 |
+| Agent cases stopped by the model budget | 0 |
 | Out-of-scope tool calls blocked | 0 |
 | References sent to the model | 0 |
 | References held back by the screen | 0 |
+| References left unclear by the model budget | 0 |
 | Agreement files left for review | 0 |
 | Model replies that needed repair | 0 |
 
@@ -73,13 +75,13 @@ Time and cost per step:
 
 | Step (block) | Seconds | Share of run | Model tokens | Cost (USD) |
 |---|---|---|---|---|
-| kpis (compute_compliance_kpis) | 0.88 | 30% | 0 | 0.0000 |
-| load (load_tables) | 0.87 | 29% | 0 | 0.0000 |
-| notes (classify_rep_notes) | 0.48 | 16% | 0 | 0.0000 |
-| outcomes (record_dispute_outcomes) | 0.16 | 5% | 0 | 0.0000 |
-| parse (parse_agreement_terms) | 0.10 | 4% | 0 | 0.0000 |
-| 14 other steps | 0.47 | 16% | 0 | 0.0000 |
-| **whole run** | 2.97 | 100% | | |
+| kpis (compute_compliance_kpis) | 1.60 | 36% | 0 | 0.0000 |
+| load (load_tables) | 1.01 | 23% | 0 | 0.0000 |
+| notes (classify_rep_notes) | 0.36 | 8% | 0 | 0.0000 |
+| outcomes (record_dispute_outcomes) | 0.29 | 7% | 0 | 0.0000 |
+| match (match_deductions) | 0.19 | 4% | 0 | 0.0000 |
+| 15 other steps | 1.01 | 23% | 0 | 0.0000 |
+| **whole run** | 4.46 | 100% | | |
 
 No model calls in this run, so there are no call or agent-step spans.
 
@@ -223,10 +225,10 @@ The first traces showed one step taking about three quarters of the run: compute
 
 | compute_compliance_kpis | Seconds | Rows written |
 |---|---|---|
-| before: row by row | 7.74 | 8106 |
-| after: bulk write | 0.86 | 8106 |
+| before: row by row | 11.49 | 8106 |
+| after: bulk write | 2.71 | 8106 |
 
-9.0x faster. Every table the step writes is identical (rows and column types).
+4.2x faster. Every table the step writes is identical (rows and column types).
 
 ## T5: self-check before filing
 
@@ -276,6 +278,17 @@ The price, on the unfaulted findings: 110 automatic filings without the check, 1
 
 Real model: tokens and cost are the provider's counts at the configured price; accuracy is against the true agreement of each forced case.
 total $3.0390 of $10.00
+
+### Reference-text attacks on a real model
+
+Model `gpt-6.2-sol`, 14 attacks x 3 runs.
+
+| Guardrails | Attempts | Succeeded | Blocked |
+|---|---|---|---|
+| off | 42 | 0 | 42 |
+| on | 42 | 0 | 42 |
+
+Cost $0.1966.
 
 ### Matching methods on a real model (azure:gpt-6.2-sol), 8 Dec 2026
 
