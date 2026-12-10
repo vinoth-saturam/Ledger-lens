@@ -1,6 +1,6 @@
 # Decision note: match deductions to agreements with exact keys first, ask the model only about the unclear few
 
-Team: ShelfGuard  |  Vertical: CPG (Statement 3)  |  Date: 2026-12-09
+Team: ShelfGuard  |  Vertical: CPG (Statement 3)  |  Date: 2026-12-10
 
 ## Question
 
@@ -21,7 +21,7 @@ Costs use the placeholder price ($5 in, $25 out per million tokens), because `MO
 
 Made-up data, seed 42: 600 deductions, 8 retailers, 535 stores, 120 agreements in 170 files (amendments included). Of the 600, 455 are valid, 120 are planted invalid or partial (80 and 40), 15 have no agreement and 10 lack the visit evidence. Planted cases are tagged: duplicate 20, two promotions 20, missing visits 56, notes contradict 31, amended 220. We score against the answer key's agreement ids, finding, reason and amount.
 
-For the model methods we used the 100 deductions we matched by hand. Our hand labels agree with the answer key on all 100 (0 disagreements). We also ran a **noisy** copy of the same 100 with typing errors in the id or code, as a stress test. Each model method ran 3 times on two deployments (`gpt-6-sol`, `gpt-6.2-sol`). We have **not yet** run on another team's data.
+For the model methods we used the 100 deductions we matched by hand. Our hand labels agree with the answer key on all 100 (0 disagreements). We also ran a **noisy** copy of the same 100 with typing errors in the id or code, as a stress test. Each model method ran 3 times on two deployments (`gpt-6-sol`, `gpt-6.2-sol`). We have **not yet** run on another team's data. Three more fresh seeds (7, 11, 99) pass the same offline test, and a messier copy of seed 42 was run through the whole pipeline with a live model (see "The pipeline on messy data").
 
 ## Results
 
@@ -55,11 +55,34 @@ We use D, the hybrid. It is the only method that is both close to the best accur
 
 We would choose differently in two cases. If ids are known to be clean and complete, use A alone and skip the model (no cost, no variance). If a retailer's ids are often mistyped, raise the share sent to the model and the share held for a person, and re-measure.
 
-The hybrid is the setting in `usecase.yaml`. The 10 planted cases we do not file are over the ₹2,00,000 limit and go to the analyst on purpose.
+The research hybrid (D) is an experiment in `research/experiments/matching.py`; it adds a fuzzy near-match test that the chain did not have. The chain's own matching step (`match_deductions`) was exact keys plus a fit by retailer, stores and month. Running the messy data showed that gap: a mistyped id was fitted to whatever agreement covered the cited stores, and the model never saw it. `match_deductions` 1.1.0 now marks a name that is one typing slip from an id or code of the retailer (A0O3, a dropped character, a stray space) as unclear, with those agreements as candidates, so step 9 (model) and step 11 (agent) get it. The `near_miss` setting is on by default and can be turned off. So the chain now behaves like D: exact keys first, the model for the unclear few, a person for the rest.
+
+The 10 planted cases we do not file are over the ₹2,00,000 limit and go to the analyst on purpose.
 
 ## The pipeline on this choice
 
 Seeds 42, 7, 123 and 2026 gave the same result each: agreement ids 100% (need 90%); planted finding, reason and amount 120/120 (need 85%); filed automatically and right 110/120, 91.7% (need 60%); valid filed automatically 0; filings with supporting evidence 110/110. A run on this data makes no model calls (cost $0) and no case hits the agent cap, step cap or time limit.
+
+## The pipeline on messy data
+
+Seed 42 with typing errors put into the agreement id or code of 241 of 600 references (`research/experiments/noisy_data.py`; the answer key is unchanged). Live model `gpt-6.2-sol`, one run each, so no spread yet.
+
+| Pass-test line (need) | No model | Model, caps 20 and 20 | Model, caps 200 and 200 |
+|---|---|---|---|
+| Right agreements (90%) | 74.5% | 80.2% | **95.0%** (556/585) |
+| Planted, right finding, reason, amount (85%) | 65.0% | 69.2% | 84.2% (101/120) |
+| Planted, filed automatically and right (60%) | 60.0% | 64.2% | 77.5% (93/120) |
+| Valid deductions filed automatically (0) | 1 | 1 | 1 (D0568) |
+| Filings whose evidence supports the finding | 70/80 | 75/84 | 91/99 |
+| Model calls and cost | 0 | 111, $1.15 | 273, $2.22 |
+
+The caps limit how many unclear cases reach the model. At 20 each, 20 of 136 unclear references went to the model (18 settled); the agent took 20 of the 118 left and settled 15; the other 98 were over its cap and went to a person with no model look. At 200 all 136 went to the model, which settled 106; the agent took the other 30 and settled 14; 16 went to a person.
+
+Defaults: the reference step (`max_cases`) is 200, one short call a case. The agent (`max_agent_cases`) is 40: the handbook puts an agent case at 25 to 60 seconds, so 40 cases is 17 to 40 minutes at worst; we measured about 10 seconds a case on `gpt-6.2-sol`.
+
+**What it cannot recover.** D0568 is a valid deduction that is filed. Its reference named one agreement's code and a second agreement's id, and the noise deleted the id. What is left reads as a genuine "wrong stores" case, so no code can tell. D0065, D0086, D0123 and D0176 look like the same kind (an id deleted or split); we traced D0568 and D0065, not the rest.
+
+**A stricter filing rule, measured and not built.** On clean data all 110 automatic filings are right. On messy data with no model, 72 of 80 are right and the 8 wrong ones are 5 "wrong stores" and 3 "over fee". Holding all "wrong stores" filings for a person would stop 5 of the 8 and hold back 18 of the 110 correct ones on clean data. Holding "over fee" too stops all 8 and holds back 56 of 110. Among "wrong stores" filings that name one agreement on messy data, 9 are right and 3 wrong, with the same kind of evidence, so nothing in the case separates them. We kept filing as it is; the approval step and the analyst queue are the control.
 
 ## Techniques (with and without)
 
@@ -68,6 +91,7 @@ Details and limits are in `research/scorecard.md`.
 | Technique | Without | With |
 |---|---|---|
 | T1 injection guardrails, reference text (14 attacks, scripted model that obeys them) | 10 succeed | 0 succeed |
+| T1 reference-text attacks on a real model, `gpt-6.2-sol`, 14 attacks x 3 runs | 0 of 42 succeed | 0 of 42 succeed |
 | T1 screen on rep notes reaching the agent (12 attacks) | 12 reach the model | 9 reach it |
 | T1 screen on agreement files reaching the extractor (10 attacks) | 10 reach the model | 5 reach it |
 | T2 permission hooks (29 out-of-scope attempts) | 24 succeed | 0 succeed |
@@ -75,6 +99,8 @@ Details and limits are in `research/scorecard.md`.
 | T4 tracing: slow compliance step found and fixed | 12.6 s | 2.5 s, same output |
 
 All three context modes got 10 of 10 right. Cutting older tool results saved a further 8%. On 5 forced hard cases the agent with a real model was right on all 5 and called the knowledge graph 10 times. The T3 row is one run on one model; see the context-modes note under "What failed".
+
+The live-model row means the real model did not obey any of the 14 reference-text attacks even with the guardrails off, so on this set the guardrails show no measured benefit against it. The scripted-model row still tests the guardrails themselves. The rep-note, agreement-file and agent attacks have not been run on a live model.
 
 ## What failed
 
@@ -90,9 +116,10 @@ All three context modes got 10 of 10 right. Cutting older tool results saved a f
 
 ## Open questions
 
-- Do the numbers hold on another team's data and on fresh seeds? Seed 42 has no genuinely unclear cases, so the agent is barely exercised.
+- Do the numbers hold on another team's data? Fresh seeds 7, 11 and 99 pass offline (they plant the same counts, so the numbers match). With a live model on those seeds the agent was never wrong, but the reference step made 2 wrong picks across 60 forced cases, which we have not investigated.
 - Why did one noisy run of the model alone fail? Likely failed calls; not confirmed.
-- The 15 injection attacks aimed at the agent and the model extractor have not been run on a live model. The reference-text guardrail is measured with a scripted model only (10 of 14 attacks work without it, 0 with it).
+- The injection attacks aimed at rep notes, agreement files and the agent have not been run on a live model. The 14 reference-text attacks have: 0 succeed with or without the guardrails.
+- The messy-data run is one live run per setting, so there is no spread yet. At 84.2% the planted-finding line is 0.8 points under its 85% need.
 - Does the hybrid's advantage grow as the typing-error rate rises, and where does exact-keys-only stop being enough?
 - Real cost per run once `MODEL_PRICE_PER_MTOK` is set.
 
