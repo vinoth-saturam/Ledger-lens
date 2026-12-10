@@ -35,7 +35,7 @@ from service import (
 )
 from service.api import Body, Cfg, Db, Me, _user, require
 from service.config import Config
-from service.models import Dataset, Run, UseCase, User
+from service.models import BusinessArea, Dataset, Run, SubjectArea, UseCase, User
 
 router = APIRouter(prefix="/api/studio")
 logger = logging.getLogger("shelfguard.studio")
@@ -261,6 +261,17 @@ def available_reports(
 ) -> dict[str, Any]:
     """Reports with rows from this canvas's selected dataset and completed run."""
     ident = _current(db, useCase)
+    use_case = db.get(UseCase, ident) if ident else None
+    spec = use_case.spec if use_case else {}
+    subject = (spec.get("subjects") or [None])[0]
+    custom = db.scalar(
+        select(SubjectArea.id).join(BusinessArea).where(
+            BusinessArea.key == spec.get("area"), SubjectArea.key == subject,
+            SubjectArea.builtin.is_(False),
+        )
+    )
+    if custom is not None:
+        return {"reports": []}
     dataset = studio.dataset_for_use_case(db, ident)
     run = studio.latest_good_run(db, dataset.id, ident) if dataset else None
     if run is None:

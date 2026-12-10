@@ -1369,6 +1369,16 @@ def test_a_created_subject_is_available_in_the_studio_with_its_source_tables(
     assert next(n for n in reopened["graph"]["nodes"] if n["id"] == moved["id"])["x"] == moved["x"]
     assert any(n["id"] == "added-by-user" for n in reopened["graph"]["nodes"])
     assert reopened["subjectGraphs"][f"commercial-finance:{made['key']}"] == graph
+    ok(world["analyst"].post(f"/api/studio/test-run?useCase={saved['spec']['id']}"), 202)
+    report_run = activity(admin)["report"]["source"]
+    assert report_run is not None
+    assert ok(admin.get(f"/api/studio/reports/available?useCase={saved['spec']['id']}"))["reports"] == []
+    own_kpis = ok(admin.get(
+        f"/api/insights/kpis?useCase={saved['spec']['id']}&area=commercial-finance/{made['key']}"
+    ))["kpis"]
+    assert own_kpis
+    assert all(k["areaKey"] == f"commercial-finance/{made['key']}" for k in own_kpis)
+    assert all(k["proposedRunId"] == report_run["runId"] for k in own_kpis)
 
 
 def test_upload_block_lists_csv_and_agreement_inputs_and_rejects_incomplete_data(

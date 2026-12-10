@@ -38,7 +38,7 @@ export function ReportHub({ useCase, area, subjects, overview }: { useCase: numb
   const picked = subjects.map(named).filter((s): s is ReportSubject => !!s);
   const list = picked;
   const homeSubject = list.find((s) => s.id === home);
-  const reports = available.filter((r) => homeSubject?.own || homeSubject?.reports?.some((own) => own.id === r.id));
+  const reports = available.filter((r) => homeSubject?.reports?.some((own) => own.id === r.id));
 
   // A report id (the library opens "ledger" or "agreements") opens the Subject Area that holds it
   const open = list.find((s) => s.id === section) ?? list.find((s) => reports.some((r) => r.id === section) && s.id === home) ?? homeSubject ?? list[0];
@@ -46,7 +46,7 @@ export function ReportHub({ useCase, area, subjects, overview }: { useCase: numb
   const subjectOverview = open && <SubjectReport key={open.id} subject={{ ...open, reports: open.own ? [] : open.reports?.filter((r) => reports.some((a) => a.id === r.id)) }} useCase={useCase} />;
   return (
     <div className="reporthub">
-      <div className="reporthub__tabs">
+      {list.length > 1 && <div className="reporthub__tabs">
         <SegmentedControl
           aria-label="Subject Area reports"
           kind="tabs"
@@ -56,8 +56,8 @@ export function ReportHub({ useCase, area, subjects, overview }: { useCase: numb
           onChange={(id) => showReport(id, scope)}
           options={list.map((s) => ({ value: s.id, label: s.name }))}
         />
-      </div>
-      {open && open.id === home && reports.length > 0 && (
+      </div>}
+      {open && open.id === home && !open.own && reports.length > 0 && (
         <div className="reporthub__tabs">
           <SegmentedControl
             aria-label={`${open.name} reports`}
