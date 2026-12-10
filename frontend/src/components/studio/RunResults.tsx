@@ -139,9 +139,11 @@ export function RunResults({ options }: { options: RunOption[] }) {
   const [route, setRoute] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
-  const [found, setFound] = useState<{ total: number; items: Finding[] }>({ total: 0, items: [] });
+  const [found, setFound] = useState<{ key: string; total: number; items: Finding[] }>({ key: "", total: 0, items: [] });
 
   const state = options.length ? id : null;
+  const shownRun = run?.id === Number(state) ? run : null;
+  const queryKey = `${shownRun?.id ?? ""}:${route}:${search}:${page}`;
   useEffect(() => {
     if (!state) return setRun(null);
     let stop = false;
@@ -160,17 +162,18 @@ export function RunResults({ options }: { options: RunOption[] }) {
   }, [state]);
 
   useEffect(() => {
-    if (!run) return setFound({ total: 0, items: [] });
+    if (!shownRun) return setFound({ key: "", total: 0, items: [] });
     let stop = false;
     const query = new URLSearchParams({ route, q: search, limit: String(PAGE), offset: String(page * PAGE) });
-    api<{ total: number; items: Finding[] }>(`/runs/${run.id}/findings?${query}`).then((r) => !stop && setFound(r));
+    api<{ total: number; items: Finding[] }>(`/runs/${shownRun.id}/findings?${query}`).then((r) => !stop && setFound({ key: queryKey, ...r }));
     return () => {
       stop = true;
     };
-  }, [run, route, search, page]);
+  }, [shownRun, route, search, page, queryKey]);
 
   if (!options.length) return null;
-  const pages = Math.max(1, Math.ceil(found.total / PAGE));
+  const visible = shownRun && found.key === queryKey ? found : { total: 0, items: [] as Finding[] };
+  const pages = Math.max(1, Math.ceil(visible.total / PAGE));
   return (
     <Card className="report__trend">
       <CardHeader icon={<TileIcon icon={ListChecksIcon} active />} title="Results" description="Every deduction one run checked, with what it found and the evidence." titleAs="h2" />
@@ -180,38 +183,38 @@ export function RunResults({ options }: { options: RunOption[] }) {
           <SegmentedControl aria-label="Route" size="sm" value={route} onChange={(v) => { setRoute(v); setPage(0); }} options={routes} />
           <TextField size="sm" aria-label="Search by deduction or retailer id" placeholder="Deduction or retailer id" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
         </div>
-        {run && (
+        {shownRun && (
           <p className="small">
-            {run.status === "ok"
-              ? `${run.summary.deductions ?? 0} deductions checked. ${(run.summary.by_route ?? []).map((g) => `${g.count} ${g.key === "auto_filed" ? "filed automatically" : g.key === "analyst" ? "for the analyst" : "with nothing to dispute"}`).join(", ")}.`
-              : run.status === "failed"
-                ? `The run failed: ${run.errors.join("; ")}`
+            {shownRun.status === "ok"
+              ? `${shownRun.summary.deductions ?? 0} deductions checked. ${(shownRun.summary.by_route ?? []).map((g) => `${g.count} ${g.key === "auto_filed" ? "filed automatically" : g.key === "analyst" ? "for the analyst" : "with nothing to dispute"}`).join(", ")}.`
+              : shownRun.status === "failed"
+                ? `The run failed: ${shownRun.errors.join("; ")}`
                 : "The run is still going."}
-            {run.status === "ok" && run.mode !== "live" ? " A dry run: nothing was filed." : ""}
+            {shownRun.status === "ok" && shownRun.mode !== "live" ? " A dry run: nothing was filed." : ""}
           </p>
         )}
-        {found.items.length > 0 && (
+        {visible.items.length > 0 && (
           <ul className="results">
-            {found.items.map((f) => (
-              <Row key={f.id} f={f} dataset={run!.dataset_id} />
+            {visible.items.map((f) => (
+              <Row key={f.id} f={f} dataset={shownRun!.dataset_id} />
             ))}
           </ul>
         )}
-        {found.total > PAGE && (
+        {visible.total > PAGE && (
           <div className="results__bar">
             <Button variant="secondary" size="sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-            <span className="muted small">{`Page ${page + 1} of ${pages} · ${found.total} deductions`}</span>
+            <span className="muted small">{`Page ${page + 1} of ${pages} · ${visible.total} deductions`}</span>
             <Button variant="secondary" size="sm" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}>Next</Button>
           </div>
         )}
-        {run?.log && (
+        {shownRun?.log && (
           <details className="psec__fold">
             <summary className="psec__summary">
               <Icon icon={ChevronRightIcon} size={14} className="psec__chev" />
               <span className="small">Run log</span>
             </summary>
             <div className="psec__body">
-              <CodeBlock code={run.log} wrap maxHeight={320} copyable />
+              <CodeBlock code={shownRun.log} wrap maxHeight={320} copyable />
             </div>
           </details>
         )}

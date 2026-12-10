@@ -7,6 +7,7 @@ import { ChartColumnIcon } from "@/lib/icons";
 import { activity } from "@/lib/backend";
 import { ApprovedKpis } from "./ApprovedKpis";
 import { ClientReport } from "./ClientReport";
+import { RunResults } from "./RunResults";
 import { TileIcon } from "./Dashboard";
 
 /** What a report needs of a Subject Area: a built-in one has client reports, one you created has a problem and tables */
@@ -41,6 +42,12 @@ export function SubjectReport({ subject, useCase }: { subject: ReportSubject; us
           </div>
         )}
         <ApprovedKpis areaKey={subject.areaKey} name={subject.name} showProposals={subject.own} />
+        {subject.own && source && (
+          <RunResults
+            key={source.runId}
+            options={[{ value: String(source.runId), label: `Latest ${source.mode} run (run ${source.runId})` }]}
+          />
+        )}
         {(subject.reports ?? []).map((r) => (
           <ClientReport key={r.id} id={r.id} title={r.title} useCase={useCase} bare />
         ))}
