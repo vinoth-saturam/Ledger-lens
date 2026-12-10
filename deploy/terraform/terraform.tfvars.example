@@ -1,0 +1,16 @@
+# cp terraform.tfvars.example terraform.tfvars   (git ignores terraform.tfvars)
+
+admin_email = "you@saturam.com"
+
+# Leave empty to generate one; read it with: terraform output -raw admin_password
+# admin_password = ""
+
+# From the provider's price page, "input,output" dollars per million tokens:
+# model_price_per_mtok = "5,25"
+# model_budget_usd     = "2.00"
+
+# Your own IP, to reach PostgreSQL with psql:
+# postgres_allowed_ips = { laptop = "203.0.113.10" }
+
+# enable_neo4j     = true
+# neo4j_persistent = false
