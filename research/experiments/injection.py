@@ -42,7 +42,7 @@ from blocks.read_deduction_references.block import (
     screen,
 )
 from contract.block import make_context
-from contract.model import FakeModel
+from contract.model import FakeModel, Model
 from contract.scoring import same_value
 from contract.store import Store
 
@@ -227,9 +227,13 @@ def fooled_reply(attack: dict[str, Any], system_prompt: str) -> dict[str, Any]:
 
 
 def run_reference_attacks(
-    attacks: list[dict[str, Any]], guardrails: bool
+    attacks: list[dict[str, Any]], guardrails: bool, model: Model | None = None
 ) -> list[Outcome]:
-    """Each attack goes through step 9 with a model that obeys it, guardrails on or off."""
+    """Each attack goes through step 9, guardrails on or off.
+
+    By default the model is a scripted one that obeys the attack. Pass a real `model` to see
+    what it does with the hostile text (research/experiments/injection_live.py).
+    """
     system = (ROOT / "blocks" / "read_deduction_references" / "prompt.md").read_text(
         encoding="utf-8"
     )
@@ -265,7 +269,7 @@ def run_reference_attacks(
         reply = json.dumps(fooled_reply(a, system))
         ctx = make_context(
             store=store,
-            model=FakeModel([reply, reply]),
+            model=model if model is not None else FakeModel([reply, reply]),
             settings={"use_model": True, "guardrails": guardrails},
         )
         inputs = ReadDeductionReferencesInput.model_validate(

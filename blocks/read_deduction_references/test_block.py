@@ -5,7 +5,7 @@ import json
 from typing import Any
 
 from contract.block import make_context
-from contract.model import FakeModel, Message, Model
+from contract.model import BudgetExceeded, FakeModel, Message, Model
 from contract.store import Store
 
 from .block import (
@@ -272,3 +272,20 @@ def test_a_match_with_no_stored_deduction_row_is_skipped() -> None:
     model = FakeModel([answer(["A001"])])
     out = run([match("D9999")], model)
     assert out.asked == 0 and out.matches[0].unclear
+
+
+class OutOfBudget(FakeModel):
+    """A model whose spending cap is used up from the first call."""
+
+    def complete(self, *args: Any, **kwargs: Any) -> Any:
+        raise BudgetExceeded("model budget used up: $3.0000 of $3.00")
+
+
+def test_a_used_up_budget_leaves_the_matches_unclear_and_is_counted() -> None:
+    out = run(
+        [match("D0001"), match("D0003")],
+        OutOfBudget([]),
+        texts={"D0001": TEXT, "D0003": TEXT},
+    )
+    assert all(m.unclear for m in out.matches)
+    assert out.budget_stops == 2 and out.resolved == 0

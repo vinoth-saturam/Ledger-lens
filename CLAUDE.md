@@ -59,7 +59,7 @@ These decide the pass test. Full wording is in the statement.
 
 ## How we build it
 
-- **Rules first, agent second.** Code settles clear cases. The agent (`review_unclear_cases`) takes only unclear ones, capped (`max_agent_cases`, default 20, so `make eval` stays under 30 minutes), and only proposes corrected inputs; the rules re-run on them. Over the cap or on a model error the case goes to the analyst, keeping the rule finding, and is never auto-filed.
+- **Rules first, agent second.** Code settles clear cases. The agent (`review_unclear_cases`) takes only unclear ones, capped (`max_agent_cases`, default 40: the handbook puts an agent case at 25 to 60 s, so 40 cases is 17 to 40 minutes at worst; we measured about 10 s on gpt-6.2-sol), and only proposes corrected inputs; the rules re-run on them. Over the cap or on a model error the case goes to the analyst, keeping the rule finding, and is never auto-filed.
 - **Thin chain first.** Task B0: every block in its simplest version, wired end to end, so `make eval` writes a scorecard; then deepen one block at a time against its tests.
 - **Exception reasons are a closed list** (`docs/INTERFACES.md` §2). A guard holds a case and the run goes on.
 - `cap_filings_per_run` is off in `make eval` and `make demo`.

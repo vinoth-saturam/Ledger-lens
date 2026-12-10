@@ -5,6 +5,11 @@ retailer picks that agreement (up to two). One that names only codes found in no
 agreement of its retailer has no agreement. Only a reference that names nothing is
 fitted, by retailer, cited stores and the period month. Doubtful cases are marked
 unclear with their candidates, never guessed.
+
+A name that is one typing slip away from an id or code of the retailer (OCR-style swap such
+as A0O3, a dropped or extra character, a stray space) is not fitted: it is unclear, with the
+agreements it could be as candidates. Fitting would silently pick whatever agreement happens
+to cover the cited stores. With `near_miss` off the block behaves as it did before.
 """
 
 from __future__ import annotations
@@ -69,10 +74,52 @@ class MatchDeductionsOutput(BaseModel):
 class MatchDeductionsSettings(BaseModel):
     fit_when_unnamed: bool = True
     max_agreements: int = 2
+    near_miss: bool = True
 
 
 def month_number(day: dt.date) -> int:
     return day.year * 12 + day.month
+
+
+TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
+LOOKALIKES = {
+    frozenset("O0"),
+    frozenset("L1"),
+    frozenset("I1"),
+    frozenset("S5"),
+    frozenset("B8"),
+}
+MIN_TOKEN = 3
+
+
+def one_slip(token: str, target: str) -> bool:
+    """True when `token` is `target` with one swapped, dropped or extra character (not equal)."""
+    if token == target:
+        return False
+    if len(token) == len(target):
+        wrong = [(a, b) for a, b in zip(token, target, strict=True) if a != b]
+        return len(wrong) == 1 and frozenset(wrong[0]) in LOOKALIKES
+    if len(token) == len(target) - 1:
+        return any(target[:i] + target[i + 1 :] == token for i in range(len(target)))
+    if len(token) == len(target) + 1:
+        return any(token[:i] + token[i + 1 :] == target for i in range(len(token)))
+    return False
+
+
+def near_agreements(text: str, mine: list[EffectiveTerms]) -> list[str]:
+    """Agreements of this retailer whose id or code the text almost names."""
+    words = [w.upper() for w in TOKEN_RE.findall(text)]
+    # Two or three words run together ("A 043", "KMV 4821") name an id after a stray space.
+    joined = [a + b for a, b in zip(words, words[1:], strict=False)]
+    joined += [a + b + c for a, b, c in zip(words, words[1:], words[2:], strict=False)]
+    found = set()
+    for a in mine:
+        for target in (a.agreement_id.upper(), a.promo_code.upper()):
+            if target in joined or any(
+                one_slip(s, target) for s in words + joined if len(s) >= MIN_TOKEN
+            ):
+                found.add(a.agreement_id)
+    return sorted(found)
 
 
 def match_one(
@@ -125,6 +172,10 @@ def match_one(
         if len(hit) > settings.max_agreements:
             return made("none", [], 0.0, named, True, hit)
         return made("named_id" if by_id else "named_code", hit, 1.0, named)
+    if settings.near_miss:
+        near = near_agreements(text, mine)
+        if near:
+            return made("none", [], 0.0, [], True, near)
     named_unknown = sorted(ids | codes)
     if named_unknown:
         maybe = sorted(ids & unreadable)

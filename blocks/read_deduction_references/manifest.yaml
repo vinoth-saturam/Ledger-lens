@@ -31,6 +31,9 @@ outputs:
   - name: flagged
     type: int
     description: How many unclear matches were held back from the model because their reference text reads like instructions.
+  - name: budget_stops
+    type: int
+    description: How many unclear matches were left unclear because the run's model budget was used up.
   - name: summary
     type: str
     description: One line for the run log.
@@ -43,7 +46,7 @@ settings:
     default: false
     description: Resolve unclear references with the model. Off keeps every match unchanged.
   max_cases:
-    default: 20
+    default: 200
     description: Send at most this many unclear matches to the model per run (a cost guard).
   max_repairs:
     default: 1
