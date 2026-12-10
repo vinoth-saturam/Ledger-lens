@@ -55,6 +55,19 @@ export type GraphNode = { id: string; label: string; type: "business" | "subject
 export type GraphEdge = { from: string; to: string; rel: string };
 export type GraphLineage = { connected: boolean; nodes: GraphNode[]; edges: GraphEdge[] };
 
+export type WarehouseTable = { layer: "raw" | "clean" | "kpi" | "semantic"; table: string; schema: string; rows: number; columns: { name: string; type: string }[] };
+export type WarehouseCatalog = { connected: boolean; schemaPrefix?: string; tables: WarehouseTable[] };
+export type TablePage = { table: string; offset: number; total: number; rows: Record<string, unknown>[] };
+export type GraphOverview = {
+  connected: boolean;
+  nodes?: { type: string; n: number }[];
+  edges?: { type: string; n: number }[];
+  ontology?: { name: string; source: string; props: unknown; tables: string[] }[];
+  relations?: { from: string; name: string; to: string; meaning: string | null }[];
+  areas?: { business: string; subject: string; key: string }[];
+  kpis?: { status: string; n: number }[];
+};
+
 export type Why = { source: string; scope: string[]; steps: { step: string; title: string; why: string }[] };
 
 export type StepExplanation = {
@@ -86,6 +99,9 @@ export const insightsApi = {
   newSubject: (area: string, name: string, description: string, problem: string, tables: string[]) =>
     api<{ key: string; next: string }>(`/insights/areas/${encodeURIComponent(area)}/subjects`, "POST", { name, description, problem, tables }),
   lineage: (useCase?: number) => api<GraphLineage>(`/insights/graph/lineage${useCase ? `?useCase=${useCase}` : ""}`),
+  warehouse: () => api<WarehouseCatalog>("/insights/warehouse/tables"),
+  tablePage: (table: string, offset: number, limit: number) => api<TablePage>(`/insights/warehouse/preview?table=${encodeURIComponent(table)}&offset=${offset}&limit=${limit}`),
+  graphOverview: () => api<GraphOverview>("/insights/graph"),
   why: (useCase?: number) => api<Why>(`/insights/why${useCase ? `?useCase=${useCase}` : ""}`),
   explain: (step: string, useCase?: number) => api<StepExplanation>(`/insights/explain/${encodeURIComponent(step)}${useCase ? `?useCase=${useCase}` : ""}`),
 };

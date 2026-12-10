@@ -338,7 +338,7 @@ def warehouse_tables(request: Request, db: Db, user: Me) -> dict[str, Any]:
 
 @router.get("/warehouse/preview")
 def warehouse_preview(
-    request: Request, db: Db, user: Me, table: str, limit: int = 20
+    request: Request, db: Db, user: Me, table: str, limit: int = 20, offset: int = 0
 ) -> dict[str, Any]:
     dataset = _need_dataset(db)
     layer, _, name = table.partition(".")
@@ -349,15 +349,27 @@ def warehouse_preview(
         raise HTTPException(
             400, "Name a table as layer.name, for example clean.deductions"
         )
+    start = max(int(offset), 0)
     try:
-        rows = _warehouse(request).query(
-            dataset.name, f"select * from {layer}.{name}", min(max(limit, 1), 100)
+        warehouse = _warehouse(request)
+        rows = warehouse.query(
+            dataset.name,
+            f"select * from {layer}.{name} offset {start}",
+            min(max(limit, 1), 100),
         )
+        total = warehouse.query(
+            dataset.name, f"select count(*) as n from {layer}.{name}", 1
+        )[0]["n"]
     except Exception as exc:
         raise HTTPException(
             503, f"The warehouse could not be read: {type(exc).__name__}"
         ) from exc
-    return {"table": table, "rows": json.loads(json.dumps(rows, default=str))}
+    return {
+        "table": table,
+        "offset": start,
+        "total": int(total),
+        "rows": json.loads(json.dumps(rows, default=str)),
+    }
 
 
 @router.get("/graph")

@@ -21,6 +21,7 @@ import { useSession } from "@/lib/session";
 import { emptyIntake, flush, setIntake } from "@/lib/spec";
 import { fmtMs } from "@/lib/useTestRuns";
 import { openUseCase, refresh } from "@/lib/workspace";
+import { DataSourceView, GraphsView } from "./DataSource";
 import { ApprovedKpisByArea, KpiSummary, SuggestedKpisByArea } from "./ApprovedKpis";
 import { TileIcon } from "./Dashboard";
 import { Icon } from "./Icon";
@@ -301,6 +302,8 @@ type Setup = {
   users: { name: string; email: string; role: string; active: boolean }[];
 };
 
+type Panel = "datasets" | "source" | "model" | "email" | "users";
+
 export function ConfigureView() {
   const session = useSession();
   const [data, setData] = useState<Setup | null>(null);
@@ -314,60 +317,120 @@ export function ConfigureView() {
       .then(refresh)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
+  const [open, setOpen] = useState<Panel | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(null);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
+  const active = data?.datasets.find((d) => d.active) ?? null;
+  const boxes: { id: Panel; icon: IconData; title: string; line: string; badge?: ReactNode }[] = [
+    { id: "datasets", icon: DatabaseIcon, title: "Datasets", line: data ? `${data.datasets.length} found · active: ${active?.name ?? "none"}` : "", badge: active ? <Badge tone="success" dot>Active</Badge> : undefined },
+    { id: "source", icon: WorkflowIcon, title: "Data source", line: active ? `${Object.keys(active.rows).length} files → raw, clean and KPI tables` : "Tables, layers and graphs" },
+    { id: "model", icon: SparklesIcon, title: "Model", line: data ? data.model || "None: rules run offline" : "", badge: data ? <Badge tone={data.model ? "success" : undefined}>{data.model ? "On" : "Off"}</Badge> : undefined },
+    { id: "email", icon: MailIcon, title: "Email", line: data ? (data.email.mode === "smtp" ? `Mail server ${data.email.host}` : "Written to the outbox, not sent") : "" },
+    ...(data && data.users.length > 0 ? [{ id: "users" as Panel, icon: UserCheckIcon, title: "Users", line: `${data.users.length} users · sign-in by ${data.signIn}` }] : []),
+  ];
+  const shown = boxes.find((b) => b.id === open);
   return (
     <Page icon={DatabaseIcon} title="Configure" text={`How this installation is set up. Signed in as ${session?.email ?? ""}.`}>
-      <Section icon={DatabaseIcon} title="Datasets" text="The data folders found. Runs read the active one. Add one with `make data SEED=n OUT=data/seed_n`, then restart.">
-        {error && <p className="small runs__err" role="alert">{error}</p>}
-        <ul className="places">
-          {data?.datasets.map((d) => (
-            <Row key={d.id}>
-              <span className="places__main">
-                <span className="small">{`${d.name} · as of ${d.asOf}${d.limit ? ` · filing limit ${rupees(d.limit)}` : ""}`}</span>
-                <span className="muted small">{Object.entries(d.rows).map(([k, v]) => `${k} ${v}`).join(" · ")}</span>
-              </span>
-              {d.active ? <Badge tone="success" dot>Active</Badge> : <Button variant="secondary" size="sm" onClick={() => use(d.id)}>Use this data</Button>}
-            </Row>
-          ))}
-        </ul>
-      </Section>
-      <Section icon={WorkflowIcon} title="Model" text="Set by MODEL_PROVIDER and MODEL_ID in .env. Keys are never shown.">
-        <p className="small">{data ? data.model || "None: the rules run offline and drafting uses simple rules." : ""}</p>
-      </Section>
-      <Section icon={MailIcon} title="Email" text="Set in .env: EMAIL_MODE, SMTP_HOST, SMTP_USER, SMTP_PASSWORD, EMAIL_ALLOWED_TO. Restart the service after changing them.">
-        {data && (
-          <dl className="report__facts">
-            <dt className="muted small">Mode</dt>
-            <dd>{data.email.mode === "smtp" ? "Sent through the mail server" : "Written to outbox/app/notifications/, not sent"}</dd>
-            {data.email.mode === "smtp" && (
-              <>
-                <dt className="muted small">Server</dt>
-                <dd>{`${data.email.host}:${data.email.port}`}</dd>
-                <dt className="muted small">From</dt>
-                <dd>{data.email.sender}</dd>
-                <dt className="muted small">Password</dt>
-                <dd>{data.email.hasPassword ? "Set" : "Not set"}</dd>
-                <dt className="muted small">May be sent to</dt>
-                <dd>{data.email.allow.join(", ")}</dd>
-              </>
-            )}
-          </dl>
-        )}
-      </Section>
-      {data && data.users.length > 0 && (
-        <Section icon={UserCheckIcon} title="Users" text={`Sign-in by ${data.signIn}. Add one with \`make app-user EMAIL=… ROLE=analyst\`.`}>
-          <ul className="places">
-            {data.users.map((u) => (
-              <Row key={u.email}>
-                <span className="places__main">
-                  <span className="small">{u.name}</span>
-                  <span className="muted small">{u.email}</span>
-                </span>
-                <Badge>{words(u.role)}</Badge>
-                {!u.active && <Badge tone="warning">Off</Badge>}
-              </Row>
-            ))}
-          </ul>
-        </Section>
+      <div className="cfg-boxes">
+        {boxes.map((b) => (
+          <button key={b.id} type="button" className="cfg-box" data-on={open === b.id || undefined} onClick={() => setOpen(b.id)}>
+            <span className="cfg-box__top">
+              <TileIcon icon={b.icon} active />
+              {b.badge}
+            </span>
+            <span className="cfg-box__title">{b.title}</span>
+            <span className="cfg-box__line muted small">{b.line}</span>
+            <span className="cfg-box__go small">Open →</span>
+          </button>
+        ))}
+      </div>
+      {shown && (
+        <>
+          <div className="cfg-scrim" onClick={() => setOpen(null)} aria-hidden />
+          <aside className="cfg-panel" data-wide={open === "source" || undefined} role="dialog" aria-label={shown.title}>
+            <header className="cfg-panel__head">
+              <TileIcon icon={shown.icon} active />
+              <h2>{shown.title}</h2>
+              <Button variant="ghost" size="sm" onClick={() => setOpen(null)} aria-label="Close">✕</Button>
+            </header>
+            <div className="cfg-panel__body">
+              {open === "datasets" && (
+                <>
+                  <p className="muted small">The data folders found. Runs read the active one. Add one with `make data SEED=n OUT=data/seed_n`, then restart.</p>
+                  {error && <p className="small runs__err" role="alert">{error}</p>}
+                  <ul className="places">
+                    {data?.datasets.map((d) => (
+                      <Row key={d.id}>
+                        <span className="places__main">
+                          <span className="small">{`${d.name} · as of ${d.asOf}${d.limit ? ` · filing limit ${rupees(d.limit)}` : ""}`}</span>
+                          <span className="muted small">{Object.entries(d.rows).map(([k, v]) => `${k} ${v}`).join(" · ")}</span>
+                        </span>
+                        {d.active ? <Badge tone="success" dot>Active</Badge> : <Button variant="secondary" size="sm" onClick={() => use(d.id)}>Use this data</Button>}
+                      </Row>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {open === "source" && (
+                <>
+                  <p className="muted small">How the data travels: the data folder, then raw, clean and KPI tables. Click a step to list its tables and a table to read it in full.</p>
+                  <DataSourceView dataset={active} />
+                  <h3 className="cfg-panel__sub">Graphs</h3>
+                  <p className="muted small">The tables and how they link, and the knowledge graph kept in Neo4j.</p>
+                  <GraphsView />
+                </>
+              )}
+              {open === "model" && (
+                <>
+                  <p className="muted small">Set by MODEL_PROVIDER and MODEL_ID in .env. Keys are never shown.</p>
+                  <p className="small">{data ? data.model || "None: the rules run offline and drafting uses simple rules." : ""}</p>
+                </>
+              )}
+              {open === "email" && data && (
+                <>
+                  <p className="muted small">Set in .env: EMAIL_MODE, SMTP_HOST, SMTP_USER, SMTP_PASSWORD, EMAIL_ALLOWED_TO. Restart the service after changing them.</p>
+                  <dl className="report__facts">
+                    <dt className="muted small">Mode</dt>
+                    <dd>{data.email.mode === "smtp" ? "Sent through the mail server" : "Written to outbox/app/notifications/, not sent"}</dd>
+                    {data.email.mode === "smtp" && (
+                      <>
+                        <dt className="muted small">Server</dt>
+                        <dd>{`${data.email.host}:${data.email.port}`}</dd>
+                        <dt className="muted small">From</dt>
+                        <dd>{data.email.sender}</dd>
+                        <dt className="muted small">Password</dt>
+                        <dd>{data.email.hasPassword ? "Set" : "Not set"}</dd>
+                        <dt className="muted small">May be sent to</dt>
+                        <dd>{data.email.allow.join(", ")}</dd>
+                      </>
+                    )}
+                  </dl>
+                </>
+              )}
+              {open === "users" && data && (
+                <>
+                  <p className="muted small">{`Sign-in by ${data.signIn}. Add one with \`make app-user EMAIL=… ROLE=analyst\`.`}</p>
+                  <ul className="places">
+                    {data.users.map((u) => (
+                      <Row key={u.email}>
+                        <span className="places__main">
+                          <span className="small">{u.name}</span>
+                          <span className="muted small">{u.email}</span>
+                        </span>
+                        <Badge>{words(u.role)}</Badge>
+                        {!u.active && <Badge tone="warning">Off</Badge>}
+                      </Row>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          </aside>
+        </>
       )}
     </Page>
   );
