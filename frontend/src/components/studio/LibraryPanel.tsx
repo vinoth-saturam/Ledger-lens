@@ -31,7 +31,7 @@ import { insightsApi } from "@/lib/insights";
 import { reloadCatalog } from "@/lib/workspace";
 import { businessAreas, templates, type SubjectArea } from "@/data/taxonomy";
 import { blockInfo } from "@/lib/blockInfo";
-import { copyBlocksOnly, DRAG_MIME, isStep, kindLabel, needsOf, runOrder, type Graph } from "@/lib/flow";
+import { copyCanvas, DRAG_MIME, isStep, kindLabel, needsOf, runOrder, type Graph } from "@/lib/flow";
 import { countStates, covers, groupFields, kpisOf, statusOf, templateGraph, useScope, valueOf, type ScopeGroup } from "@/lib/intake";
 import { flush, loadSpec, type Spec } from "@/lib/spec";
 import type { Flow } from "@/lib/useFlow";
@@ -551,7 +551,7 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
   /** A Business or Subject Area was just added: open its own editable canvas. */
   const added = async (areaKey: string, subjectKey: string, copyFrom: string) => {
     const source = copyFrom ? canvasFor(copyFrom) : null;
-    const copied = source ? copyBlocksOnly(source) : null;
+    const copied = source ? copyCanvas(source) : null;
     await reloadCatalog();
     const starter = templates.find((t) => t.id === keyOf(areaKey, subjectKey));
     const graph = copied ?? (starter ? templateGraph(starter) : null);
@@ -644,14 +644,14 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
             {chosen?.custom && <SubjectAreaActions areaKey={spec.area} area={chosen} onDelete={() => removeSubject(spec.area, chosen.id)} />}
             {chosen?.custom && (
               <Select
-                aria-label="Copy blocks from"
-                label="Copy blocks from"
+                aria-label="Copy canvas from"
+                label="Copy canvas from"
                 size="sm"
                 value=""
                 placeholder="Pick a subject area…"
                 onChange={(id) => {
                   const graph = canvasFor(id);
-                  if (graph && chosen) showCanvas(spec.area, chosen.id, copyBlocksOnly(graph));
+                  if (graph && chosen) showCanvas(spec.area, chosen.id, copyCanvas(graph));
                 }}
                 options={businessAreas.flatMap((b) => b.subjectAreas.filter((s) => keyOf(b.id, s.id) !== keyOf(spec.area, chosen.id)).map((s) => ({ value: keyOf(b.id, s.id), label: `${b.name} / ${s.name}` })))}
               />

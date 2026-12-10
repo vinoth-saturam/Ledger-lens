@@ -41,6 +41,7 @@ export function ApprovedKpis({ areaKey, name }: { areaKey: string; name: string 
   useEffect(load, [load, stamp]);
   const approved = kpis.filter((k) => k.status === "approved");
   const waiting = kpis.filter((k) => k.status === "proposed").length;
+  const runId = activity().report.source?.runId;
   return (
     <section className="report__section" aria-label={`Approved KPIs of ${name}`}>
       <h2 className="report__subhead">
@@ -54,8 +55,8 @@ export function ApprovedKpis({ areaKey, name }: { areaKey: string; name: string 
             <Card key={k.id} className="report__stat">
               <CardContent className="report__stat-body">
                 <span className="muted small" title={k.definition}>{k.name}</span>
-                <span className="report__stat-value">{!k.computed ? "next run" : k.rows > 1 ? `${k.rows.toLocaleString()} groups` : withUnit(k.value, k.unit)}</span>
-                <Rows kpi={k} />
+                <span className="report__stat-value">{!runId || k.computedRunId !== runId ? "Not computed in this run" : k.rows > 1 ? `${k.rows.toLocaleString()} groups` : withUnit(k.value, k.unit)}</span>
+                {runId === k.computedRunId && <Rows kpi={k} />}
               </CardContent>
             </Card>
           ))}

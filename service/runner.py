@@ -290,7 +290,7 @@ class Runner:
             started = db.get(Run, run_id)
             if started is not None:
                 # What this run will take, so the screens show every step waiting from the start
-                started.progress = {"plan": step_ids, "status": {}}
+                started.progress = {**(started.progress or {}), "plan": step_ids, "status": {}}
 
         def log(line: str) -> None:
             lines.append(line)
@@ -305,7 +305,7 @@ class Runner:
                         current.current_step = (
                             step_ids[done] if done < len(step_ids) else ""
                         )
-                        current.progress = {"plan": step_ids, "status": dict(ended)}
+                        current.progress = {**(current.progress or {}), "plan": step_ids, "status": dict(ended)}
 
         tables: dict[str, list[dict[str, Any]]] = {}
         held: list[Store] = []

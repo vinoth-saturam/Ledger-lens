@@ -261,8 +261,20 @@ def available_reports(
 ) -> dict[str, Any]:
     """Reports with rows from this canvas's selected dataset and completed run."""
     ident = _current(db, useCase)
+    dataset = studio.dataset_for_use_case(db, ident)
+    run = studio.latest_good_run(db, dataset.id, ident) if dataset else None
+    if run is None:
+        return {"reports": []}
+    required = {
+        "retailers": "match", "queue": "route", "ledger": "file",
+        "compliance": "kpis", "agreements": "agreements",
+        "sales": "kpis", "forecast": "forecast",
+    }
+    plan = set((run.progress or {}).get("plan", []))
     available = []
     for name in reports.REPORTS:
+        if required.get(name) not in plan:
+            continue
         found = reports.build(db, config, name, ident)
         if found and any(section.get("rows") for section in found["sections"]):
             available.append({"id": name, "title": found["title"]})
@@ -394,6 +406,11 @@ def _new_run(
         mode=mode,
         requested_by=user_id,
         until_step=until,
+        progress={
+            "area": use_case.spec.get("area"),
+            "subject": (use_case.spec.get("subjects") or [None])[0],
+            "canvasSignature": studio.canvas_signature(use_case.spec.get("graph")),
+        },
     )
     db.add(run)
     db.flush()

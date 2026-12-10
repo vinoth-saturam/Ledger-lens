@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import hashlib
+import json
 import os
 from collections.abc import Callable
 from decimal import Decimal
@@ -1188,25 +1190,81 @@ def _decision(case: Case, finding: RunFinding, retailer: str) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def canvas_signature(graph: dict[str, Any] | None) -> str:
+    """The execution relevant part of a saved canvas, excluding layout and labels."""
+    graph = graph or {}
+    shape = {
+        "nodes": sorted(
+            ({"id": n.get("id"), "type": n.get("type"), "off": bool(n.get("off")),
+              "config": n.get("config") or {}} for n in graph.get("nodes", [])),
+            key=lambda n: str(n["id"]),
+        ),
+        "edges": sorted(
+            ({"from": e.get("from"), "to": e.get("to"), "port": e.get("port", "out")}
+             for e in graph.get("edges", [])),
+            key=lambda e: (str(e["from"]), str(e["to"]), str(e["port"])),
+        ),
+    }
+    return hashlib.sha256(json.dumps(shape, sort_keys=True).encode()).hexdigest()
+
+
 def latest_good_run(
     db: Session, dataset_id: int, use_case_id: int | None
 ) -> Run | None:
-    """The run the reports read: the newest finished one that went through every step."""
+    """The newest completed run for the selected Subject Area and dataset."""
     good = select(Run).where(
         Run.dataset_id == dataset_id,
         Run.status == "ok",
         Run.use_case_id == use_case_id,
         Run.mode != "step",
     )
-    # A use case has several canvases; a subject area's starter flow stops early and keeps no findings.
-    # The reports read the newest run that did judge the deductions, else the newest of any kind.
-    judged = good.where(
-        select(RunFinding.id).where(RunFinding.run_id == Run.id).exists()
+    if use_case_id is None:
+        return db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
+    use_case = db.get(UseCase, use_case_id)
+    spec = use_case.spec if use_case else {}
+    subject = (spec.get("subjects") or [None])[0]
+    area = spec.get("area")
+    if not subject:
+        return None
+    own = db.scalar(
+        select(SubjectArea).join(BusinessArea).where(
+            BusinessArea.key == area, SubjectArea.key == subject,
+            SubjectArea.builtin.is_(False),
+        )
     )
-    return (
-        db.scalars(judged.order_by(Run.id.desc()).limit(1)).first()
-        or db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
-    )
+    graph = spec.get("graph") or {}
+    signature = canvas_signature(graph)
+    nodes = {str(n.get("id")): n for n in graph.get("nodes", []) if not n.get("off")}
+    edges = [e for e in graph.get("edges", []) if e.get("from") in nodes and e.get("to") in nodes]
+    reached = {ident for ident, node in nodes.items() if node.get("type") == "trigger"}
+    changed = True
+    while changed:
+        before = len(reached)
+        reached.update(e["to"] for e in edges if e["from"] in reached)
+        changed = len(reached) != before
+    expected = {
+        str(node["type"])[len(PREFIX):]
+        for ident, node in nodes.items()
+        if ident in reached and str(node.get("type", "")).startswith(PREFIX)
+        and node["type"] != QUEUE
+    }
+    for run in db.scalars(good.order_by(Run.id.desc()).limit(100)):
+        saved = run.progress or {}
+        if "subject" in saved:
+            if (saved.get("subject") == subject and saved.get("area") == area
+                    and saved.get("canvasSignature") == signature):
+                return run
+        elif own is None and saved.get("plan") and expected == {
+            step for step in saved["plan"] if not step.startswith(CORE)
+        }:
+            # Old runs have no Subject Area snapshot. Only a built-in area's
+            # matching pipeline can safely reuse one.
+            return run
+        elif own is None and not saved.get("plan") and expected:
+            # Old installations did not store a plan. Keep their built-in
+            # reports until a new run records the canvas signature.
+            return run
+    return None
 
 
 def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
@@ -1261,6 +1319,7 @@ def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, An
         )
     return {
         "source": {
+            "runId": run.id,
             "mode": run.mode,
             "dataset": dataset.name,
             "at": millis(run.finished_at),
@@ -1323,7 +1382,8 @@ def dataset_for_use_case(db: Session, use_case_id: int | None) -> Dataset | None
     try:
         attached = canvas_flow.upload_dataset_id(use_case.spec.get("graph")) if use_case else None
     except ValueError:
-        attached = None
+        # A connected Upload file card awaiting files must not silently show local data.
+        return None
     if attached is not None:
         uploaded = db.get(Dataset, attached)
         return uploaded if uploaded and uploaded.available else None

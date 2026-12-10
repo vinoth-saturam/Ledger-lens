@@ -1232,11 +1232,10 @@ def test_a_saved_starter_flow_without_a_prerequisite_gets_it_and_runs(
     assert set(run["ended"].values()) == {"ok"}
 
 
-def test_the_forecast_report_reads_the_newest_run_that_took_the_forecast_step(
+def test_the_forecast_report_does_not_reuse_an_older_subject_areas_run(
     world: dict[str, Any],
 ) -> None:
-    """A later run of another subject area's canvas has no forecast; the report keeps showing
-    the last run that did."""
+    """A later run of another subject area's canvas must not inherit forecast figures."""
     admin, analyst = world["admin"], world["analyst"]
     catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
     spec = {
@@ -1255,10 +1254,33 @@ def test_the_forecast_report_reads_the_newest_run_that_took_the_forecast_step(
         "graph": _starter_flow(catalog, "key-account-management", "store-execution"),
     }
     ok(admin.put("/api/studio/spec", json={"spec": other, "version": version}))
+    assert activity(admin)["report"]["source"] is None
+    assert ok(admin.get("/api/studio/reports/available"))["reports"] == []
     ok(analyst.post("/api/studio/test-run"), 202)
     assert "forecast" not in activity(admin)["testRuns"][0]["plan"]
     again = ok(admin.get("/api/studio/reports/forecast"))
-    assert again["empty"] == "" and again["sections"] == first["sections"]
+    assert again["empty"] and again["sections"] == []
+    assert "forecast" not in {
+        item["id"] for item in ok(admin.get("/api/studio/reports/available"))["reports"]
+    }
+    assert activity(admin)["report"]["source"] is not None
+    assert activity(admin)["report"]["periods"] == {}
+    tweaked = json.loads(json.dumps(other))
+    next(n for n in tweaked["graph"]["nodes"] if n["type"] == "trigger")["config"]["when"] = "Every Monday, 07:00"
+    version = ok(admin.get("/api/studio/activity"))["version"]
+    ok(admin.put("/api/studio/spec", json={"spec": tweaked, "version": version}))
+    assert activity(admin)["report"]["source"] is None
+    made = ok(admin.post(
+        "/api/insights/areas/commercial-finance/subjects",
+        json={"name": "Report isolation", "description": "",
+              "problem": "Check a separate subject area's report figures",
+              "tables": ["clean.deductions"]},
+    ), 201)
+    version = ok(admin.get("/api/studio/activity"))["version"]
+    changed = {**other, "subjects": [made["key"]]}
+    ok(admin.put("/api/studio/spec", json={"spec": changed, "version": version}))
+    assert activity(admin)["report"]["source"] is None
+    assert ok(admin.get("/api/studio/reports/available"))["reports"] == []
 
 
 def test_areas_a_person_added_are_offered_with_every_block_and_a_small_template() -> None:
@@ -1426,6 +1448,14 @@ def test_upload_block_lists_csv_and_agreement_inputs_and_rejects_incomplete_data
         "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
         "title": "Uploaded source", "owner": "", "createdAt": 11,
     }
+    waiting = {**wired, "nodes": [
+        n if n["id"] != upload["id"] else {**upload, "config": {}}
+        for n in wired["nodes"]
+    ]}
+    ok(admin.put("/api/studio/spec", json={"spec": {**base_spec, "graph": waiting}, "version": current["version"]}))
+    assert activity(admin)["dataset"] is None
+    assert ok(admin.get("/api/studio/reports/available"))["reports"] == []
+    current = activity(admin)
     spec = {**base_spec, "graph": wired}
     ok(admin.put("/api/studio/spec", json={"spec": spec, "version": current["version"]}))
     selected = activity(admin)

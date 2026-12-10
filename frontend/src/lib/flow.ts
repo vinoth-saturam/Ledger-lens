@@ -56,16 +56,19 @@ export function createNode(type: string, x: number, y: number, config: FlowNode[
   return { id: newId(type), type, title: def.title, description: def.description, x: snap(x), y: snap(y), config };
 }
 
-/** Start a separate canvas with the same activities, without the source flow or its uploaded dataset. */
-export function copyBlocksOnly(graph: Graph): Graph {
+/** Copy a complete flow into independent node and edge ids; uploaded data stays with its source canvas. */
+export function copyCanvas(graph: Graph): Graph {
+  const ids = new Map(graph.nodes.map((source) => [source.id, newId(source.type)]));
   return {
     nodes: graph.nodes.map((source) => {
       const copied = structuredClone(source);
-      copied.id = newId(source.type);
+      copied.id = ids.get(source.id)!;
       if (copied.type === "upload") delete copied.config.datasetId;
       return copied;
     }),
-    edges: [],
+    edges: graph.edges
+      .filter((source) => ids.has(source.from) && ids.has(source.to))
+      .map((source) => ({ ...source, id: newId("e"), from: ids.get(source.from)!, to: ids.get(source.to)! })),
   };
 }
 

@@ -38,8 +38,7 @@ import { needInputText, needsOf, runOrder } from "@/lib/flow";
 import { useFlow } from "@/lib/useFlow";
 import { ScopeContext, kpisOf, scopeOf, templateGraph } from "@/lib/intake";
 import { flush, setSpec, useUseCase, type Spec } from "@/lib/spec";
-import { allSubjectAreas, type Template } from "@/data/taxonomy";
-import { ownArea, ownSubject } from "@/lib/catalog";
+import { businessAreas, type Template } from "@/data/taxonomy";
 import { useTestRuns } from "@/lib/useTestRuns";
 
 /** Panel widths in px (library includes its 48px rail), as % of the row the first time the screen opens.
@@ -430,7 +429,7 @@ function Studio({ spec }: { spec: Spec }) {
       ) : place === "monitor" ? (
         page(<MonitorView />)
       ) : place === "kpis" ? (
-        page(<KpisView onReport={() => setMode("report")} />)
+        page(<KpisView onReport={() => { showReport(spec.subjects[0] ?? "overview", `${spec.id ?? "new"}:${spec.area}:${spec.subjects[0] ?? "none"}`); setMode("report"); }} />)
       ) : place === "configure" ? (
         page(<ConfigureView />)
       ) : overview ? (
@@ -449,7 +448,7 @@ function Studio({ spec }: { spec: Spec }) {
           />,
         )
       ) : mode === "report" ? (
-        page(<ReportHub useCase={spec.id} subjects={spec.subjects} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} approved={<ApprovedKpis areaKey={`${ownArea()}/${ownSubject()}`} name={allSubjectAreas.find((s) => s.id === ownSubject())?.name ?? "this Subject Area"} />} />} />)
+        page(<ReportHub useCase={spec.id} area={spec.area} subjects={spec.subjects} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} approved={spec.subjects[0] && <ApprovedKpis areaKey={`${spec.area}/${spec.subjects[0]}`} name={businessAreas.find((a) => a.id === spec.area)?.subjectAreas.find((s) => s.id === spec.subjects[0])?.name ?? "this Subject Area"} />} />} />)
       ) : mode === "runs" ? (
         page(
           <RunsView
@@ -459,7 +458,7 @@ function Studio({ spec }: { spec: Spec }) {
             running={tests.running}
             onStart={tests.start}
             onShowStep={showFix}
-            onReport={() => setMode("report")}
+            onReport={() => { showReport(spec.subjects[0] ?? "overview", `${spec.id ?? "new"}:${spec.area}:${spec.subjects[0] ?? "none"}`); setMode("report"); }}
             onManage={() => setMode("manage")}
           />,
         )
@@ -513,7 +512,7 @@ function Studio({ spec }: { spec: Spec }) {
               spec={spec}
               onSpec={setSpec}
               onReport={(id) => {
-                showReport(id);
+                showReport(id, `${spec.id ?? "new"}:${spec.area}:${spec.subjects[0] ?? "none"}`);
                 setMode("report");
               }}
             />

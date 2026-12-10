@@ -698,6 +698,7 @@ def kpi_view(row: KpiProposalRow) -> dict[str, Any]:
         "decidedAt": row.decided_at.isoformat() if row.decided_at else None,
         "decisionNote": row.decision_note,
         "computed": row.computed_run_id is not None,
+        "computedRunId": row.computed_run_id,
     }
 
 

@@ -66,7 +66,7 @@ export type ServerPeriod = {
 };
 
 export type ServerReport = {
-  source: { mode: string; dataset: string; at: number } | null;
+  source: { runId: number; mode: string; dataset: string; at: number } | null;
   periods: Partial<Record<"week" | "month" | "quarter", ServerPeriod>>;
   narrative: string[];
   decisions: ServerDecision[];

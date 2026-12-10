@@ -26,6 +26,7 @@ export type Kpi = {
   decidedAt: string | null;
   decisionNote: string;
   computed: boolean;
+  computedRunId: number | null;
 };
 
 export type KpiDetail = Kpi & {
