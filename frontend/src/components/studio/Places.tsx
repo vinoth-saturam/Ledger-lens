@@ -13,14 +13,14 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { activity, api, onActivity, type RunLine } from "@/lib/backend";
-import { kpiDefinitions } from "@/lib/catalog";
 import { modeName, rupees, stateTone, when, words } from "@/lib/format";
-import { ActivityIcon, DatabaseIcon, GaugeIcon, HistoryIcon, MailIcon, PlusIcon, RocketIcon, UserCheckIcon, WorkflowIcon, type IconData } from "@/lib/icons";
+import { ActivityIcon, DatabaseIcon, GaugeIcon, HistoryIcon, MailIcon, PlusIcon, RocketIcon, SparklesIcon, UserCheckIcon, WorkflowIcon, type IconData } from "@/lib/icons";
 import { navigate } from "@/lib/router";
 import { useSession } from "@/lib/session";
 import { emptyIntake, flush, setIntake } from "@/lib/spec";
 import { fmtMs } from "@/lib/useTestRuns";
 import { openUseCase, refresh } from "@/lib/workspace";
+import { ApprovedKpisByArea, KpiSummary, SuggestedKpisByArea } from "./ApprovedKpis";
 import { TileIcon } from "./Dashboard";
 import { Icon } from "./Icon";
 
@@ -186,45 +186,19 @@ export function MonitorView() {
 }
 
 export function KpisView({ onReport }: { onReport: () => void }) {
-  const report = useSyncExternalStore(onActivity, () => activity().report);
-  const month = report.periods.month;
-  const kpis = kpiDefinitions();
   return (
     <Page
       icon={GaugeIcon}
       title="KPIs"
-      text={report.source ? `By month deducted, from the latest ${report.source.mode} run on ${report.source.dataset}.` : "The figures appear after a run."}
+      text="The KPIs people approved, and the ones suggested, for every Business Area and Subject Area."
       action={<Button variant="secondary" size="sm" onClick={onReport}>Open the report</Button>}
     >
-      <Section icon={GaugeIcon} title="This use case's measures" text={month ? `Latest complete month: ${month.labels[month.labels.length - 1]}` : undefined}>
-        <ul className="places">
-          {kpis.report.map((k, i) => {
-            const value = month?.series[i]?.[month.series[i].length - 1];
-            return (
-              <Row key={k.id}>
-                <span className="places__main">
-                  <span className="small">{k.name}</span>
-                  <span className="muted small">{k.definition}</span>
-                  <span className="muted small">{`From: ${k.source}`}</span>
-                </span>
-                <span className="mono">{value === undefined ? "–" : k.unit === "INR" ? rupees(value) : value}</span>
-              </Row>
-            );
-          })}
-        </ul>
+      <KpiSummary />
+      <Section icon={GaugeIcon} title="Approved KPIs" text="Every KPI a person approved, one block each, by Business Area and Subject Area. Each is computed from the run after its approval.">
+        <ApprovedKpisByArea />
       </Section>
-      <Section icon={DatabaseIcon} title="The run's KPI layer" text="Tables each run builds to decide findings. Compliance and sales lift are kept for the Store compliance and Sales lift reports.">
-        <ul className="places">
-          {kpis.run.map((k) => (
-            <Row key={k.id}>
-              <span className="places__main">
-                <span className="small mono">{k.table}</span>
-                <span className="muted small">{k.definition}</span>
-                <span className="muted small">{`Built by ${words(k.block)} · used for ${k.used_for}`}</span>
-              </span>
-            </Row>
-          ))}
-        </ul>
+      <Section icon={SparklesIcon} title="Suggested KPIs" text="Suggestions waiting for a decision. Approve or turn them down on a canvas: select “Propose KPIs”.">
+        <SuggestedKpisByArea />
       </Section>
     </Page>
   );

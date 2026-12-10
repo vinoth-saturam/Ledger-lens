@@ -450,7 +450,9 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
     areas = {a["id"]: [s["id"] for s in a["subjects"]] for a in catalog["areas"]}
     assert areas == {
-        "commercial-finance": ["promotion-deductions", "dispute-recovery"],
+        "commercial-finance": [
+            "promotion-deductions", "dispute-recovery", "recovery-forecast",
+        ],
         "key-account-management": [
             "promotion-agreements", "store-execution", "sales-performance",
         ],

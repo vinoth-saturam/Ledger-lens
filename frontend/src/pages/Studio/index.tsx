@@ -13,7 +13,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { AssistantPanel, flowEngine, type Message } from "@/components/studio/AssistantPanel";
 import { Canvas, type Checks } from "@/components/studio/Canvas";
-import { IconRail, type RailId } from "@/components/studio/IconRail";
+import { IconRail, railItems, type RailId } from "@/components/studio/IconRail";
 import { useRailOpen } from "@/lib/rail";
 import { LibraryPanel, type UseCase } from "@/components/studio/LibraryPanel";
 import { RunPanel, type RunTab } from "@/components/studio/RunPanel";
@@ -379,6 +379,7 @@ function Studio({ spec }: { spec: Spec }) {
     <ScopeContext.Provider value={scope}>
     <div className="studio">
       <TopBar
+        elsewhere={place === "optimization" ? undefined : railItems.find((i) => i.id === place)?.label}
         mode={mode}
         onModeChange={setMode}
         title={useCase.title}
