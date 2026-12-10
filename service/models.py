@@ -5,6 +5,8 @@ Messages:        notifications
 Pipeline runs:   runs, run_steps, run_findings
 Run KPI tables:  run_compliance, run_store_compliance, run_sales_lift
 Business work:   cases, case_events, disputes
+Areas:           business_areas, subject_areas
+Insights:        semantic_models, kpi_proposals, step_explanations
 History:         audit_log
 
 A run's findings are a snapshot and never change. A case is the durable work item for one
@@ -165,6 +167,126 @@ class UseCase(Base):
     )
 
 
+KPI_STATUSES = ("proposed", "approved", "rejected")
+
+
+class BusinessArea(Base):
+    """A business area (who the work is for). The built-in ones are seeded from the statement."""
+
+    __tablename__ = "business_areas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(60), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, default="")
+    user_label: Mapped[str] = mapped_column(String(120), default="")
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+
+class SubjectArea(Base):
+    """A subject area: a problem to solve, and the clean or KPI tables it looks at."""
+
+    __tablename__ = "subject_areas"
+    __table_args__ = (UniqueConstraint("business_area_id", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_area_id: Mapped[int] = mapped_column(
+        ForeignKey("business_areas.id", ondelete="CASCADE"), index=True
+    )
+    key: Mapped[str] = mapped_column(String(60))
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, default="")
+    problem: Mapped[str] = mapped_column(Text, default="")
+    tables: Mapped[list[str]] = mapped_column(Json, default=list)
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+
+class SemanticModelRow(Base):
+    """The semantic layer a run built for a dataset. Newest wins; older ones stay as history."""
+
+    __tablename__ = "semantic_models"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"), index=True)
+    run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("runs.id", ondelete="SET NULL")
+    )
+    source: Mapped[str] = mapped_column(String(8), default="rules")
+    schema_hash: Mapped[str] = mapped_column(String(64), default="")
+    model: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    # What the model said, kept so the next run with the same tables and areas reuses it.
+    draft: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+
+class KpiProposalRow(Base):
+    """A suggested KPI and what the people who own the area decided about it."""
+
+    __tablename__ = "kpi_proposals"
+    __table_args__ = (UniqueConstraint("dataset_id", "kpi_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"), index=True)
+    kpi_id: Mapped[str] = mapped_column(String(80))
+    business_area: Mapped[str] = mapped_column(String(120), default="")
+    subject_area: Mapped[str] = mapped_column(String(120), default="")
+    area_key: Mapped[str] = mapped_column(String(120), default="")
+    name: Mapped[str] = mapped_column(String(160))
+    unit: Mapped[str] = mapped_column(String(60), default="")
+    direction: Mapped[str] = mapped_column(String(20), default="neutral")
+    grain: Mapped[str] = mapped_column(String(200), default="overall")
+    definition: Mapped[str] = mapped_column(Text, default="")
+    sql: Mapped[str] = mapped_column(Text)
+    sources: Mapped[list[str]] = mapped_column(Json, default=list)
+    rationale: Mapped[str] = mapped_column(Text, default="")
+    value: Mapped[float | None] = mapped_column(Float)
+    rows: Mapped[int] = mapped_column(Integer, default=0)
+    sample: Mapped[list[Any]] = mapped_column(Json, default=list)
+    origin: Mapped[str] = mapped_column(String(8), default="rules")
+    status: Mapped[str] = mapped_column(String(10), default="proposed")
+    proposed_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("runs.id", ondelete="SET NULL")
+    )
+    computed_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("runs.id", ondelete="SET NULL")
+    )
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class StepExplanation(Base):
+    """A plain-words account of what a block does in this use case, written once per block version."""
+
+    __tablename__ = "step_explanations"
+    __table_args__ = (UniqueConstraint("block", "version"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    block: Mapped[str] = mapped_column(String(60))
+    version: Mapped[str] = mapped_column(String(20))
+    text: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+
 class Notification(Base):
     """An email about a run: written to the outbox, and sent only if switched on."""
 
@@ -214,6 +336,11 @@ class Run(Base):
     settings_used: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     summary: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     agreements: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # While it runs: the steps this run will take, in order, and how each one ended so far
+    progress: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    # The recovery forecast step's held cases, with what each needs to be shown (a run of a smaller flow
+    # keeps no findings, so the forecast cannot hang off them)
+    forecast: Mapped[list[Any]] = mapped_column(Json, default=list)
 
 
 class RunStep(Base):

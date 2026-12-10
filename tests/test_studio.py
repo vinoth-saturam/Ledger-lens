@@ -38,6 +38,7 @@ from service.models import (  # noqa: E402
     RunCompliance,
     RunFinding,
     RunSalesLift,
+    RunStep,
     UseCase,
 )
 from usecase.run import run_usecase  # noqa: E402
@@ -128,6 +129,156 @@ def test_the_canvas_is_the_real_pipeline(world: dict[str, Any]) -> None:
     keys = {f["key"] for b in catalog["blockTypes"].values() for f in b["fields"]}
     assert not keys & {"permissions", "guardrails", "hold_unclear", "limit_param"}
     assert "INR 200,000" in catalog["intake"]["changeLimit"]
+
+
+def test_a_card_taken_off_the_canvas_stays_off(world: dict[str, Any]) -> None:
+    """The insight cards are added to an old canvas once; after its first save they are the
+    person's to keep or delete, and a reload does not bring them back."""
+    admin = world["admin"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    graph = catalog["graph"]
+    keep = {"sg-semantic", "sg-proposals", "sg-approved"}
+    nodes = [n for n in graph["nodes"] if n["type"] not in keep]
+    gone = {n["id"] for n in graph["nodes"]} - {n["id"] for n in nodes}
+    old = {
+        "nodes": nodes,
+        "edges": [
+            e for e in graph["edges"] if e["from"] not in gone and e["to"] not in gone
+        ],
+    }
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": old, "createdAt": 2,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    shown = {n["type"] for n in activity(admin)["spec"]["graph"]["nodes"]}
+    assert not (keep & shown)
+
+
+def test_a_run_reports_its_plan_and_how_each_step_ended(world: dict[str, Any]) -> None:
+    """The screens show every step waiting, then running, then done: the run says which steps
+    it takes, in order, and how each one ended."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": catalog["graph"], "createdAt": 3,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", run["errors"]
+    assert run["plan"][:3] == ["load", "parse", "extract"]
+    assert set(run["ended"]) == set(run["plan"])
+    assert set(run["ended"].values()) == {"ok"}
+
+
+def test_a_run_takes_only_the_cards_on_the_canvas(world: dict[str, Any]) -> None:
+    """A card taken off the canvas does not run: what is drawn is what runs."""
+    admin, analyst = world["admin"], world["analyst"]
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    off = {"sg-semantic", "sg-proposals", "sg-approved"}
+    gone = {n["id"] for n in graph["nodes"] if n["type"] in off}
+    drawn = {
+        "nodes": [n for n in graph["nodes"] if n["id"] not in gone],
+        "edges": [
+            e for e in graph["edges"] if e["from"] not in gone and e["to"] not in gone
+        ],
+    }
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": drawn, "createdAt": 4,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", run["errors"]
+    assert not {"semantic", "proposals", "approved"} & set(run["plan"])
+
+
+def test_every_block_on_the_canvas_says_why_it_is_used(world: dict[str, Any]) -> None:
+    """With no model the reason comes from the block's own manifest, so every card has one."""
+    admin = world["admin"]
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": graph, "createdAt": 5,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    answer = ok(admin.get("/api/insights/why"))
+    assert answer["scope"] == ["Commercial finance / Promotion deductions"]
+    steps = {s["step"]: s["why"] for s in answer["steps"]}
+    assert {"load", "route", "file"} <= set(steps)
+    assert all(text.strip() for text in steps.values())
+
+
+def test_core_blocks_are_offered_to_any_flow(world: dict[str, Any]) -> None:
+    """blocks/layers.yaml's core blocks reach the Studio as block types the shipped flow does not use."""
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    assert catalog["coreTypes"] == ["core-notify_email", "core-check_condition"]
+    block = catalog["blockTypes"]["core-notify_email"]
+    assert {f["key"] for f in block["fields"]} >= {"recipients", "when", "subject"}
+    assert catalog["inputs"]["core-notify_email"] == {}  # connects after any step
+    assert "core-notify_email" not in {n["type"] for n in catalog["graph"]["nodes"]}
+
+
+def test_insight_blocks_are_offered_in_the_library(world: dict[str, Any]) -> None:
+    """The semantic layer, KPI proposals and approved KPIs are block types the library lists,
+    each with a card, ports and a flag for the required Email notify recipients."""
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    assert catalog["insightTypes"] == ["sg-semantic", "sg-proposals", "sg-approved"]
+    assert all(t in catalog["blockTypes"] for t in catalog["insightTypes"])
+    assert catalog["inputs"]["sg-proposals"] and catalog["outputs"]["sg-semantic"]
+    recipients = next(
+        f
+        for f in catalog["blockTypes"]["core-notify_email"]["fields"]
+        if f["key"] == "recipients"
+    )
+    assert recipients["required"] is True
+
+
+def test_blocks_carry_the_types_typed_connections_check(world: dict[str, Any]) -> None:
+    """The canvas connects two steps only if the data fits, so each block's manifest ports
+    must reach it, and the shipped flow must be wirable by that rule."""
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    inputs, outputs = catalog["inputs"], catalog["outputs"]
+    pipeline = [t for t in catalog["blockTypes"] if t.startswith("sg-")]
+    core = set(catalog["coreTypes"])
+    assert set(inputs) == set(outputs) == set(pipeline) - {catalog["queueType"]} | core
+    assert inputs["sg-match"]["agreements"][0] == "list[EffectiveTerms]"
+    assert inputs["sg-load"] == {}  # reads tables, takes nothing from other steps
+
+    # The flow's own steps in run order: every input is supplied by an earlier step,
+    # by the same named type or by the same name in the same container, except the ones
+    # only the second rules pass receives from the agent.
+    node_type = {n["id"]: n["type"] for n in catalog["graph"]["nodes"]}
+    after = {
+        e["from"]: e["to"] for e in catalog["graph"]["edges"] if e["to"] != "queue"
+    }
+    order, at = [], after["trigger"]
+    while at:
+        order.append(node_type[at])
+        at = after.get(at, "")
+    only_later = {
+        ("sg-rules", "store_overrides"),
+        ("sg-rules", "handoffs"),
+        ("sg-rules", "resolved"),
+    }
+    for i, step in enumerate(order):
+        before = [p for t in order[:i] for p in outputs[t].items()]
+        for name, (kind, _) in inputs[step].items():
+            if (step, name) in only_later:
+                continue
+            fits = any(
+                (k == kind and any(c.isupper() for c in k))
+                or (n == name and k.split("[")[0] == kind.split("[")[0])
+                for n, (k, _) in before
+            )
+            assert fits, f"{step} takes {name}: {kind}, nothing before it supplies it"
 
 
 def test_life_of_a_use_case(world: dict[str, Any]) -> None:
@@ -299,7 +450,9 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
     areas = {a["id"]: [s["id"] for s in a["subjects"]] for a in catalog["areas"]}
     assert areas == {
-        "commercial-finance": ["promotion-deductions", "dispute-recovery"],
+        "commercial-finance": [
+            "promotion-deductions", "dispute-recovery", "recovery-forecast",
+        ],
         "key-account-management": [
             "promotion-agreements", "store-execution", "sales-performance",
         ],
@@ -310,7 +463,7 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
         s["blocks"] and {b["id"] for b in s["blocks"]} <= types for s in subjects
     )
     # the first subject area is the whole pipeline, and every report has a home
-    assert len(subjects[0]["blocks"]) == 18 and subjects[0]["needs"] == []
+    assert len(subjects[0]["blocks"]) == 20 and subjects[0]["needs"] == []
     by_id = {x["id"]: x for x in subjects}
 
     def ids(key: str, sid: str) -> list[str]:
@@ -704,3 +857,402 @@ def test_the_stored_use_case_survives_the_upgrade(tmp_path: Path) -> None:
         kept = db.scalars(select(UseCase)).one()
         assert kept.spec == spec and kept.version == 7 and kept.live_enabled
         assert kept.name == "Kept" and kept.owner == "Finance"
+
+
+def test_connections_fire_on_success_failure_or_completion() -> None:
+    """Like Azure Data Factory's activity dependencies: the saved flow keeps one condition per connection."""
+    nodes = [{"id": "t", "type": "trigger"}, {"id": "a", "type": "sg-load"}]
+
+    def problems(*edges: dict[str, str]) -> list[str]:
+        return studio.edge_problems({"nodes": nodes, "edges": list(edges)})
+
+    assert problems({"from": "a", "to": "t", "port": "fail"}) == []
+    assert problems({"from": "a", "to": "t", "port": "done"}) == []
+    assert problems({"from": "a", "to": "t"}) == []  # no port: on success
+    assert "use one of" in problems({"from": "a", "to": "t", "port": "later"})[0]
+    assert "trigger" in problems({"from": "t", "to": "a", "port": "done"})[0]
+    assert problems({"from": "t", "to": "a", "port": "out"}) == []
+
+
+def with_notice(
+    spec: dict[str, Any], after: str, port: str, **config: Any
+) -> dict[str, Any]:
+    """The saved flow with an Email notify card placed after a step, firing on `port`."""
+    graph: dict[str, Any] = spec["graph"]
+    model = next(n for n in graph["nodes"] if n["id"] == after)
+    node = {
+        **model,
+        "id": f"core-notify_email-{port}",
+        "type": "core-notify_email",
+        "title": "Email notify",
+        "x": model["x"] + 40,
+        "y": model["y"] + 300,
+        "config": config,
+    }
+    graph["nodes"].append(node)
+    graph["edges"].append(
+        {"id": f"e-{node['id']}", "from": after, "to": node["id"], "port": port}
+    )
+    return graph
+
+
+def test_the_canvas_is_what_runs(world: dict[str, Any]) -> None:
+    """A core card placed on the canvas runs after the step it follows, on the condition drawn."""
+    admin = world["admin"]
+    spec = new_use_case(world, 108)
+    ident = spec["id"]
+    # one card on success of the last step, one on failure of the first: only the first runs
+    with_notice(spec, "outcomes", "out", recipients=["a@example.com"], when="always")
+    graph = with_notice(spec, "load", "fail", recipients=["a@example.com"])
+    change(admin, ident, graph=graph)
+    ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    with world["app"].state.sessions() as db:
+        run = db.scalars(
+            select(Run).where(Run.use_case_id == ident).order_by(Run.id.desc())
+        ).first()
+        assert run is not None and run.status == "ok", (run.errors, run.log[-1500:])
+        steps = {
+            s.step_id: s
+            for s in db.scalars(select(RunStep).where(RunStep.run_id == run.id))
+        }
+    assert steps["core-notify_email-out"].status == "ok"
+    assert steps["core-notify_email-out"].block == "notify_email"
+    assert "would write" in " ".join(steps["core-notify_email-out"].notes)
+    assert steps["core-notify_email-fail"].status == "skipped"
+    # the pipeline itself ran as before
+    assert steps["outcomes"].status == "ok" and steps["load"].status == "ok"
+
+
+def test_a_card_not_reached_from_the_trigger_does_not_run(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    spec = new_use_case(world, 109)
+    ident = spec["id"]
+    graph = with_notice(spec, "outcomes", "out", recipients=["a@example.com"])
+    graph["edges"] = [e for e in graph["edges"] if e["to"] != "core-notify_email-out"]
+    change(admin, ident, graph=graph)
+    ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    with world["app"].state.sessions() as db:
+        run = db.scalars(
+            select(Run).where(Run.use_case_id == ident).order_by(Run.id.desc())
+        ).first()
+        assert run is not None
+        ran = {
+            s.step_id
+            for s in db.scalars(select(RunStep).where(RunStep.run_id == run.id))
+        }
+        assert "core-notify_email-out" not in ran and "outcomes" in ran
+
+
+def test_every_subject_areas_starter_flow_can_be_wired(world: dict[str, Any]) -> None:
+    """The Studio offers one starter flow per subject area: its steps and the steps that
+    must run before them. Each must be wirable by the typed-connection rule."""
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    inputs, outputs = catalog["inputs"], catalog["outputs"]
+    node_type = {n["id"]: n["type"] for n in catalog["graph"]["nodes"]}
+    after = {
+        e["from"]: e["to"] for e in catalog["graph"]["edges"] if e["to"] != "queue"
+    }
+    order, at = [], after["trigger"]
+    while at:
+        order.append(node_type[at])
+        at = after.get(at, "")
+    only_later = {
+        ("sg-rules", "store_overrides"),
+        ("sg-rules", "handoffs"),
+        ("sg-rules", "resolved"),
+    }
+    seen = 0
+    for area in catalog["areas"]:
+        for subject in area["subjects"]:
+            wanted = {b["id"] for b in subject["blocks"] + subject["needs"]}
+            steps = [t for t in order if t in wanted]
+            assert steps, f"{subject['id']} has no steps"
+            for i, step in enumerate(steps):
+                before = [p for t in steps[:i] for p in outputs[t].items()]
+                for name, (kind, _) in inputs[step].items():
+                    if (step, name) in only_later:
+                        continue
+                    fits = any(
+                        (k == kind and any(c.isupper() for c in k))
+                        or (n == name and k.split("[")[0] == kind.split("[")[0])
+                        for n, (k, _) in before
+                    )
+                    assert fits, (
+                        f"{subject['id']}: {step} takes {name}: {kind}, nothing before it supplies it"
+                    )
+            seen += 1
+    assert seen >= 2
+
+
+def starter_graph(catalog: dict[str, Any], subject_id: str) -> dict[str, Any]:
+    """The flow the Studio offers for a subject area: its steps and the ones before them, wired."""
+    subject = next(
+        s for a in catalog["areas"] for s in a["subjects"] if s["id"] == subject_id
+    )
+    wanted = {b["id"] for b in subject["blocks"] + subject["needs"]}
+    nodes = {n["id"]: n for n in catalog["graph"]["nodes"]}
+    after = {
+        e["from"]: e["to"] for e in catalog["graph"]["edges"] if e["to"] != "queue"
+    }
+    order, at = [], after["trigger"]
+    while at:
+        order.append(at)
+        at = after.get(at, "")
+    ids = [i for i in order if nodes[i]["type"] in wanted]
+    chain = ["trigger", *ids]
+    return {
+        "nodes": [nodes["trigger"], *(nodes[i] for i in ids)],
+        "edges": [
+            {"id": f"e{k}", "from": a, "to": b, "port": "out"}
+            for k, (a, b) in enumerate(zip(chain, chain[1:], strict=False))
+        ],
+    }
+
+
+def test_a_subject_areas_starter_flow_runs_but_cannot_go_live(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    graph = starter_graph(catalog, "promotion-agreements")
+    assert len(graph["nodes"]) < len(catalog["graph"]["nodes"]) - 3
+    config = world["app"].state.config
+    assert studio.graph_problems(config, graph, full=False) == []
+    assert "off or missing" in studio.graph_problems(config, graph)[0]
+
+    ident = new_use_case(world, 110)["id"]
+    change(admin, ident, graph=graph)
+    ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    with world["app"].state.sessions() as db:
+        run = db.scalars(
+            select(Run).where(Run.use_case_id == ident).order_by(Run.id.desc())
+        ).first()
+        assert run is not None
+        assert run.status == "ok" and run.complete, (run.errors, run.log[-800:])
+        assert "not the evaluated pipeline" in run.log
+        ran = {
+            s.step_id
+            for s in db.scalars(select(RunStep).where(RunStep.run_id == run.id))
+        }
+    assert ran == {n["id"] for n in graph["nodes"] if n["type"] != "trigger"}
+
+
+def test_pipeline_steps_follow_each_other_on_success_only() -> None:
+    nodes = [
+        {"id": "t", "type": "trigger"},
+        {"id": "a", "type": "sg-load"},
+        {"id": "b", "type": "sg-parse"},
+        {"id": "n", "type": "core-notify_email"},
+    ]
+    late = {"nodes": nodes, "edges": [{"from": "a", "to": "b", "port": "done"}]}
+    alert = {"nodes": nodes, "edges": [{"from": "a", "to": "n", "port": "fail"}]}
+    assert "success only" in studio.edge_problems(late)[0]
+    assert studio.edge_problems(alert) == []
+
+
+def test_only_the_kinds_with_blocks_are_offered(world: dict[str, Any]) -> None:
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    assert catalog["kinds"] == ["process-automation"]
+
+
+def test_an_email_card_does_the_telling_so_nobody_is_emailed_twice(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    spec = new_use_case(world, 111)
+    ident = spec["id"]
+    graph = with_notice(
+        spec, "outcomes", "done", recipients=["card@example.com"], subject="Card mail"
+    )
+    with_recipients(spec, "trigger@example.com")  # the old setting, on the same flow
+    change(admin, ident, graph=graph)
+    change(admin, ident, stage="live")
+    subjects = [
+        n["subject"] for n in ok(admin.get("/api/studio/monitor"))["notifications"]
+    ]
+    # the card's email is there once; the Trigger's "N disputes filed" email did not go out
+    assert subjects.count("Card mail") == 1
+    assert subjects[0] == "Card mail"
+    card = ok(admin.get("/api/studio/monitor"))["notifications"][0]
+    assert (
+        card["status"] == "written"
+        and (world["base"] / "outbox" / card["file"]).is_file()
+    )
+    change(admin, ident, stage="draft")
+
+
+def test_a_saved_canvas_without_the_self_check_gets_its_card(
+    world: dict[str, Any],
+) -> None:
+    """A canvas saved before the self-check step existed shows it between the citation check
+    and the routing, and a test run of that canvas still works (the route step reads it)."""
+    admin, analyst = world["admin"], world["analyst"]
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    gone = {n["id"] for n in graph["nodes"] if n["type"] == "sg-selfcheck"}
+    assert gone  # the starting canvas has it
+    nodes = [n for n in graph["nodes"] if n["id"] not in gone]
+    edges = [e for e in graph["edges"] if e["from"] not in gone and e["to"] not in gone]
+    edges.append({"from": "verify", "to": "route"})
+    old = {"nodes": nodes, "edges": edges}
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": old, "createdAt": 6,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    shown = activity(admin)["spec"]["graph"]
+    assert "sg-selfcheck" in {n["type"] for n in shown["nodes"]}
+    pairs = {(e["from"], e["to"]) for e in shown["edges"]}
+    assert ("verify", "selfcheck") in pairs and ("selfcheck", "route") in pairs
+    assert ("verify", "route") not in pairs
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", run["errors"]
+    assert "selfcheck" in run["plan"]
+
+
+def test_the_recovery_forecast_is_a_subject_area_with_its_own_flow_and_report(
+    world: dict[str, Any],
+) -> None:
+    """A Subject Area of Commercial finance: its flow repeats every step the forecast needs, and
+    its report lists each held case with an amount, a confidence and a reason."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    subject = next(s for s in area["subjects"] if s["id"] == "recovery-forecast")
+    assert [b["id"] for b in subject["blocks"]] == ["sg-forecast"]
+    needs = {b["id"] for b in subject["needs"]}
+    assert {"sg-load", "sg-rules", "sg-selfcheck", "sg-route", "sg-cap"} <= needs
+    assert [r["id"] for r in subject["reports"]] == ["forecast", "queue"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": catalog["graph"], "createdAt": 7,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", run["errors"]
+    assert "forecast" in run["plan"]
+    report = ok(admin.get("/api/studio/reports/forecast"))
+    assert report["title"] == "Recovery forecast"
+    cases = next(s for s in report["sections"] if s["id"] == "cases")["rows"]
+    assert cases and all(r["explanation"] and r["range"] for r in cases)
+    assert {r["confidence"] for r in cases} <= {"High", "Medium", "Low"}
+    assert [r["expected"] for r in cases] == sorted(
+        (r["expected"] for r in cases), reverse=True
+    )
+    stats = {s["label"]: s["value"] for s in report["stats"]}
+    assert stats["Held cases"] == len(cases)
+
+
+def _starter_flow(
+    catalog: dict[str, Any], area_id: str, subject_id: str
+) -> dict[str, Any]:
+    """The starter flow of a subject area as the front end draws it: the steps that make its figures
+    and the ones that must run before them, in run order, one after the other."""
+    area = next(a for a in catalog["areas"] if a["id"] == area_id)
+    subject = next(s for s in area["subjects"] if s["id"] == subject_id)
+    want = {b["id"] for b in subject["needs"] + subject["blocks"]}
+    graph = catalog["graph"]
+    kind = {n["id"]: n["type"] for n in graph["nodes"]}
+    ids = [e["to"] for e in graph["edges"] if kind.get(e["to"]) in want]
+    nodes = [n for n in graph["nodes"] if n["id"] in ids or n["type"] == "trigger"]
+    edges = [{"from": "trigger", "to": ids[0]}]
+    edges += [{"from": a, "to": b} for a, b in zip(ids, ids[1:], strict=False)]
+    return {"nodes": nodes, "edges": edges}
+
+
+def test_a_subject_areas_starter_flow_includes_the_steps_whose_tables_it_reads(
+    world: dict[str, Any],
+) -> None:
+    """The finding rules read the compliance tables without taking them as an input, so a flow that
+    reaches the rules must also carry the steps that build those tables, and then runs to the end."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    forecast = next(s for s in area["subjects"] if s["id"] == "recovery-forecast")
+    assert {"sg-notes", "sg-kpis"} <= {b["id"] for b in forecast["needs"]}
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["recovery-forecast"], "subjectsPicked": True,
+        "title": "Recovery forecast", "owner": "",
+        "graph": _starter_flow(catalog, "commercial-finance", "recovery-forecast"),
+        "createdAt": 8,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    assert set(run["ended"].values()) == {"ok"} and "forecast" in run["plan"]
+    # A smaller flow keeps no findings, yet its forecast reaches the report
+    report = ok(admin.get("/api/studio/reports/forecast"))
+    cases = next(s for s in report["sections"] if s["id"] == "cases")["rows"]
+    assert cases and all(r["retailer"] and r["month"] for r in cases)
+    detail = ok(
+        admin.get(f"/api/studio/reports/forecast/detail?key={cases[0]['deduction']}")
+    )
+    assert detail["rows"] and "Next step" in detail["text"]
+
+
+def test_a_saved_starter_flow_without_a_prerequisite_gets_it_and_runs(
+    world: dict[str, Any],
+) -> None:
+    """The Recovery forecast flow saved before the compliance steps were known to be needed: the
+    cards are added in line before the finding rules, and the test run goes through."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    flow = _starter_flow(catalog, "commercial-finance", "recovery-forecast")
+    gone = {n["id"] for n in flow["nodes"] if n["type"] in ("sg-notes", "sg-kpis")}
+    assert gone == {"notes", "kpis"}
+    nodes = [n for n in flow["nodes"] if n["id"] not in gone]
+    ids = [n["id"] for n in nodes if n["type"] != "trigger"]
+    edges = [{"from": "trigger", "to": ids[0]}]
+    edges += [{"from": a, "to": b} for a, b in zip(ids, ids[1:], strict=False)]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["recovery-forecast"], "subjectsPicked": True,
+        "title": "Recovery forecast", "owner": "",
+        "graph": {"nodes": nodes, "edges": edges}, "createdAt": 9,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    shown = activity(admin)["spec"]["graph"]
+    assert {"sg-notes", "sg-kpis"} <= {n["type"] for n in shown["nodes"]}
+    pairs = {(e["from"], e["to"]) for e in shown["edges"]}
+    assert {("refs", "notes"), ("notes", "kpis"), ("kpis", "rules")} <= pairs
+    assert ("refs", "rules") not in pairs
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    assert set(run["ended"].values()) == {"ok"}
+
+
+def test_the_forecast_report_reads_the_newest_run_that_took_the_forecast_step(
+    world: dict[str, Any],
+) -> None:
+    """A later run of another subject area's canvas has no forecast; the report keeps showing
+    the last run that did."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": catalog["graph"], "createdAt": 10,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    first = ok(admin.get("/api/studio/reports/forecast"))
+    assert first["sections"], first
+    version = ok(admin.get("/api/studio/activity"))["version"]
+    other = {
+        **spec,
+        "subjects": ["store-execution"],
+        "graph": _starter_flow(catalog, "key-account-management", "store-execution"),
+    }
+    ok(admin.put("/api/studio/spec", json={"spec": other, "version": version}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    assert "forecast" not in activity(admin)["testRuns"][0]["plan"]
+    again = ok(admin.get("/api/studio/reports/forecast"))
+    assert again["empty"] == "" and again["sections"] == first["sections"]

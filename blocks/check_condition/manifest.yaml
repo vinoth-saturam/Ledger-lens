@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: check_condition
+version: 1.0.0
+description: Answers a yes or no question about a number or a list of records, so a flow can branch. It measures something (a value it is given, how many records there are, or the sum or largest of one field), compares it with a threshold and hands on passed. Steps connected "If true" run when the answer is yes, steps connected "If false" when it is no. It reads nothing and writes nothing.
+use_when:
+  - A flow should do one thing when a figure is over a limit and another when it is not.
+  - Something should happen only when there are records, or when their total is large enough.
+not_for:
+  - Deciding a finding or an amount from business rules; use that use case's rule block.
+  - Stopping a run on bad data; use a validation block.
+inputs:
+  - name: value
+    type: float
+    description: A number to test when measure is value.
+  - name: records
+    type: list[dict]
+    description: Records to count, sum or take the largest of.
+outputs:
+  - name: passed
+    type: bool
+    description: True when the comparison holds.
+  - name: measured
+    type: float
+    description: The number that was compared.
+  - name: summary
+    type: str
+    description: One line saying what was measured and the answer.
+data_needed: []
+writes: []
+needs_approval: false
+settings:
+  measure:
+    default: count
+    description: What to measure - value, count (of records), sum or max (of one field).
+  field:
+    default: ""
+    description: The record field to sum or take the largest of.
+  operator:
+    default: ">"
+    description: How to compare - >, >=, <, <=, == or !=.
+  threshold:
+    default: 0
+    description: The number to compare with.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence
+  - process_optimization

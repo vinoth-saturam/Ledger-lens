@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: forecast_recovery
+version: 1.0.0
+description: For every deduction held for a person (over the filing limit, no agreement, not enough evidence, undecided, or a check that did not agree) estimates what is likely to be recovered and why. Each held case gets a likely amount, the range it could fall in, how sure the rules are (high, medium, low), the most likely reason, a one-line explanation built from the evidence (for example that an amendment shortened the dates) and the next step for the person. A total weighted by confidence is given for planning. It changes no finding, amount or route, calls no model, and works every amount out with Decimal.
+use_when:
+  - A queue of cases waits for a person and the team wants to know what each is worth and where to start.
+  - A forecast must be explainable from the same evidence the decision used.
+not_for:
+  - Deciding a finding or filing anything; the rules and the routing step do that.
+  - Predicting outcomes from past results; the confidence weights are settings until dispute outcomes exist.
+inputs:
+  - name: records
+    type: list[DeductionRecord]
+    description: Every deduction with its finding, route, evidence and the reason it was held.
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms, used to name the agreement that applies and its dates.
+outputs:
+  - name: forecasts
+    type: list[Forecast]
+    description: One entry per held case, with likely amount, range, confidence, likely reason, explanation and next step.
+  - name: held
+    type: int
+    description: How many cases were forecast.
+  - name: likely_total
+    type: float
+    description: Sum of the likely amounts, in INR.
+  - name: expected_total
+    type: float
+    description: Sum of the top of each range weighted by confidence, in INR.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.deductions
+  - kpi.agreement_month_compliance
+writes:
+  - kpi.recovery_forecast
+needs_approval: false
+settings:
+  high_weight:
+    default: 1.0
+    description: Weight for cases the rules decided and only the limit holds back.
+  medium_weight:
+    default: 0.75
+    description: Weight for cases the agent or a model step could not settle.
+  low_weight:
+    default: 0.4
+    description: Weight for cases where a check disagreed, evidence is thin, or there is no agreement.
+use_case_types:
+  - process_automation

@@ -98,7 +98,7 @@ function ProgressList({ progress }: { progress: Progress }) {
   );
 }
 
-export function StepActivity({ stepId, detail }: { stepId: string; detail: StepDetail | null | undefined }) {
+export function StepActivity({ stepId, detail, blocked = "" }: { stepId: string; detail: StepDetail | null | undefined; /** Why this card cannot start a run (empty when it can) */ blocked?: string }) {
   const latest = useSyncExternalStore(onActivity, () => activity().latest);
   const progress = useProgress();
   const going = !!progress && !progress.finished;
@@ -113,10 +113,10 @@ export function StepActivity({ stepId, detail }: { stepId: string; detail: StepD
         {detail && <Badge tone={stateTone(detail.status)} dot>{detail.status}</Badge>}
       </header>
       <div className="psec__body">
-        <Button variant="secondary" size="sm" icon={<Icon icon={PlayIcon} />} loading={busy} onClick={() => void runUpTo(stepId)}>
+        <Button variant="secondary" size="sm" icon={<Icon icon={PlayIcon} />} loading={busy} disabled={!!blocked} onClick={() => void runUpTo(stepId)}>
           Run up to this step
         </Button>
-        <p className="muted small">A dry run on the active dataset. Nothing is filed or sent.</p>
+        <p className="muted small">{blocked || "A dry run on the active dataset. Nothing is filed or sent."}</p>
         {shown && <ProgressList progress={shown} />}
         {detail === null && <p className="muted small">This step hasn't run yet.</p>}
         {detail && (

@@ -1,6 +1,14 @@
 import { useCallback, useMemo, useReducer } from "react";
 import { initialSelection } from "@/data/studio-mock";
+import { canConnect } from "./ports";
+import { allowedConditions } from "./conditions";
 import { COL_W, createNode, initialGraph, newId, snap, type ConfigValue, type FlowEdge, type FlowNode, type Graph } from "./flow";
+
+/** A pipeline step runs once per run (the service runs the saved pipeline, one block per step), so it appears once */
+/** Why a connection may not fire on that condition */
+const refuseWhen = (from: FlowNode) =>
+  from.type === "trigger" ? "The trigger starts the run: its connections can only be on success." : "Pipeline steps follow each other on success only. Use an Email notify card for failure or completion.";
+const isPipelineStep = (type: string) => type.startsWith("sg-") && type !== "sg-queue";
 
 type State = { graph: Graph; past: Graph[]; future: Graph[]; selected: string | null; /** Typing into one field is one undo step */ lastKey?: string };
 
@@ -68,6 +76,11 @@ export function useFlow(start?: Graph | null) {
 
       /** Drops a palette block at a canvas point (its top-left corner), with any settings it comes with */
       addAt(type: string, x: number, y: number, config: FlowNode["config"] = {}) {
+        const have = isPipelineStep(type) ? graph.nodes.find((n) => n.type === type) : undefined;
+        if (have) {
+          select(have.id);
+          return have.id;
+        }
         const node = createNode(type, x, y, config);
         commit({ ...graph, nodes: [...graph.nodes, node] }, node.id);
         return node.id;
@@ -75,12 +88,19 @@ export function useFlow(start?: Graph | null) {
 
       /** Adds a block after the selected step and connects it; with nothing selected, after the last step */
       addAfter(type: string, afterId: string | null) {
+        const have = isPipelineStep(type) ? graph.nodes.find((n) => n.type === type) : undefined;
+        if (have) {
+          select(have.id);
+          return have.id;
+        }
         const after = graph.nodes.find((n) => n.id === afterId) ?? [...graph.nodes].sort((a, b) => b.x - a.x || b.y - a.y)[0];
         const x = after ? after.x : COL_W;
         const below = graph.nodes.filter((n) => Math.abs(n.x - x) < COL_W / 2 && after && n.y > after.y);
         const y = after ? Math.max(after.y + 220, ...below.map((n) => n.y + 220)) : 60;
         const node = createNode(type, x, y);
-        const edges: FlowEdge[] = after ? [...graph.edges, { id: newId("e"), from: after.id, to: node.id, port: "out" }] : graph.edges;
+        // Joined to the step before it only where the data fits; otherwise the card lands unconnected, saying so
+        const joined = after && canConnect({ ...graph, nodes: [...graph.nodes, node] }, after.id, node.id).ok;
+        const edges: FlowEdge[] = joined && after ? [...graph.edges, { id: newId("e"), from: after.id, to: node.id, port: "out" }] : graph.edges;
         commit({ nodes: [...graph.nodes, node], edges }, node.id);
         return node.id;
       },
@@ -118,14 +138,31 @@ export function useFlow(start?: Graph | null) {
       },
       duplicate(id: string) {
         const src = graph.nodes.find((n) => n.id === id);
-        if (!src) return;
+        if (!src || isPipelineStep(src.type)) return;
         const copy: FlowNode = { ...src, id: newId(src.type), x: src.x + 40, y: src.y + 40, config: structuredClone(src.config) };
         commit({ ...graph, nodes: [...graph.nodes, copy] }, copy.id);
       },
 
-      connect(from: string, to: string, port: FlowEdge["port"] = "out") {
-        if (from === to || graph.edges.some((e) => e.from === from && e.to === to)) return;
+      /** Connects two steps if the data fits; returns why not otherwise (empty when connected) */
+      connect(from: string, to: string, port: FlowEdge["port"] = "out"): string {
+        const verdict = canConnect(graph, from, to);
+        if (!verdict.ok) return verdict.reason;
+        const source = graph.nodes.find((n) => n.id === from);
+        const target = graph.nodes.find((n) => n.id === to);
+        if (source && !allowedConditions(source, target).includes(port)) return refuseWhen(source);
         commit({ ...graph, edges: [...graph.edges, { id: newId("e"), from, to, port }] });
+        return "";
+      },
+      /** Changes when a connection fires. Refused for a connection that leaves the trigger, which cannot fail */
+      setCondition(edgeId: string, port: FlowEdge["port"]): string {
+        const edge = graph.edges.find((e) => e.id === edgeId);
+        const from = edge && graph.nodes.find((n) => n.id === edge.from);
+        const to = edge && graph.nodes.find((n) => n.id === edge.to);
+        if (!edge || !from) return "That connection is not on the canvas.";
+        if (!allowedConditions(from, to).includes(port)) return refuseWhen(from);
+        if (edge.port === port) return "";
+        commit({ ...graph, edges: graph.edges.map((e) => (e.id === edgeId ? { ...e, port } : e)) });
+        return "";
       },
       disconnect(edgeId: string) {
         commit({ ...graph, edges: graph.edges.filter((e) => e.id !== edgeId) });

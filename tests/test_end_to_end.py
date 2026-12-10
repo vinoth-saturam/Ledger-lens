@@ -66,7 +66,7 @@ def test_demo_runs_every_step_offline(data_dir: Path) -> None:  # noqa: F811
         "usecase.run", "usecase/usecase.yaml", "--dry-run", "--data-dir", str(data_dir)
     )
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
-    assert "Run ok: 18/18 steps, 0 model calls" in done.stdout
+    assert "Run ok: 20/20 steps, 0 model calls" in done.stdout
     assert "Model: none configured" in done.stdout
 
 

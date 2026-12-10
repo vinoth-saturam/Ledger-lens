@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: propose_kpis
+version: 1.0.0
+description: Proposes the KPIs worth tracking for each business and subject area, as suggestions a person approves. Rules first - every measure of the semantic layer and its breakdowns by time or category become candidates with a plain definition and a query. A capped agent then reads the area's problem, keeps the candidates that help, and adds KPIs the rules missed, trying each query with a tool before proposing it. Code re-runs every query itself and drops any that fails the read-only guard or returns no numbers. Nothing is approved here; only an approved KPI is computed, by a later run. It never changes a finding, an amount or a filing.
+use_when:
+  - A semantic layer exists and a business or subject area needs KPIs that fit its problem.
+  - A new business or subject area was added and needs its first KPI suggestions.
+not_for:
+  - Computing or filing anything; compute_approved_kpis computes only approved KPIs.
+  - Deciding a finding or an amount; a KPI only measures.
+inputs:
+  - name: semantic
+    type: SemanticModel
+    description: The checked vocabulary of the clean and KPI tables, with each area's coverage.
+outputs:
+  - name: proposals
+    type: list[KpiProposal]
+    description: Suggested KPIs, each with its area, unit, direction, definition, query, source tables, rationale and a sample of its result.
+  - name: agent_areas
+    type: int
+    description: Areas where the agent chose and added KPIs.
+  - name: dropped
+    type: int
+    description: Proposals dropped because their query failed the checks.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.*
+  - kpi.*
+writes: []
+needs_approval: false
+settings:
+  use_model:
+    default: true
+    description: Let the agent choose and add KPIs. Turn off to propose only the rules' candidates.
+  areas:
+    default: []
+    description: The business and subject areas to propose for, each as a JSON text (business_area, subject_area, description, problem, tables, user). The app fills this in from its list of areas.
+  existing:
+    default: []
+    description: KPIs already approved or turned down, each as a JSON text with id and name. They are not proposed again. The app fills this in.
+  max_per_area:
+    default: 8
+    description: The most KPIs proposed for one area.
+  max_agent_areas:
+    default: 6
+    description: The most areas the agent works on in one run; the rest get the rules' candidates.
+  max_steps:
+    default: 12
+    description: The agent's step cap per area.
+  skip_agent_for:
+    default: ""
+    description: The fingerprint of the semantic layer the agent last worked on. When it still matches, the agent is not asked again and only the rules' candidates are checked. The app fills this in.
+  force_agent:
+    default: false
+    description: Ask the agent even when nothing changed. The app sets this when a person asks for new suggestions.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence

@@ -19,7 +19,7 @@ def load() -> dict[str, Any]:
     return loaded
 
 
-def test_the_file_has_the_eighteen_steps_in_order() -> None:
+def test_the_file_has_the_twenty_steps_in_order() -> None:
     steps = load()["steps"]
     assert [s["block"] for s in steps] == [
         "load_tables",
@@ -35,11 +35,13 @@ def test_the_file_has_the_eighteen_steps_in_order() -> None:
         "review_unclear_cases",
         "apply_finding_rules",
         "verify_evidence",
+        "self_check_findings",
         "route_by_limits",
         "cap_filings_per_run",
         "file_disputes",
         "record_dispute_rollback",
         "record_dispute_outcomes",
+        "forecast_recovery",
     ]
 
 
@@ -76,7 +78,7 @@ def test_a_dry_run_on_seed_42_runs_every_step_and_writes_results(
         log=lambda _line: None,
     )
     assert run.record.status == "ok", run.record.error
-    assert len(run.record.steps) == 18
+    assert len(run.record.steps) == 20
     assert run.results is not None and run.results.complete
     assert len(run.results.records["deductions"]) == 600
     assert not (ROOT / "outbox").exists() or not any(

@@ -1,0 +1,37 @@
+# Which layer each block belongs to, for the Studio's library. The block manifest format is
+# fixed by contract/, so the layer lives here and not in the manifest.
+#
+#   core      works in any use case, whatever the business or subject area
+#   area      shared by use cases of one business area
+#   subject   tied to one subject area's data (ShelfGuard's own steps are listed here)
+#
+# Every folder under blocks/ must appear exactly once (tests/test_block_layers.py).
+core:
+  - notify_email
+  - check_condition
+  - build_semantic_layer
+  - propose_kpis
+  - compute_approved_kpis
+area:
+  commercial-finance:
+    - route_by_limits
+    - cap_filings_per_run
+    - file_disputes
+    - record_dispute_outcomes
+    - record_dispute_rollback
+    - forecast_recovery
+subject:
+  promotion-deductions:
+    - load_tables
+    - parse_agreement_terms
+    - extract_agreement_terms
+    - consolidate_amendments
+    - build_graph
+    - classify_rep_notes
+    - compute_compliance_kpis
+    - match_deductions
+    - read_deduction_references
+    - apply_finding_rules
+    - review_unclear_cases
+    - verify_evidence
+    - self_check_findings

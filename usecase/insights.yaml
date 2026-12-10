@@ -1,0 +1,22 @@
+# The insight steps: the semantic layer, KPI proposals and the approved KPIs. They run after the
+# 18 evaluated steps and are NOT part of `make eval` / `make demo` (the scorecard describes the
+# evaluated pipeline only). The web app appends them to its runs; the Studio shows them as cards
+# after "KPIs" (`sg-semantic`, `sg-proposals`, `sg-approved`).
+#
+# The app fills in these settings from its database: the business and subject areas, the
+# ontology, the KPIs already approved or turned down, and the approved KPIs to compute.
+steps:
+  # 19. What the clean tables mean and how they join, checked against the data.
+  - id: semantic
+    block: build_semantic_layer
+    inputs: {tables: $kpis.tables}
+
+  # 20. KPIs worth tracking for each area. Suggestions only: a person approves them in the Studio.
+  - id: proposals
+    block: propose_kpis
+    inputs: {semantic: $semantic.semantic}
+
+  # 21. Computes the KPIs approved so far (none until someone approves) and looks at nothing else: the
+  #     approved KPIs are its setting. The next run, not this one, is the first to compute a newly approved KPI.
+  - id: approved
+    block: compute_approved_kpis

@@ -58,7 +58,7 @@ export function useWorkspace(session: Session | null | undefined): { ready: bool
     let stop = false;
     let timer: number | undefined;
     const poll = () => {
-      timer = window.setTimeout(() => void refresh().finally(() => !stop && poll()), busy() ? 1500 : 10000);
+      timer = window.setTimeout(() => void refresh().finally(() => !stop && poll()), busy() ? 800 : 10000);
     };
     api<Activity & Stored & { catalog: Catalog }>(`/studio/workspace${query(wanted())}`).then(
       ({ catalog, spec, version, ...rest }) => {

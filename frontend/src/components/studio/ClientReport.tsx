@@ -188,7 +188,8 @@ function SectionCard({ report, section, useCase }: { report: string; section: Se
   );
 }
 
-export function ClientReport({ id, title, useCase }: { id: string; title: string; useCase: number | undefined }) {
+/** `bare`: only the figures and tables, for a subject area report that stacks several (its heading and scrolling are the parent's) */
+export function ClientReport({ id, title, useCase, bare }: { id: string; title: string; useCase: number | undefined; bare?: boolean }) {
   // Loaded again when a run ends or a case is decided
   const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}:${activity().report.waiting}`);
   const [data, setData] = useState<Data | null>(null);
@@ -203,9 +204,11 @@ export function ClientReport({ id, title, useCase }: { id: string; title: string
     return () => void (current = false);
   }, [id, useCase, stamp]);
   const report = data?.id === id ? data : null;
-  return (
-    <ScrollArea className="view" fade>
-      <div className="view__inner report">
+  const inner = (
+    <>
+      {bare ? (
+        <h2 className="report__subhead">{title}</h2>
+      ) : (
         <header className="view__head">
           <div className="view__title">
             <h1>
@@ -215,30 +218,36 @@ export function ClientReport({ id, title, useCase }: { id: string; title: string
             <p className="muted small">{report?.source ?? ""}</p>
           </div>
         </header>
-        {error && <p role="alert" className="small">{error}</p>}
-        {!report && !error && <p className="muted small">Loading…</p>}
-        {report?.note && (
-          <div className="view__note" role="note">
-            <span className="small">{report.note}</span>
-          </div>
-        )}
-        {report && report.sections.length > 0 && (
-          <div className="report__stats">
-            {report.stats.map((s) => (
-              <Card key={s.label} className="report__stat">
-                <CardContent className="report__stat-body">
-                  <span className="muted small">{s.label}</span>
-                  <span className="report__stat-value">{show(s.value, s.type)}</span>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
-        {report?.empty && <EmptyState icon={ChartColumnIcon} title="Nothing to report yet" text={report.empty} />}
-        {report?.sections.map((s) => (
-          <SectionCard key={`${id}:${s.id}`} report={id} section={s} useCase={useCase} />
-        ))}
-      </div>
+      )}
+      {error && <p role="alert" className="small">{error}</p>}
+      {!report && !error && <p className="muted small">Loading…</p>}
+      {report?.note && (
+        <div className="view__note" role="note">
+          <span className="small">{report.note}</span>
+        </div>
+      )}
+      {report && report.sections.length > 0 && (
+        <div className="report__stats">
+          {report.stats.map((s) => (
+            <Card key={s.label} className="report__stat">
+              <CardContent className="report__stat-body">
+                <span className="muted small">{s.label}</span>
+                <span className="report__stat-value">{show(s.value, s.type)}</span>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+      {report?.empty && <EmptyState icon={ChartColumnIcon} title="Nothing to report yet" text={report.empty} />}
+      {report?.sections.map((s) => (
+        <SectionCard key={`${id}:${s.id}`} report={id} section={s} useCase={useCase} />
+      ))}
+    </>
+  );
+  if (bare) return <section className="report__section" aria-label={title}>{inner}</section>;
+  return (
+    <ScrollArea className="view" fade>
+      <div className="view__inner report">{inner}</div>
     </ScrollArea>
   );
 }

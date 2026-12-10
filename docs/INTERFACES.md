@@ -331,11 +331,13 @@ Output fields of one step become input fields of the next; names are exact. `use
 | 11 | `review_unclear_cases` (`agent`) | store through tools | `findings`, `matches`, `agreements`, `graph` | `matches: list[Match]`, `store_overrides: list[StoreOverride]`, `resolved: list[str]`, `handoffs: list[AnalystHandoff]`, `capped: int`, `fallbacks: int` | none |
 | 10b | `apply_finding_rules` again (`final`) | as above | `matches: $agent.matches`, `agreements`, `store_overrides: $agent.store_overrides`, `handoffs: $agent.handoffs`, `resolved: $agent.resolved` | `findings` | none |
 | 12 | `verify_evidence` (`verify`) | `clean.*`, documents | `findings`, `agreements` | `findings` (failures get `EVIDENCE_CHECK_FAILED`), `failed: int` | none |
-| 13 | `route_by_limits` (`route`) | `meta`, `clean.deductions` | `findings` | `records: list[DeductionRecord]` | none |
+| 12b | `self_check_findings` (`selfcheck`) | `clean.deductions`, `kpi.store_month_compliance` | `findings`, `agreements` | `findings` (a finding that does not re-derive gets `EVIDENCE_CHECK_FAILED`), `checked`, `failed` | none |
+| 13 | `route_by_limits` (`route`) | `meta`, `clean.deductions` | `findings: $selfcheck.findings` | `records: list[DeductionRecord]` | none |
 | 14 | `cap_filings_per_run` (`cap`) | none | `records` | `records` (held ones → `analyst`, `PER_RUN_CAP`), `held: int` | none |
 | 15 | `file_disputes` (`file`) | `clean.deductions`, `raw.dispute_history` if present | `records`, `agreements` | `filed: list[FiledDispute]`, `queued: int`, `already_handled: int` | outbox only |
 | 16 | `record_dispute_rollback` (`rollback`) | none | `filed` | `rollback: list[RollbackRow]` | outbox only |
 | 17 | `record_dispute_outcomes` (`outcomes`) | `meta` | `records`, `filed` | `ledger: list[LedgerRow]`, `summary: str` (the runner prints the last step's `summary` at the end of `make demo`) | `kpi.dispute_ledger`; ledger file in the outbox |
+| 18 | `forecast_recovery` (`forecast`) | `clean.deductions`, `kpi.agreement_month_compliance` | `records: $cap.records`, `agreements` | `forecasts: list[Forecast]` (held cases only: likely amount, range, confidence, likely reason, why, next step), `held`, `likely_total`, `expected_total` | none |
 
 Notes on the wiring:
 

@@ -26,7 +26,7 @@ import { FieldHead, SpecField } from "@/components/studio/SpecFields";
 import { IconRail } from "@/components/studio/IconRail";
 import { Logo } from "@/components/studio/Logo";
 import { useCase as sampleUseCase } from "@/data/studio-mock";
-import { areaOf, businessAreas, industry, kindOf, kinds, type IntakeValue, type Kind } from "@/data/taxonomy";
+import { areaOf, businessAreas, industry, kindAvailable, kindOf, kinds, type IntakeValue, type Kind } from "@/data/taxonomy";
 import { ArrowRightIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, SparklesIcon } from "@/lib/icons";
 import { ownArea, ownSubject } from "@/lib/catalog";
 import { countStates, draftFromText, draftWithModel, groupFields, resolvedValues, starterGraph, statusOf, suggestedSubjects, titleFrom, valueOf } from "@/lib/intake";
@@ -58,13 +58,13 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /** Starts the draft from a description: its kind, area and values, on to step 2 */
 function startDraft(text: string) {
   const d = draftFromText(text);
-  setIntake((i) => (i ? { ...i, step: 2, kind: d.kind, area: d.area ?? i.area, values: d.values, touched: [], described: text } : i));
+  setIntake((i) => (i ? { ...i, step: 2, kind: kindAvailable(d.kind) ? d.kind : "process-automation", area: d.area ?? i.area, values: d.values, touched: [], described: text } : i));
 }
 
 /** "Draft it": the model's draft of the chosen kind, on to step 2 */
 async function draftIt(text: string, chosen: Intake["kind"]) {
   const d = await draftWithModel(text, chosen);
-  setIntake((i) => (i ? { ...i, step: 2, kind: d.kind, area: d.area ?? i.area, values: d.values, touched: [], described: text, note: d.note } : i));
+  setIntake((i) => (i ? { ...i, step: 2, kind: kindAvailable(d.kind) ? d.kind : "process-automation", area: d.area ?? i.area, values: d.values, touched: [], described: text, note: d.note } : i));
 }
 
 /** Fills in the fields of this kind that a description names (and the area, if none is set); returns what it found */
@@ -127,24 +127,32 @@ function Checklist({ intake, onStep }: { intake: Intake; onStep: (s: 1 | 2) => v
 /** One kind, as a choice card: its tile and a radio mark, its name and one line, then what it changes and who
  *  switches it on. Arrow keys move between the cards (a radio group); the chosen one is outlined in purple */
 function KindRow({ kind, selected, onPick, tabbable }: { kind: Kind; selected: boolean; onPick: () => void; tabbable: boolean }) {
+  const available = kindAvailable(kind.id);
   return (
     <button
       type="button"
       role="radio"
       aria-checked={selected}
-      tabIndex={tabbable ? 0 : -1}
+      aria-disabled={!available || undefined}
+      disabled={!available}
+      tabIndex={tabbable && available ? 0 : -1}
       className="onb-row onb-kind"
       data-selected={selected || undefined}
+      data-unavailable={!available || undefined}
       data-kind-id={kind.id}
-      onClick={onPick}
+      onClick={available ? onPick : undefined}
     >
       <span className="onb-kind__top">
         <span className="onb-tile" data-kind={kind.id}>
           <Icon icon={kind.icon} size={18} />
         </span>
-        <span className="onb-radio" aria-hidden>
-          {selected && <Icon icon={CheckIcon} size={12} />}
-        </span>
+        {available ? (
+          <span className="onb-radio" aria-hidden>
+            {selected && <Icon icon={CheckIcon} size={12} />}
+          </span>
+        ) : (
+          <span className="onb-kind__soon">Not available yet</span>
+        )}
       </span>
       <span className="onb-row__text">
         <span className="onb-row__title">{kind.title}</span>
@@ -178,8 +186,9 @@ function StepKind({ intake }: { intake: Intake }) {
     if (!step) return;
     e.preventDefault();
     const group = e.currentTarget;
-    const at = Math.max(0, kinds.findIndex((k) => k.id === intake.kind));
-    const next = kinds[(at + step + kinds.length) % kinds.length];
+    const open = kinds.filter((k) => kindAvailable(k.id));
+    const at = Math.max(0, open.findIndex((k) => k.id === intake.kind));
+    const next = open[(at + step + open.length) % open.length];
     setIntake((x) => (x ? { ...x, kind: next.id } : x));
     requestAnimationFrame(() => group.querySelector<HTMLElement>(`[data-kind-id="${next.id}"]`)?.focus());
   };
@@ -191,7 +200,7 @@ function StepKind({ intake }: { intake: Intake }) {
             key={k.id}
             kind={k}
             selected={intake.kind === k.id}
-            tabbable={intake.kind ? intake.kind === k.id : i === 0}
+            tabbable={intake.kind ? intake.kind === k.id : i === kinds.findIndex((x) => kindAvailable(x.id))}
             onPick={() => setIntake((x) => (x ? { ...x, kind: k.id } : x))}
           />
         ))}

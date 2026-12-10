@@ -13,23 +13,24 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { AssistantPanel, flowEngine, type Message } from "@/components/studio/AssistantPanel";
 import { Canvas, type Checks } from "@/components/studio/Canvas";
-import { IconRail, type RailId } from "@/components/studio/IconRail";
+import { IconRail, railItems, type RailId } from "@/components/studio/IconRail";
 import { useRailOpen } from "@/lib/rail";
 import { LibraryPanel, type UseCase } from "@/components/studio/LibraryPanel";
 import { RunPanel, type RunTab } from "@/components/studio/RunPanel";
 import { PropertiesPanel } from "@/components/studio/PropertiesPanel";
 import { TopBar, type Mode } from "@/components/studio/TopBar";
+import { ApprovedKpis } from "@/components/studio/ApprovedKpis";
 import { ReportHub } from "@/components/studio/ReportHub";
 import { ReportView } from "@/components/studio/ReportView";
 import { RunsView } from "@/components/studio/RunsView";
 import { ManageView } from "@/components/studio/ManageView";
-import { ConfigureView, DeploymentsView, KpisView, MonitorView } from "@/components/studio/Places";
+import { ConfigureView, DeploymentsView, KpisView, MonitorView, OverviewView } from "@/components/studio/Places";
 import { StageToast, watchFor, type Watch } from "@/components/studio/StageToast";
 import { api } from "@/lib/backend";
 import { clearProgress, useProgress } from "@/lib/progress";
 import { takePlace } from "@/lib/place";
 import { showReport } from "@/lib/reportSection";
-import { refresh } from "@/lib/workspace";
+import { openUseCase, refresh } from "@/lib/workspace";
 import { blockersOf, stageOf } from "@/lib/lifecycle";
 import type { AssistantAction } from "@/lib/assistant";
 import type { RunState } from "@/components/studio/StepNode";
@@ -37,7 +38,8 @@ import { needInputText, needsOf, runOrder } from "@/lib/flow";
 import { useFlow } from "@/lib/useFlow";
 import { ScopeContext, kpisOf, scopeOf, templateGraph } from "@/lib/intake";
 import { flush, setSpec, useUseCase, type Spec } from "@/lib/spec";
-import type { Template } from "@/data/taxonomy";
+import { allSubjectAreas, type Template } from "@/data/taxonomy";
+import { ownArea, ownSubject } from "@/lib/catalog";
 import { useTestRuns } from "@/lib/useTestRuns";
 
 /** Panel widths in px (library includes its 48px rail), as % of the row the first time the screen opens.
@@ -81,11 +83,24 @@ export default function StudioPage() {
 }
 
 function Studio({ spec }: { spec: Spec }) {
-  const [mode, setModeOnly] = useState<Mode>("design");
+  // Where you were (Design, Report, Runs, Manage) survives a refresh and a visit to another page
+  const modeKey = `roizor-studio-mode-${spec.id ?? spec.createdAt ?? "new"}`;
+  const [mode, setModeOnly] = useState<Mode>(() => {
+    const saved = sessionStorage.getItem(modeKey);
+    return saved === "report" || saved === "runs" || saved === "manage" ? saved : "design";
+  });
   /** The rail's place: the Studio's own modes show under "optimization" */
   const [place, setPlace] = useState<RailId>(takePlace);
+  /** The Optimization studio opens on its Overview: the use cases to switch between and their reports */
+  const [overview, setOverview] = useState(() => sessionStorage.getItem("roizor-studio-overview") === "1");
+  const showOverview = (on: boolean) => {
+    sessionStorage.setItem("roizor-studio-overview", on ? "1" : "0");
+    setOverview(on);
+  };
   const setMode = (m: Mode) => {
+    showOverview(false);
     setPlace("optimization");
+    sessionStorage.setItem(modeKey, m);
     setModeOnly(m);
   };
   /** The last thing asked of the service, so its outcome is said on screen */
@@ -228,7 +243,7 @@ function Studio({ spec }: { spec: Spec }) {
     }
   };
   /** The rail is ROIzor's navigation, and this is the Optimization studio: its own item opens Design */
-  const onRail = (id: RailId) => (id === "optimization" ? setMode("design") : setPlace(id));
+  const onRail = (id: RailId) => (id === "optimization" ? (setPlace("optimization"), showOverview(true)) : setPlace(id));
   const railActive: RailId = place;
 
   /** A change the person applied from an Assistant answer. False when it no longer fits (the step is gone) */
@@ -241,8 +256,7 @@ function Studio({ spec }: { spec: Spec }) {
         return true;
       case "connect":
         if (!exists(a.from) || !exists(a.to)) return false;
-        flow.connect(a.from, a.to);
-        return true;
+        return flow.connect(a.from, a.to) === "";
       case "addAfter":
         stayInAssistant();
         flow.addAfter(a.block, a.after && exists(a.after) ? a.after : null);
@@ -372,6 +386,17 @@ function Studio({ spec }: { spec: Spec }) {
     <ScopeContext.Provider value={scope}>
     <div className="studio">
       <TopBar
+        elsewhere={
+          place !== "optimization"
+            ? [railItems.find((i) => i.id === place)?.label ?? ""]
+            : overview
+              ? ["Optimization studio", "Overview"]
+              : undefined
+        }
+        onOverview={() => {
+          setPlace("optimization");
+          showOverview(true);
+        }}
         mode={mode}
         onModeChange={setMode}
         title={useCase.title}
@@ -396,8 +421,23 @@ function Studio({ spec }: { spec: Spec }) {
         page(<KpisView onReport={() => setMode("report")} />)
       ) : place === "configure" ? (
         page(<ConfigureView />)
+      ) : overview ? (
+        page(
+          <OverviewView
+            current={spec.id ?? null}
+            onOpen={(id, to, subject) => {
+              if (subject) showReport(subject);
+              if (id === spec.id) setMode(to);
+              else {
+                sessionStorage.setItem(`roizor-studio-mode-${id}`, to);
+                showOverview(false);
+                void openUseCase(id);
+              }
+            }}
+          />,
+        )
       ) : mode === "report" ? (
-        page(<ReportHub useCase={spec.id} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} />} />)
+        page(<ReportHub useCase={spec.id} subjects={spec.subjects} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} approved={<ApprovedKpis areaKey={`${ownArea()}/${ownSubject()}`} name={allSubjectAreas.find((s) => s.id === ownSubject())?.name ?? "this Subject Area"} />} />} />)
       ) : mode === "runs" ? (
         page(
           <RunsView

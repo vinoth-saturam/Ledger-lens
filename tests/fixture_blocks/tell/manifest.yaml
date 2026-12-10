@@ -1,0 +1,11 @@
+name: tell
+version: 1.0.0
+description: A test block for the flow engine.
+use_when: [testing]
+not_for: []
+inputs: []
+outputs: []
+data_needed: []
+writes: []
+needs_approval: false
+use_case_types: [process_automation]

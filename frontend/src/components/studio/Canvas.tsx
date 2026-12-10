@@ -20,7 +20,10 @@ import { AddButton, CanvasToolbar, ShortcutsButton, type Tool } from "./CanvasTo
 import { ANCHOR_Y, CARD_TOP, COL_W, NODE_W, defOf, isStep, needsOf, snap, stageIndexOf, summaryOf, unsetOf, type FlowEdge, type FlowNode, type Graph } from "@/lib/flow";
 import { blockTypes } from "@/data/studio-mock";
 import { useScope } from "@/lib/intake";
-import { areaOf, kindOf, kinds, templates, type Template } from "@/data/taxonomy";
+import { canConnect } from "@/lib/ports";
+import { allowedConditions, conditionLabel, conditionTone, conditions } from "@/lib/conditions";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { areaOf, kindOf, templates, type Template } from "@/data/taxonomy";
 import { Popover } from "@/components/ui/popover";
 import { Icon } from "./Icon";
 import type { Flow } from "@/lib/useFlow";
@@ -173,6 +176,13 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
   const [panning, setPanning] = useState(false);
   const [spaceDown, setSpaceDown] = useState(false);
   const [wire, setWire] = useState<{ from: string; x: number; y: number } | null>(null);
+  /** Why the last connection was refused, shown briefly over the canvas */
+  const [refusal, setRefusal] = useState<string | null>(null);
+  useEffect(() => {
+    if (!refusal) return;
+    const t = window.setTimeout(() => setRefusal(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [refusal]);
   const [tool, setTool] = useState<Tool>("select");
   const toolRef = useRef(tool);
   toolRef.current = tool;
@@ -240,6 +250,42 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
     setView({ z, x: 40 - Math.min(...nodes.map((n) => n.x)) * z, y: 56 - Math.min(0, ...nodes.map((n) => n.y)) * z });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // A test run follows its running steps: the view glides to the step that is running (to all of them when the flow splits
+  // and several run at once), and once nothing is left to run it shows the whole flow again
+  const runningKey = Object.entries(run).filter(([, state]) => state === "running").map(([id]) => id).sort().join("|");
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    if (runningKey) {
+      wasRunning.current = true;
+      const ids = new Set(runningKey.split("|"));
+      const on = flowRef.current.graph.nodes.filter((n) => ids.has(n.id));
+      if (!on.length) return;
+      const minX = Math.min(...on.map((n) => n.x));
+      const maxX = Math.max(...on.map((n) => n.x + NODE_W));
+      const minY = Math.min(...on.map((n) => n.y));
+      const maxY = Math.max(...on.map((n) => n.y + (heights[n.id] ?? 140)));
+      const room = { w: el.clientWidth - 96, h: el.clientHeight - 150 };
+      // At 100% when they fit; zoomed out (never below 60%) when parallel steps are far apart
+      const z = clampZ(Math.max(0.6, Math.min(1, room.w / (maxX - minX), room.h / (maxY - minY))));
+      setGlide(true);
+      setView({ z, x: el.clientWidth / 2 - ((minX + maxX) / 2) * z, y: el.clientHeight / 2 - ((minY + maxY) / 2) * z });
+      const t = window.setTimeout(() => setGlide(false), 320);
+      return () => window.clearTimeout(t);
+    }
+    if (!wasRunning.current) return;
+    // Between two steps nothing runs for a moment: only when it stays that way the run is over
+    const t = window.setTimeout(() => {
+      wasRunning.current = false;
+      setGlide(true);
+      fitRef.current();
+      window.setTimeout(() => setGlide(false), 320);
+    }, 700);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runningKey]);
 
   // A step selected from elsewhere (Back / Next, the outline) glides into view if it's not already in view
   const [glide, setGlide] = useState(false);
@@ -484,7 +530,10 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
       }
       const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-node-id]");
       const to = hit?.dataset.nodeId;
-      if (to && to !== node.id) flowRef.current.connect(node.id, to);
+      if (to && to !== node.id) {
+        const why = flowRef.current.connect(node.id, to);
+        setRefusal(why || null);
+      }
     };
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", up);
@@ -539,7 +588,7 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
   const linkedIn = new Set([...edges.filter(({ geo, to }) => geo.end[0] === to.x).map(({ to }) => to.id), ...unlinked.map((n) => n.id)]);
   const linkedOut = new Set(edges.filter(({ geo, from }) => geo.start[0] === from.x + NODE_W).map(({ from }) => from.id));
   const cls = (edge: FlowEdge, active: boolean) =>
-    ["flow-edge", edge.port === "fail" && "flow-edge--fail", active && "flow-edge--active"].filter(Boolean).join(" ");
+    ["flow-edge", edge.port === "fail" && "flow-edge--fail", edge.port === "done" && "flow-edge--done", edge.port === "yes" && "flow-edge--yes", edge.port === "no" && "flow-edge--no", active && "flow-edge--active"].filter(Boolean).join(" ");
   const picked = edges.find((x) => x.edge.id === edgeSel);
 
   const steps = graph.nodes.filter(isStep);
@@ -607,15 +656,24 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
           </svg>
 
           {edges
-            .filter(({ edge }) => edge.port === "fail")
+            .filter(({ edge }) => edge.port !== "out")
             .map(({ edge, geo }) => (
               <div key={edge.id} className="flow-label" style={{ transform: `translate(${geo.mid[0]}px, ${geo.mid[1]}px)` }}>
-                <Badge tone="danger">ON FAILURE</Badge>
+                <Badge tone={conditionTone(edge.port)}>{conditionLabel(edge.port).toUpperCase()}</Badge>
               </div>
             ))}
 
           {picked && (
             <div className="flow-label flow-label--action" style={{ transform: `translate(${picked.geo.mid[0]}px, ${picked.geo.mid[1]}px)` }} onPointerDown={(e) => e.stopPropagation()}>
+              {allowedConditions(picked.from, picked.to).length > 1 && (
+                <SegmentedControl
+                  size="sm"
+                  aria-label={`When “${picked.to.title}” runs after “${picked.from.title}”`}
+                  value={picked.edge.port}
+                  onChange={(port) => setRefusal(flowRef.current.setCondition(picked.edge.id, port) || null)}
+                  options={conditions.filter((c) => allowedConditions(picked.from, picked.to).includes(c.value)).map((c) => ({ value: c.value, label: c.short }))}
+                />
+              )}
               <IconButton
                 variant="secondary"
                 size="sm"
@@ -639,6 +697,7 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
                 className="flow-node"
                 data-selected={selected === node.id || undefined}
                 data-run={run[node.id]}
+                data-connect={wire && wire.from !== node.id ? (canConnect(graph, wire.from, node.id).ok ? "yes" : "no") : undefined}
                 style={{ transform: `translate(${node.x}px, ${node.y}px)`, width: NODE_W }}
                 onPointerDown={onNodeDown(node)}
               >
@@ -708,6 +767,13 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
           </div>
         )}
       </div>
+
+      {refusal && (
+        <div className="flow-refusal" role="status">
+          <span>{refusal}</span>
+          <IconButton variant="ghost" size="sm" icon={XIcon} label="Dismiss" onClick={() => setRefusal(null)} />
+        </div>
+      )}
 
       <div className="flow-overlay flow-overlay--top">
         <div className="canvas-chips">
@@ -851,13 +917,15 @@ function Minimap({ nodes, heights, selected, view, size, onCenter }: {
  *  this business area's come first. Loading one replaces the canvas; ⌘Z brings the old flow back */
 function TemplatesMenu({ onPick }: { onPick: (t: Template) => void }) {
   const [open, setOpen] = useState(false);
-  const { kind, area } = useScope();
-  const score = (t: Template) => (t.area === area?.id ? 1 : 0);
+  const { area, subjects } = useScope();
+  const subject = subjects[0];
   const stepCount = (t: Template) => t.steps.filter((s) => !["trigger", "exception"].includes(blockTypes[s.type]?.kind ?? "")).length;
-  // This kind's group first, then the other kinds in their usual order
-  const groups = [kind.id, ...kinds.map((k) => k.id).filter((id) => id !== kind.id)]
-    .map((id) => ({ kind: kindOf(id), items: templates.filter((t) => t.kind === id).sort((a, b) => score(b) - score(a)) }))
-    .filter((g) => g.items.length);
+  // What suits the use case first: the subject area picked, then the business area's other subject areas, then the rest
+  const groups = [
+    { id: "subject", title: subject ? `For ${subject.name}` : "", note: "Your subject area", items: subject ? templates.filter((t) => t.area === area?.id && t.subjectAreas.includes(subject.id)) : [] },
+    { id: "area", title: area ? `Other ${area.name} subject areas` : "", note: "", items: templates.filter((t) => t.area === area?.id && !(subject && t.subjectAreas.includes(subject.id))) },
+    { id: "other", title: "Other business areas", note: "", items: templates.filter((t) => t.area !== area?.id) },
+  ].filter((g) => g.items.length);
   const row = (t: Template) => {
     const k = kindOf(t.kind);
     const mine = t.area === area?.id;
@@ -903,10 +971,10 @@ function TemplatesMenu({ onPick }: { onPick: (t: Template) => void }) {
             </span>
           </div>
           {groups.map((g) => (
-            <section key={g.kind.id} className="templates__section" aria-label={g.kind.title}>
+            <section key={g.id} className="templates__section" aria-label={g.title}>
               <h3 className="eyebrow templates__group">
-                {g.kind.title}
-                {g.kind.id === kind.id && <span className="templates__yours">Your kind</span>}
+                {g.title}
+                {g.note && <span className="templates__yours">{g.note}</span>}
               </h3>
               <ul className="templates__list">{g.items.map(row)}</ul>
             </section>

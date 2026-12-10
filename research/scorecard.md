@@ -1,10 +1,10 @@
 # Scorecard
 
 - Data: `data/out`
-- Generated: 2026-12-08 15:57 UTC
-- Run: ok, 18 steps
+- Generated: 2026-12-09 21:42 UTC
+- Run: ok, 19 steps
 - Statement 3, seed 42; results statement 3
-- Cost $0.0000, 0 model calls, 3.4s
+- Cost $0.0000, 0 model calls, 3.5s
 
 | Record type | Measure | Value |
 |---|---|---|
@@ -73,13 +73,13 @@ Time and cost per step:
 
 | Step (block) | Seconds | Share of run | Model tokens | Cost (USD) |
 |---|---|---|---|---|
-| load (load_tables) | 1.12 | 35% | 0 | 0.0000 |
-| kpis (compute_compliance_kpis) | 0.85 | 26% | 0 | 0.0000 |
-| notes (classify_rep_notes) | 0.57 | 18% | 0 | 0.0000 |
-| outcomes (record_dispute_outcomes) | 0.15 | 5% | 0 | 0.0000 |
-| parse (parse_agreement_terms) | 0.12 | 4% | 0 | 0.0000 |
-| 13 other steps | 0.40 | 12% | 0 | 0.0000 |
-| **whole run** | 3.21 | 100% | | |
+| kpis (compute_compliance_kpis) | 0.88 | 30% | 0 | 0.0000 |
+| load (load_tables) | 0.87 | 29% | 0 | 0.0000 |
+| notes (classify_rep_notes) | 0.48 | 16% | 0 | 0.0000 |
+| outcomes (record_dispute_outcomes) | 0.16 | 5% | 0 | 0.0000 |
+| parse (parse_agreement_terms) | 0.10 | 4% | 0 | 0.0000 |
+| 14 other steps | 0.47 | 16% | 0 | 0.0000 |
+| **whole run** | 2.97 | 100% | | |
 
 No model calls in this run, so there are no call or agent-step spans.
 
@@ -223,10 +223,28 @@ The first traces showed one step taking about three quarters of the run: compute
 
 | compute_compliance_kpis | Seconds | Rows written |
 |---|---|---|
-| before: row by row | 9.54 | 8106 |
-| after: bulk write | 0.84 | 8106 |
+| before: row by row | 7.74 | 8106 |
+| after: bulk write | 0.86 | 8106 |
 
-11.4x faster. Every table the step writes is identical (rows and column types).
+9.0x faster. Every table the step writes is identical (rows and column types).
+
+## T5: self-check before filing
+
+### T5: self-check before filing, with and without
+
+Faults are put into the rules' findings (a seeded sample of each kind), then the filing step runs on them. A fault is filed wrongly when it is auto_filed and its finding, reason or amount differs from the rules' own result.
+
+| Fault | Injected | Filed wrongly without | Filed wrongly with |
+|---|---|---|---|
+| wrong_amount | 20 | 13 | 0 |
+| wrong_reason | 20 | 18 | 0 |
+| valid_filed | 20 | 19 | 0 |
+| thin_filed | 10 | 10 | 0 |
+| **all** | 70 | 60 | 0 |
+
+Valid deductions filed automatically: 19 without the check, 0 with it.
+
+The price, on the unfaulted findings: 110 automatic filings without the check, 110 with it, so 0 correct filing(s) held for a person.
 
 ## Real-model results (saved runs)
 

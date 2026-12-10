@@ -140,7 +140,7 @@ function LivePanel({ spec, schedule, onRunNow, onResults, close }: { spec: Spec;
 }
 
 /** The use case's name in the breadcrumb, with a pencil to rename it in place */
-function UseCaseName({ title, onRename }: { title: string; onRename: (t: string) => void }) {
+function UseCaseName({ title, onRename, onOverview }: { title: string; onRename: (t: string) => void; onOverview: () => void }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(title);
   const save = () => {
@@ -150,7 +150,7 @@ function UseCaseName({ title, onRename }: { title: string; onRename: (t: string)
   if (editing) {
     return (
       <span className="usecase-name">
-        <Breadcrumb className="app-header__crumbs" separator="slash" items={[{ label: "Optimization studio", href: "/new" }]} />
+        <Breadcrumb className="app-header__crumbs" separator="slash" items={[{ label: "Optimization studio", onClick: onOverview }]} />
         <span className="muted" aria-hidden>/</span>
         <TextField
           size="sm"
@@ -170,7 +170,7 @@ function UseCaseName({ title, onRename }: { title: string; onRename: (t: string)
   }
   return (
     <span className="usecase-name">
-      <Breadcrumb className="app-header__crumbs" separator="slash" items={[{ label: "Optimization studio", href: "/new" }, { label: title || "New use case" }]} />
+      <Breadcrumb className="app-header__crumbs" separator="slash" items={[{ label: "Optimization studio", onClick: onOverview }, { label: title || "New use case" }]} />
       <Tooltip content="Rename" side="bottom" delay={400}>
         <IconButton
           variant="ghost"
@@ -203,9 +203,13 @@ export type TopBarProps = {
   /** The Assistant opens on the right, where the step properties are */
   assistantOpen: boolean;
   onAssistant: () => void;
+  /** Another place of the rail (Configure, KPIs, Deployments, Monitor) is open: its name, and none of the use case's own controls */
+  elsewhere?: string[];
+  /** The "Optimization studio" crumb opens the Overview */
+  onOverview: () => void;
 };
 
-export function TopBar({ mode, onModeChange, title, onRename, owner, graph, spec, stage, onGoLive, onRunNow, onResults, onShowStep, assistantOpen, onAssistant }: TopBarProps) {
+export function TopBar({ mode, onModeChange, title, onRename, owner, graph, spec, stage, onGoLive, onRunNow, onResults, onShowStep, assistantOpen, onAssistant, elsewhere, onOverview }: TopBarProps) {
   const blockers = blockersOf(graph, owner, spec);
   const live = stage === "live";
   return (
@@ -216,10 +220,19 @@ export function TopBar({ mode, onModeChange, title, onRename, owner, graph, spec
           <Badge tone="warning" className="app-header__studio">STUDIO</Badge>
         </a>
         <Separator orientation="vertical" className="app-header__sep" />
-        <UseCaseName title={title} onRename={onRename} />
-        <Badge tone={live ? "success" : stage === "sandbox" ? "info" : "neutral"} dot>{`${stageLabel[stage]}${live && spec.paused ? " · paused" : ""} · v1`}</Badge>
+        {elsewhere ? (
+          <Breadcrumb className="app-header__crumbs" separator="slash" items={elsewhere.map((label, i) => ({ label, onClick: i === 0 && label === "Optimization studio" && elsewhere.length > 1 ? onOverview : undefined }))} />
+        ) : (
+          <>
+            <UseCaseName title={title} onRename={onRename} onOverview={onOverview} />
+            <Badge tone={live ? "success" : stage === "sandbox" ? "info" : "neutral"} dot>{`${stageLabel[stage]}${live && spec.paused ? " · paused" : ""} · v1`}</Badge>
+          </>
+        )}
       </div>
 
+      {elsewhere ? (
+        <div aria-hidden />
+      ) : (
       <SegmentedControl<Mode>
         aria-label="Studio mode"
         kind="tabs"
@@ -233,12 +246,14 @@ export function TopBar({ mode, onModeChange, title, onRename, owner, graph, spec
           { value: "manage", label: "Manage" },
         ]}
       />
+      )}
 
       <div className="app-header__end">
         <Tooltip content={assistantOpen ? "Close the assistant" : "Assistant"} side="bottom" delay={400}>
           <IconButton variant="ghost" icon={SparklesIcon} label="Assistant" aria-expanded={assistantOpen} pressed={assistantOpen} onClick={onAssistant} />
         </Tooltip>
-        <Separator orientation="vertical" className="app-header__sep" />
+        {!elsewhere && <Separator orientation="vertical" className="app-header__sep" />}
+        {!elsewhere && (
         <PopoverButton
           label="Share"
           width={320}
@@ -250,6 +265,8 @@ export function TopBar({ mode, onModeChange, title, onRename, owner, graph, spec
         >
           {() => <SharePanel title={title} id={spec.id} />}
         </PopoverButton>
+        )}
+        {!elsewhere && (
         <PopoverButton
           label="Go live"
           width={320}
@@ -267,6 +284,7 @@ export function TopBar({ mode, onModeChange, title, onRename, owner, graph, spec
             )
           }
         </PopoverButton>
+        )}
       </div>
     </header>
   );

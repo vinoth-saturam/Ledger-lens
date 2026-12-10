@@ -20,7 +20,7 @@ import yaml
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from service import catalog, notify
+from service import canvas_flow, catalog, notify
 from service.config import LOCKED_SETTINGS, ROOT, Config
 from service.models import (
     AuditEntry,
@@ -35,8 +35,17 @@ from service.models import (
     User,
 )
 from service.readiness import app_config
+from usecase.run import load_block
 
 PREFIX = "sg-"
+# When a connection fires, as in Azure Data Factory's activity dependencies: out = on success
+# (the default), fail = on failure, done = on completion (either way). Same list as
+# frontend/src/lib/conditions.ts.
+EDGE_CONDITIONS = ("out", "fail", "done", "yes", "no")
+# The kinds of use case this installation can run. The others (analytics, decision,
+# optimization) have no blocks behind them yet, so the Studio does not offer them.
+SUPPORTED_KINDS = ("process-automation",)
+CORE = "core-"  # blocks that work in any use case; see blocks/layers.yaml
 QUEUE = "sg-queue"
 SCHEDULES = (
     "On demand",
@@ -49,9 +58,10 @@ ROW_H = 220
 # The canvas columns of a Process Automation use case: Sense, Check, Approve, Act.
 COLUMNS = (
     ("load", "parse", "extract", "agreements", "graph", "notes", "kpis"),
-    ("match", "refs", "rules", "agent", "final", "verify"),
+    ("match", "refs", "rules", "agent", "final", "verify", "selfcheck"),
     ("route",),
-    ("cap", "file", "rollback", "outcomes"),
+    ("cap", "file", "rollback", "outcomes", "forecast"),
+    catalog.INSIGHT_IDS,
 )
 AREA_ID = "commercial-finance"
 SUBJECT_ID = "promotion-deductions"
@@ -72,7 +82,10 @@ REPORT_TITLES = {
     "compliance": "Store compliance",
     "agreements": "Agreement register",
     "sales": "Promotion sales lift",
+    "forecast": "Recovery forecast",
 }
+# Steps a canvas may leave out: nothing downstream reads them, so a run needs no card for them
+OPTIONAL_STEPS = ("forecast",)
 APPROVER = "Deductions analyst"
 
 
@@ -124,6 +137,217 @@ def pipeline_steps(config: Config) -> list[str]:
     return [s.id for s in catalog.usecase(config).steps if s.block]
 
 
+def all_step_ids(config: Config) -> list[str]:
+    """The pipeline's steps, then the insight steps (semantic layer, KPI proposals, approved KPIs)."""
+    return [s.id for s in catalog.all_steps(config) if s.block]
+
+
+def with_second_opinion(graph: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A saved canvas drawn before the self-check step existed gets its card between "Check every
+    citation" and "Route by the filing limit". Without it the route step has nothing to read."""
+    if not graph:
+        return graph
+    nodes = list(graph.get("nodes", []))
+    if any(n.get("type") == PREFIX + "selfcheck" for n in nodes):
+        return graph
+    verify = next((n for n in nodes if n.get("type") == PREFIX + "verify"), None)
+    route = next((n for n in nodes if n.get("type") == PREFIX + "route"), None)
+    edges = list(graph.get("edges", []))
+    link = next(
+        (
+            e
+            for e in edges
+            if verify
+            and route
+            and e.get("from") == verify["id"]
+            and e.get("to") == route["id"]
+        ),
+        None,
+    )
+    if verify is None or route is None or link is None:
+        return graph
+    ids = {n.get("id") for n in nodes}
+    node_id = "selfcheck" if "selfcheck" not in ids else "selfcheck-step"
+    column = [n.get("y", 0) for n in nodes if n.get("x") == verify.get("x")]
+    nodes.append(
+        {
+            "id": node_id,
+            "type": PREFIX + "selfcheck",
+            "title": catalog.STEP_INFO["selfcheck"][1],
+            "description": "Works each fileable finding out again on its own and holds any that differ.",
+            "x": verify.get("x", 0),
+            "y": max(column, default=0) + ROW_H,
+            "config": {},
+        }
+    )
+    edges = [e for e in edges if e is not link]
+    edges.append(
+        {
+            "id": f"e-{verify['id']}-{node_id}",
+            "from": verify["id"],
+            "to": node_id,
+            "port": link.get("port", "out"),
+        }
+    )
+    edges.append(
+        {
+            "id": f"e-{node_id}-{route['id']}",
+            "from": node_id,
+            "to": route["id"],
+            "port": "out",
+        }
+    )
+    return {**graph, "nodes": nodes, "edges": edges}
+
+
+def with_prerequisites(
+    config: Config, graph: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """A saved canvas that has a step but not a step it reads from (a canvas made from a starter flow
+    drawn before the dependency was known) gets the missing cards, just before the first step that
+    needs them. A card the person switched off is left as it is: that is their choice."""
+    if not graph:
+        return graph
+    nodes = list(graph.get("nodes", []))
+    present = {
+        str(n["type"]).removeprefix(PREFIX): n
+        for n in nodes
+        if str(n.get("type", "")).startswith(PREFIX)
+    }
+    spec = catalog.usecase(config)
+    needs = upstream(spec)
+    order = [s.id for s in spec.steps if s.block]
+    missing = {
+        m
+        for step_id in present
+        if not present[step_id].get("off")
+        for m in needs.get(step_id, [])
+        if m not in present
+    }
+    if not missing:
+        return graph
+    wanted = [s for s in order if s in missing]
+    consumer = next(
+        (s for s in order if s in present and set(needs.get(s, [])) & set(wanted)),
+        None,
+    )
+    if consumer is None:
+        return graph
+    target = present[consumer]["id"]
+    edges = list(graph.get("edges", []))
+    incoming = [e for e in edges if e.get("to") == target]
+    ids = {n.get("id") for n in nodes}
+    blocks = {s.id: s.block for s in spec.steps if s.block}
+    x = present[consumer].get("x", 0)
+    y = max((n.get("y", 0) for n in nodes if n.get("x") == x), default=0)
+    chain: list[str] = []
+    for step_id in wanted:
+        y += ROW_H
+        node_id = step_id if step_id not in ids else f"{step_id}-needed"
+        ids.add(node_id)
+        manifest = load_block(ROOT / "blocks", str(blocks[step_id])).manifest
+        nodes.append(
+            {
+                "id": node_id,
+                "type": PREFIX + step_id,
+                "title": catalog.STEP_INFO.get(step_id, ("", step_id))[1],
+                "description": _sentence(manifest.description),
+                "x": x,
+                "y": y,
+                "config": {},
+            }
+        )
+        chain.append(node_id)
+    if incoming:
+        # The cards go in line between whatever led to the step and the step itself
+        edges = [e for e in edges if e not in incoming]
+        first = chain[0]
+        for e in incoming:
+            edges.append({**e, "to": first})
+        previous = first
+        for node_id in chain[1:]:
+            edges.append(
+                {
+                    "id": f"e-{previous}-{node_id}",
+                    "from": previous,
+                    "to": node_id,
+                    "port": "out",
+                }
+            )
+            previous = node_id
+        edges.append(
+            {
+                "id": f"e-{previous}-{target}",
+                "from": previous,
+                "to": target,
+                "port": "out",
+            }
+        )
+    return {**graph, "nodes": nodes, "edges": edges}
+
+
+def repaired(config: Config, graph: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A saved canvas brought up to the pipeline as it is now."""
+    return with_prerequisites(config, with_second_opinion(graph))
+
+
+def with_insights(
+    config: Config, graph: dict[str, Any] | None, offered: bool = False
+) -> dict[str, Any] | None:
+    return _with_insights(config, repaired(config, graph), offered)
+
+
+def _with_insights(
+    config: Config, graph: dict[str, Any] | None, offered: bool = False
+) -> dict[str, Any] | None:
+    """A saved canvas drawn before the insight steps existed gets their three cards, branching off
+    the KPI step. A canvas that already has them, or has no KPI step, is returned as it is."""
+    if (
+        not graph or offered
+    ):  # offered: the person has had the cards; what is drawn is what runs
+        return graph
+    nodes = list(graph.get("nodes", []))
+    types = {n.get("type") for n in nodes}
+    kpis = next(
+        (n for n in nodes if n.get("type") == PREFIX + "kpis" and not n.get("off")),
+        None,
+    )
+    wanted = [
+        s for s in catalog.insight_steps() if s.block and PREFIX + s.id not in types
+    ]
+    if kpis is None or not wanted:
+        return graph
+    info = {s["id"]: s for s in catalog.flow_extensions(config)}
+    edges = list(graph.get("edges", []))
+    ids = {n.get("id") for n in nodes}
+    previous = kpis["id"]
+    x = max((n.get("x", 0) for n in nodes), default=0) + COLUMN_W
+    for row, step in enumerate(wanted):
+        node_id = step.id if step.id not in ids else f"{step.id}-insight"
+        shown = info.get(step.id, {})
+        nodes.append(
+            {
+                "id": node_id,
+                "type": PREFIX + step.id,
+                "title": shown.get("title", step.id),
+                "description": _sentence(shown.get("description", "")),
+                "x": x,
+                "y": 40 + row * ROW_H,
+                "config": {},
+            }
+        )
+        edges.append(
+            {
+                "id": f"e-{previous}-{node_id}",
+                "from": previous,
+                "to": node_id,
+                "port": "out",
+            }
+        )
+        previous = node_id
+    return {**graph, "nodes": nodes, "edges": edges}
+
+
 def kpi_definitions() -> dict[str, list[dict[str, str]]]:
     """The KPI definitions as graph/ontology.yaml words them."""
     ontology = yaml.safe_load(ONTOLOGY.read_text("utf-8"))
@@ -149,6 +373,23 @@ def upstream(spec: Any) -> dict[str, list[str]]:
         for s in spec.steps
         if s.block
     }  # fmt: skip
+
+    # A block can read a table another step builds without taking its output (the finding rules read
+    # kpi.store_month_compliance, which the compliance step writes). The manifests say which.
+    made: dict[str, str] = {}
+    wants: dict[str, set[str]] = {}
+    for step in spec.steps:
+        if not step.block:
+            continue
+        manifest = load_block(ROOT / "blocks", step.block).manifest
+        for table in manifest.writes:
+            made.setdefault(str(table), step.id)
+        wants[step.id] = {str(t) for t in manifest.data_needed}
+    for step_id, tables in wants.items():
+        for table in tables:
+            maker = made.get(table)
+            if maker and maker != step_id and order.index(maker) < order.index(step_id):
+                direct[step_id].add(maker)
 
     def closure(step: str) -> set[str]:
         seen: set[str] = set()
@@ -215,6 +456,13 @@ def business_areas(
                     ("route", "cap", "file", "rollback", "outcomes"),
                     ("ledger", "queue"),
                 ),
+                subject(
+                    "recovery-forecast", "Recovery forecast",
+                    ("deductions", "visits", "agreements"),
+                    ("recoverable_forecast", "cases_waiting"),
+                    ("forecast",),
+                    ("forecast", "queue"),
+                ),
             ],
         },
         {
@@ -263,7 +511,8 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
                  "placeholder": "Choose a schedule"},
                 {"key": "notify", "label": "Email these people", "type": "tags",
                  "placeholder": "name@company.com, then Enter",
-                 "hint": "Told when a live run ends. Empty: no email."},
+                 "hint": "Told when a live run ends. Empty: no email. Not used when the flow "
+                 "has an Email notify card: the card does the telling."},
                 {"key": "notify_on", "label": "Email them", "type": "select",
                  "options": list(notify.WHEN), "placeholder": notify.WHEN[0]},
             ],
@@ -280,8 +529,9 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         },
     }  # fmt: skip
     outputs: dict[str, dict[str, list[str]]] = {}
+    inputs: dict[str, dict[str, list[str]]] = {}
     subject_blocks = []
-    for step in flow["steps"]:
+    for step in [*flow["steps"], *flow["extensions"]]:
         type_ = PREFIX + step["id"]
         kind = "ai" if step["kind"] in ("agent", "ai") else step["kind"]
         fields = [
@@ -299,14 +549,53 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         outputs[type_] = {
             o["name"]: [o["type"], o["description"]] for o in step["outputs"]
         }
-        subject_blocks.append(
-            {
-                "id": type_,
-                "name": step["title"],
-                "type": {"ai": "ai", "check": "check"}.get(kind, "read"),
-                "description": _sentence(step["description"]),
-            }
-        )
+        # What the block takes from other steps, so the canvas only connects steps whose
+        # types fit (typed connections). Tables the block reads itself are not inputs.
+        inputs[type_] = {
+            i["name"]: [i["type"], i["description"]] for i in step["inputs"]
+        }
+        if not step["extension"]:  # the insight steps belong to no subject area's list
+            subject_blocks.append(
+                {
+                    "id": type_,
+                    "name": step["title"],
+                    "type": {"ai": "ai", "check": "check"}.get(kind, "read"),
+                    "description": _sentence(step["description"]),
+                }
+            )
+
+    # Blocks that work in any use case (blocks/layers.yaml). Not part of this pipeline's
+    # flow: they are offered in the library to add to any flow.
+    core_types = []
+    for block in catalog.core_blocks():
+        type_ = CORE + block["block"]
+        fields = [
+            f
+            for s in block["settings"]
+            if (f := _field(s["key"], s["description"], s["default"])) is not None
+        ]
+        # An email card with nobody to tell writes nothing ("no email: no recipient"): say so on the card
+        for f in fields:
+            if block["block"] == "notify_email" and f["key"] == "recipients":
+                f["required"] = True
+                f["placeholder"] = "name@company.com, then Enter"
+                f["hint"] = (
+                    "Who the email is addressed to. Without one the card writes nothing. "
+                    "Test runs are dry runs: they show what would be written; only a live run writes the file."
+                )
+        answers = any(o["name"] == "passed" for o in block["outputs"])
+        block_types[type_] = {
+            "kind": "check" if answers else "automated",
+            "title": block["block"].replace("_", " ").capitalize(),
+            "description": _sentence(block["description"]),
+            "fields": fields,
+        }
+        core_types.append(type_)
+        outputs[type_] = {
+            o["name"]: [o["type"], o["description"]] for o in block["outputs"]
+        }
+        # Inputs a core block can take from any step: none are required, so it connects after any step.
+        inputs[type_] = {}
 
     nodes: list[dict[str, Any]] = [
         {"id": "trigger", "type": "trigger", "column": 0, "row": 0,
@@ -327,6 +616,11 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
     chain = ["trigger", *order]
     edges = [{"from": a, "to": b} for a, b in zip(chain, chain[1:], strict=False)]
     edges.append({"from": "route", "to": "queue"})
+    # The insight steps branch off the KPI step: the semantic layer, then the proposals, then the
+    # KPIs a person approved. They are not part of the filing path.
+    insight = [s.id for s in catalog.insight_steps() if s.id in placed]
+    for a, b in zip(["kpis", *insight], insight, strict=False):
+        edges.append({"from": a, "to": b})
     graph = {
         "nodes": [
             {
@@ -354,7 +648,12 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         "areas": business_areas(subject_blocks, upstream(spec)),
         "blockTypes": block_types,
         "queueType": QUEUE,
+        "coreTypes": core_types,
+        # The semantic layer, the KPI proposals and the approved KPIs: offered in the library as their own group
+        "insightTypes": [PREFIX + s.id for s in catalog.insight_steps() if s.block],
+        "kinds": list(SUPPORTED_KINDS),
         "outputs": outputs,
+        "inputs": inputs,
         "graph": graph,
         "useCase": {"title": TITLE, "goal": GOAL},
         "kpis": [{"id": k.lower().replace(" ", "_"), "title": k} for k in KPIS],
@@ -386,17 +685,118 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
 # --- the canvas as the pipeline's configuration ---------------------------------------
 
 
-def graph_problems(config: Config, graph: dict[str, Any] | None) -> list[str]:
-    """What stops the canvas standing for the pipeline: every step must be on it."""
+def graph_problems(
+    config: Config, graph: dict[str, Any] | None, *, full: bool = True
+) -> list[str]:
+    """What stops the canvas standing for the pipeline.
+
+    full: every pipeline step must be on it and wired from the trigger, which a sandbox or
+    live run needs (the results and the filing come from the whole pipeline). A test run
+    of a smaller flow, such as one subject area's starter flow, only needs it to be sound.
+    """
     if not graph:
         return ["the flow is empty"]
     on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
-    missing = [s for s in pipeline_steps(config) if PREFIX + s not in on]
-    if missing:
+    missing = [
+        s
+        for s in pipeline_steps(config)
+        if PREFIX + s not in on and s not in OPTIONAL_STEPS
+    ]
+    if missing and full:
         titles = ", ".join(catalog.STEP_INFO.get(s, ("", s))[1] for s in missing[:3])
         more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
         return [f"these steps are off or missing: {titles}{more}"]
+    found = edge_problems(graph)
+    if found:
+        return found
+    steps = [{"id": s} for s in pipeline_steps(config)]
+    try:
+        ran = {s["id"] for s in canvas_flow.flow_steps(steps, graph)}
+    except ValueError as exc:
+        return [str(exc)]
+    if not full:
+        return _smaller_flow_problems(config, graph, ran)
+    cut = [s for s in pipeline_steps(config) if s not in ran]
+    if cut and full:
+        titles = ", ".join(catalog.STEP_INFO.get(s, ("", s))[1] for s in cut[:3])
+        more = f" and {len(cut) - 3} more" if len(cut) > 3 else ""
+        return [
+            f"these steps are not connected to the flow from the trigger: {titles}{more}"
+        ]
     return []
+
+
+def _smaller_flow_problems(
+    config: Config, graph: dict[str, Any], ran: set[str]
+) -> list[str]:
+    """A flow with fewer pipeline steps is fine. A step on the canvas that is switched off or
+    not wired in, or left without the steps it reads from, is a mistake in the drawing."""
+
+    def title(step_id: str) -> str:
+        return catalog.STEP_INFO.get(step_id, ("", step_id))[1]
+
+    known = set(pipeline_steps(config))
+    for node in graph.get("nodes", []):
+        kind = str(node.get("type", ""))
+        step_id = kind.removeprefix(PREFIX)
+        if not kind.startswith(PREFIX) or step_id not in known:
+            continue
+        if node.get("off"):
+            return [f"“{title(step_id)}” is off or missing"]
+        if step_id not in ran:
+            return [f"“{title(step_id)}” is not connected to the flow from the trigger"]
+    needs = upstream(catalog.usecase(config))
+    for step_id in [s for s in needs if s in ran]:
+        lost = [s for s in needs[step_id] if s not in ran]
+        if lost:
+            return [
+                f"“{title(step_id)}” needs “{title(lost[0])}”, which is off or missing"
+            ]
+    return []
+
+
+def partial_flow(config: Config, graph: dict[str, Any] | None) -> bool:
+    """A flow without every pipeline step: it runs, but gives no findings and cannot file."""
+    if not graph:
+        return False
+    on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
+    return any(PREFIX + s not in on for s in pipeline_steps(config))
+
+
+def edge_problems(graph: dict[str, Any]) -> list[str]:
+    """Each connection fires on success, failure, completion, or yes / no after a check; the trigger only starts a run."""
+    kinds = {n.get("id"): n.get("type") for n in graph.get("nodes", [])}
+    # Blocks that answer a question (an output called passed): only their connections may fire on yes or no
+    asks = {
+        CORE + b["block"]
+        for b in catalog.core_blocks()
+        if any(o["name"] == "passed" for o in b["outputs"])
+    }
+    found = []
+    for edge in graph.get("edges", []):
+        port = edge.get("port", "out")
+        if port not in EDGE_CONDITIONS:
+            found.append(
+                f"a connection fires on {port!r}: use one of {', '.join(EDGE_CONDITIONS)}"
+            )
+        elif port != "out" and kinds.get(edge.get("from")) == "trigger":
+            found.append(
+                "the trigger starts the run: its connections fire on success only"
+            )
+        elif (
+            port != "out"
+            and str(kinds.get(edge.get("from"), "")).startswith(PREFIX)
+            and str(kinds.get(edge.get("to"), "")).startswith(PREFIX)
+        ):
+            found.append(
+                "pipeline steps follow each other on success only: use an Email notify "
+                "card for failure or completion"
+            )
+        elif port in ("yes", "no") and kinds.get(edge.get("from")) not in asks:
+            found.append(
+                "only a block that answers a question can fire a connection on yes or no"
+            )
+    return found
 
 
 def graph_settings(
@@ -474,6 +874,8 @@ def test_run(db: Session, run: Run, number: int) -> dict[str, Any]:
         "state": run.status,
         "stepsDone": run.steps_done,
         "current": run.current_step,
+        "plan": run.progress.get("plan", []),
+        "ended": run.progress.get("status", {}),
         "steps": steps,
         "ms": int(run.runtime_s * 1000),
         "errors": run.errors,
@@ -712,7 +1114,13 @@ def latest_good_run(
         Run.use_case_id == use_case_id,
         Run.mode != "step",
     )
-    return db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
+    # A use case has several canvases; a subject area's starter flow stops early and keeps no findings.
+    # The reports read the newest run that did judge the deductions, else the newest of any kind.
+    judged = good.where(select(RunFinding.id).where(RunFinding.run_id == Run.id).exists())
+    return (
+        db.scalars(judged.order_by(Run.id.desc()).limit(1)).first()
+        or db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
+    )
 
 
 def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
@@ -852,6 +1260,8 @@ def run_line(run: Run) -> dict[str, Any]:
     filed, amount = _count(run.summary, "auto_filed")
     held, _ = _count(run.summary, "analyst")
     return {
+        "plan": run.progress.get("plan", []),
+        "ended": run.progress.get("status", {}),
         "id": run.id,
         "mode": run.mode,
         "state": run.status,
@@ -889,6 +1299,8 @@ def use_case_list(db: Session) -> list[dict[str, Any]]:
                 "name": item.name or "Untitled use case",
                 "owner": item.owner,
                 "kind": str(spec.get("kind", "")),
+                "area": str(spec.get("area") or ""),
+                "subjects": [str(x) for x in spec.get("subjects") or []],
                 "stage": str(spec.get("stage", "draft")),
                 "paused": bool(spec.get("paused", False)),
                 "schedule": schedule_of(spec.get("graph")),

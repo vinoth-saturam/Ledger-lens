@@ -1,6 +1,7 @@
 """Set-up commands.
 
     python -m service.manage migrate
+    python -m service.manage warehouse-init
     python -m service.manage create-user --email a@b.com --name "A B" --role admin
 
 Without --generate the password is asked for on the terminal.
@@ -64,6 +65,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate", help="create or update the tables")
+    commands.add_parser(
+        "warehouse-init", help="check the warehouse database and create its log table"
+    )
     user = commands.add_parser("create-user", help="add a user or reset a password")
     user.add_argument("--email", required=True)
     user.add_argument("--name", default="")
@@ -72,7 +76,20 @@ def main() -> None:
         "--generate", action="store_true", help="print a random password once"
     )
     args = parser.parse_args()
-    url = from_env().database_url
+    config = from_env()
+    url = config.database_url
+    if args.command == "warehouse-init":
+        from service.warehouse import Warehouse
+
+        warehouse = Warehouse(config.stores.warehouse_url)
+        if not warehouse.configured:
+            raise SystemExit(
+                "WAREHOUSE_DATABASE_URL is not set. Run: bash service/setup_warehouse.sh"
+            )
+        warehouse.init()
+        info = warehouse.status()
+        print(info["detail"] if info["connected"] else f"Warehouse: {info['detail']}")
+        return
     if args.command == "migrate":
         migrate(url)
         print("Database is up to date.")

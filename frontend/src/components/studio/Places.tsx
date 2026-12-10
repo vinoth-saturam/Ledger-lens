@@ -12,15 +12,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { allSubjectAreas, businessAreas } from "@/data/taxonomy";
 import { activity, api, onActivity, type RunLine } from "@/lib/backend";
-import { kpiDefinitions } from "@/lib/catalog";
 import { modeName, rupees, stateTone, when, words } from "@/lib/format";
-import { ActivityIcon, DatabaseIcon, GaugeIcon, HistoryIcon, MailIcon, PlusIcon, RocketIcon, UserCheckIcon, WorkflowIcon, type IconData } from "@/lib/icons";
+import { ActivityIcon, BriefcaseIcon, DatabaseIcon, GaugeIcon, HistoryIcon, MailIcon, PlusIcon, RocketIcon, SparklesIcon, UserCheckIcon, WorkflowIcon, type IconData } from "@/lib/icons";
 import { navigate } from "@/lib/router";
 import { useSession } from "@/lib/session";
 import { emptyIntake, flush, setIntake } from "@/lib/spec";
 import { fmtMs } from "@/lib/useTestRuns";
 import { openUseCase, refresh } from "@/lib/workspace";
+import { DataSourceView, GraphsView } from "./DataSource";
+import { ApprovedKpisByArea, KpiSummary, SuggestedKpisByArea } from "./ApprovedKpis";
 import { TileIcon } from "./Dashboard";
 import { Icon } from "./Icon";
 
@@ -54,6 +56,94 @@ function Section({ icon, title, text, children }: { icon: IconData; title: strin
 }
 
 const Row = ({ children }: { children: ReactNode }) => <li className="places__row">{children}</li>;
+
+const pretty = (id: string) => id.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/** The first page of the Optimization studio: the use cases to switch between, each with the reports of its Subject Areas */
+export function OverviewView({ current, onOpen }: { current: number | null; onOpen: (id: number, to: "design" | "report", subject?: string) => void }) {
+  const all = useSyncExternalStore(onActivity, () => activity().useCases);
+  const waiting = useSyncExternalStore(onActivity, () => activity().report.waiting);
+  const start = () => {
+    void flush().then(() => {
+      setIntake(() => emptyIntake());
+      navigate("/new");
+    });
+  };
+  const reported = (u: (typeof all)[number]) => !!u.last && u.last.state === "ok";
+  const areaName = (id: string) => businessAreas.find((a) => a.id === id)?.name ?? pretty(id);
+  const subjectName = (id: string) => allSubjectAreas.find((s) => s.id === id)?.name ?? pretty(id.split("/").pop() ?? id);
+  const count = (f: (u: (typeof all)[number]) => boolean) => all.filter(f).length;
+  const stats: { label: string; value: number; note: string; icon: IconData }[] = [
+    { label: "Use cases", value: all.length, note: `${count((u) => u.stage === "live")} live · ${count((u) => u.stage === "sandbox")} sandbox · ${count((u) => u.stage === "draft")} draft`, icon: WorkflowIcon },
+    { label: "Reports ready", value: count(reported), note: `${count((u) => !u.last)} not run yet`, icon: GaugeIcon },
+    { label: "Waiting for review", value: waiting, note: "Held cases of the open use case", icon: UserCheckIcon },
+  ];
+  return (
+    <Page
+      icon={BriefcaseIcon}
+      title="Overview"
+      text="Your use cases. Open one to work on its canvas, or go straight to the report of one of its Subject Areas."
+      action={
+        <Button variant="primary" size="sm" icon={<Icon icon={PlusIcon} />} onClick={start}>
+          New use case
+        </Button>
+      }
+    >
+      <div className="overview__stats">
+        {stats.map((x) => (
+          <Card key={x.label}>
+            <CardContent className="overview__stat">
+              <span className="overview__stat-head">
+                <TileIcon icon={x.icon} active />
+                <span className="muted small">{x.label}</span>
+              </span>
+              <span className="overview__value">{x.value}</span>
+              <span className="muted small">{x.note}</span>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      {all.length ? (
+        <div className="overview__cases">
+          {all.map((u) => (
+            <Card key={u.id} className="overview__case" data-current={u.id === current || undefined}>
+              <CardContent className="overview__case-body">
+                <span className="overview__case-head">
+                  <Badge tone={u.stage === "live" ? "success" : u.stage === "sandbox" ? "info" : "neutral"} dot>
+                    {`${u.stage === "live" ? "Live" : u.stage === "sandbox" ? "Sandbox" : "Draft"}${u.paused ? " · paused" : ""}`}
+                  </Badge>
+                  {u.id === current && <span className="muted small">Open now</span>}
+                </span>
+                <span className="overview__case-name">{u.name}</span>
+                <span className="muted small">
+                  {[words(u.kind).replace(/-/g, " "), u.owner || "no owner", u.schedule || "no schedule", u.last ? `last ${modeName[u.last.mode].toLowerCase()} ${when(u.last.at)}` : "never run"].join(" · ")}
+                </span>
+                {u.area && <span className="overview__area">{areaName(u.area)}</span>}
+                <span className="overview__subjects">
+                  {u.subjects.length ? (
+                    u.subjects.map((s) => (
+                      <button key={s} type="button" className="overview__subject" disabled={!reported(u)} title={reported(u) ? `Open the ${subjectName(s)} report` : "Run it first to get a report"} onClick={() => onOpen(u.id, "report", s)}>
+                        {subjectName(s)}
+                      </button>
+                    ))
+                  ) : (
+                    <span className="muted small">No Subject Area chosen</span>
+                  )}
+                </span>
+                <span className="overview__case-actions">
+                  <Button variant="primary" size="sm" onClick={() => onOpen(u.id, "design")}>{u.id === current ? "Continue" : "Open"}</Button>
+                  <Button variant="secondary" size="sm" disabled={!reported(u)} onClick={() => onOpen(u.id, "report", u.subjects[0])}>Report</Button>
+                </span>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <EmptyState bare icon={RocketIcon} title="No use case saved yet" text="Start one with New use case." />
+      )}
+    </Page>
+  );
+}
 
 export function DeploymentsView({ current, onOpen }: { current: number | null; onOpen: () => void }) {
   const all = useSyncExternalStore(onActivity, () => activity().useCases);
@@ -186,45 +276,19 @@ export function MonitorView() {
 }
 
 export function KpisView({ onReport }: { onReport: () => void }) {
-  const report = useSyncExternalStore(onActivity, () => activity().report);
-  const month = report.periods.month;
-  const kpis = kpiDefinitions();
   return (
     <Page
       icon={GaugeIcon}
       title="KPIs"
-      text={report.source ? `By month deducted, from the latest ${report.source.mode} run on ${report.source.dataset}.` : "The figures appear after a run."}
+      text="The KPIs people approved, and the ones suggested, for every Business Area and Subject Area."
       action={<Button variant="secondary" size="sm" onClick={onReport}>Open the report</Button>}
     >
-      <Section icon={GaugeIcon} title="This use case's measures" text={month ? `Latest complete month: ${month.labels[month.labels.length - 1]}` : undefined}>
-        <ul className="places">
-          {kpis.report.map((k, i) => {
-            const value = month?.series[i]?.[month.series[i].length - 1];
-            return (
-              <Row key={k.id}>
-                <span className="places__main">
-                  <span className="small">{k.name}</span>
-                  <span className="muted small">{k.definition}</span>
-                  <span className="muted small">{`From: ${k.source}`}</span>
-                </span>
-                <span className="mono">{value === undefined ? "–" : k.unit === "INR" ? rupees(value) : value}</span>
-              </Row>
-            );
-          })}
-        </ul>
+      <KpiSummary />
+      <Section icon={GaugeIcon} title="Approved KPIs" text="Every KPI a person approved, one block each, by Business Area and Subject Area. Each is computed from the run after its approval.">
+        <ApprovedKpisByArea />
       </Section>
-      <Section icon={DatabaseIcon} title="The run's KPI layer" text="Tables each run builds to decide findings. Compliance and sales lift are kept for the Store compliance and Sales lift reports.">
-        <ul className="places">
-          {kpis.run.map((k) => (
-            <Row key={k.id}>
-              <span className="places__main">
-                <span className="small mono">{k.table}</span>
-                <span className="muted small">{k.definition}</span>
-                <span className="muted small">{`Built by ${words(k.block)} · used for ${k.used_for}`}</span>
-              </span>
-            </Row>
-          ))}
-        </ul>
+      <Section icon={SparklesIcon} title="Suggested KPIs" text="Suggestions waiting for a decision. Approve or turn them down on a canvas: select “Propose KPIs”.">
+        <SuggestedKpisByArea />
       </Section>
     </Page>
   );
@@ -237,6 +301,8 @@ type Setup = {
   signIn: string;
   users: { name: string; email: string; role: string; active: boolean }[];
 };
+
+type Panel = "datasets" | "source" | "model" | "email" | "users";
 
 export function ConfigureView() {
   const session = useSession();
@@ -251,60 +317,120 @@ export function ConfigureView() {
       .then(refresh)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
+  const [open, setOpen] = useState<Panel | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(null);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
+  const active = data?.datasets.find((d) => d.active) ?? null;
+  const boxes: { id: Panel; icon: IconData; title: string; line: string; badge?: ReactNode }[] = [
+    { id: "datasets", icon: DatabaseIcon, title: "Datasets", line: data ? `${data.datasets.length} found · active: ${active?.name ?? "none"}` : "", badge: active ? <Badge tone="success" dot>Active</Badge> : undefined },
+    { id: "source", icon: WorkflowIcon, title: "Data source", line: active ? `${Object.keys(active.rows).length} files → raw, clean and KPI tables` : "Tables, layers and graphs" },
+    { id: "model", icon: SparklesIcon, title: "Model", line: data ? data.model || "None: rules run offline" : "", badge: data ? <Badge tone={data.model ? "success" : undefined}>{data.model ? "On" : "Off"}</Badge> : undefined },
+    { id: "email", icon: MailIcon, title: "Email", line: data ? (data.email.mode === "smtp" ? `Mail server ${data.email.host}` : "Written to the outbox, not sent") : "" },
+    ...(data && data.users.length > 0 ? [{ id: "users" as Panel, icon: UserCheckIcon, title: "Users", line: `${data.users.length} users · sign-in by ${data.signIn}` }] : []),
+  ];
+  const shown = boxes.find((b) => b.id === open);
   return (
     <Page icon={DatabaseIcon} title="Configure" text={`How this installation is set up. Signed in as ${session?.email ?? ""}.`}>
-      <Section icon={DatabaseIcon} title="Datasets" text="The data folders found. Runs read the active one. Add one with `make data SEED=n OUT=data/seed_n`, then restart.">
-        {error && <p className="small runs__err" role="alert">{error}</p>}
-        <ul className="places">
-          {data?.datasets.map((d) => (
-            <Row key={d.id}>
-              <span className="places__main">
-                <span className="small">{`${d.name} · as of ${d.asOf}${d.limit ? ` · filing limit ${rupees(d.limit)}` : ""}`}</span>
-                <span className="muted small">{Object.entries(d.rows).map(([k, v]) => `${k} ${v}`).join(" · ")}</span>
-              </span>
-              {d.active ? <Badge tone="success" dot>Active</Badge> : <Button variant="secondary" size="sm" onClick={() => use(d.id)}>Use this data</Button>}
-            </Row>
-          ))}
-        </ul>
-      </Section>
-      <Section icon={WorkflowIcon} title="Model" text="Set by MODEL_PROVIDER and MODEL_ID in .env. Keys are never shown.">
-        <p className="small">{data ? data.model || "None: the rules run offline and drafting uses simple rules." : ""}</p>
-      </Section>
-      <Section icon={MailIcon} title="Email" text="Set in .env: EMAIL_MODE, SMTP_HOST, SMTP_USER, SMTP_PASSWORD, EMAIL_ALLOWED_TO. Restart the service after changing them.">
-        {data && (
-          <dl className="report__facts">
-            <dt className="muted small">Mode</dt>
-            <dd>{data.email.mode === "smtp" ? "Sent through the mail server" : "Written to outbox/app/notifications/, not sent"}</dd>
-            {data.email.mode === "smtp" && (
-              <>
-                <dt className="muted small">Server</dt>
-                <dd>{`${data.email.host}:${data.email.port}`}</dd>
-                <dt className="muted small">From</dt>
-                <dd>{data.email.sender}</dd>
-                <dt className="muted small">Password</dt>
-                <dd>{data.email.hasPassword ? "Set" : "Not set"}</dd>
-                <dt className="muted small">May be sent to</dt>
-                <dd>{data.email.allow.join(", ")}</dd>
-              </>
-            )}
-          </dl>
-        )}
-      </Section>
-      {data && data.users.length > 0 && (
-        <Section icon={UserCheckIcon} title="Users" text={`Sign-in by ${data.signIn}. Add one with \`make app-user EMAIL=… ROLE=analyst\`.`}>
-          <ul className="places">
-            {data.users.map((u) => (
-              <Row key={u.email}>
-                <span className="places__main">
-                  <span className="small">{u.name}</span>
-                  <span className="muted small">{u.email}</span>
-                </span>
-                <Badge>{words(u.role)}</Badge>
-                {!u.active && <Badge tone="warning">Off</Badge>}
-              </Row>
-            ))}
-          </ul>
-        </Section>
+      <div className="cfg-boxes">
+        {boxes.map((b) => (
+          <button key={b.id} type="button" className="cfg-box" data-on={open === b.id || undefined} onClick={() => setOpen(b.id)}>
+            <span className="cfg-box__top">
+              <TileIcon icon={b.icon} active />
+              {b.badge}
+            </span>
+            <span className="cfg-box__title">{b.title}</span>
+            <span className="cfg-box__line muted small">{b.line}</span>
+            <span className="cfg-box__go small">Open →</span>
+          </button>
+        ))}
+      </div>
+      {shown && (
+        <>
+          <div className="cfg-scrim" onClick={() => setOpen(null)} aria-hidden />
+          <aside className="cfg-panel" data-wide={open === "source" || undefined} role="dialog" aria-label={shown.title}>
+            <header className="cfg-panel__head">
+              <TileIcon icon={shown.icon} active />
+              <h2>{shown.title}</h2>
+              <Button variant="ghost" size="sm" onClick={() => setOpen(null)} aria-label="Close">✕</Button>
+            </header>
+            <div className="cfg-panel__body">
+              {open === "datasets" && (
+                <>
+                  <p className="muted small">The data folders found. Runs read the active one. Add one with `make data SEED=n OUT=data/seed_n`, then restart.</p>
+                  {error && <p className="small runs__err" role="alert">{error}</p>}
+                  <ul className="places">
+                    {data?.datasets.map((d) => (
+                      <Row key={d.id}>
+                        <span className="places__main">
+                          <span className="small">{`${d.name} · as of ${d.asOf}${d.limit ? ` · filing limit ${rupees(d.limit)}` : ""}`}</span>
+                          <span className="muted small">{Object.entries(d.rows).map(([k, v]) => `${k} ${v}`).join(" · ")}</span>
+                        </span>
+                        {d.active ? <Badge tone="success" dot>Active</Badge> : <Button variant="secondary" size="sm" onClick={() => use(d.id)}>Use this data</Button>}
+                      </Row>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {open === "source" && (
+                <>
+                  <p className="muted small">How the data travels: the data folder, then raw, clean and KPI tables. Click a step to list its tables and a table to read it in full.</p>
+                  <DataSourceView dataset={active} />
+                  <h3 className="cfg-panel__sub">Graphs</h3>
+                  <p className="muted small">The tables and how they link, and the knowledge graph kept in Neo4j.</p>
+                  <GraphsView />
+                </>
+              )}
+              {open === "model" && (
+                <>
+                  <p className="muted small">Set by MODEL_PROVIDER and MODEL_ID in .env. Keys are never shown.</p>
+                  <p className="small">{data ? data.model || "None: the rules run offline and drafting uses simple rules." : ""}</p>
+                </>
+              )}
+              {open === "email" && data && (
+                <>
+                  <p className="muted small">Set in .env: EMAIL_MODE, SMTP_HOST, SMTP_USER, SMTP_PASSWORD, EMAIL_ALLOWED_TO. Restart the service after changing them.</p>
+                  <dl className="report__facts">
+                    <dt className="muted small">Mode</dt>
+                    <dd>{data.email.mode === "smtp" ? "Sent through the mail server" : "Written to outbox/app/notifications/, not sent"}</dd>
+                    {data.email.mode === "smtp" && (
+                      <>
+                        <dt className="muted small">Server</dt>
+                        <dd>{`${data.email.host}:${data.email.port}`}</dd>
+                        <dt className="muted small">From</dt>
+                        <dd>{data.email.sender}</dd>
+                        <dt className="muted small">Password</dt>
+                        <dd>{data.email.hasPassword ? "Set" : "Not set"}</dd>
+                        <dt className="muted small">May be sent to</dt>
+                        <dd>{data.email.allow.join(", ")}</dd>
+                      </>
+                    )}
+                  </dl>
+                </>
+              )}
+              {open === "users" && data && (
+                <>
+                  <p className="muted small">{`Sign-in by ${data.signIn}. Add one with \`make app-user EMAIL=… ROLE=analyst\`.`}</p>
+                  <ul className="places">
+                    {data.users.map((u) => (
+                      <Row key={u.email}>
+                        <span className="places__main">
+                          <span className="small">{u.name}</span>
+                          <span className="muted small">{u.email}</span>
+                        </span>
+                        <Badge>{words(u.role)}</Badge>
+                        {!u.active && <Badge tone="warning">Off</Badge>}
+                      </Row>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          </aside>
+        </>
       )}
     </Page>
   );

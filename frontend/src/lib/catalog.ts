@@ -4,15 +4,18 @@
  * The structures are filled in place, so every screen reads them exactly as before.
  */
 import { blockTypes, kpis, outputExamples, useCase, type BlockType, type FieldDef, type StepKind } from "@/data/studio-mock";
-import { allSubjectAreas, businessAreas, coreGroups, kinds, setIndustry, templates, type SubjectBlockType } from "@/data/taxonomy";
+import { allSubjectAreas, businessAreas, coreGroups, kinds, setAvailableKinds, setIndustry, templates, type SubjectBlockType, type Template } from "@/data/taxonomy";
 import { initialGraph, type Graph } from "@/lib/flow";
+import { setPorts } from "@/lib/ports";
 import {
   BadgePercentIcon,
   CalendarIcon,
   DatabaseIcon,
   FileTextIcon,
+  GaugeIcon,
   InboxIcon,
   LandmarkIcon,
+  MailIcon,
   SendIcon,
   ShieldCheckIcon,
   SparklesIcon,
@@ -49,7 +52,15 @@ export type Catalog = {
   areas: { id: string; name: string; approverRole: string; breakdowns: string[]; subjects: CatalogSubject[] }[];
   blockTypes: Record<string, { kind: StepKind; title: string; description: string; fields: FieldDef[] }>;
   queueType: string;
+  /** The kinds of use case the service can run; the others are not offered */
+  kinds?: string[];
+  /** Blocks that work in any use case (blocks/layers.yaml), offered in every flow */
+  coreTypes?: string[];
+  /** The semantic layer, KPI proposals and approved KPIs: a library group of their own */
+  insightTypes?: string[];
   outputs: Record<string, Record<string, [string, unknown]>>;
+  /** What each block takes from other steps, by block type: the types typed connections check */
+  inputs?: Record<string, Record<string, [string, unknown]>>;
   graph: Graph;
   useCase: { title: string; goal: string };
   kpis: { id: string; title: string }[];
@@ -75,6 +86,7 @@ const areaIcons: Record<string, IconData> = { "commercial-finance": LandmarkIcon
 const subjectIcons: Record<string, IconData> = {
   "promotion-deductions": BadgePercentIcon,
   "dispute-recovery": InboxIcon,
+  "recovery-forecast": GaugeIcon,
   "promotion-agreements": FileTextIcon,
   "store-execution": StoreIcon,
   "sales-performance": TrendingUpIcon,
@@ -101,10 +113,11 @@ export function applyCatalog(c: Catalog) {
   setIndustry(c.industry);
 
   for (const [type, b] of Object.entries(c.blockTypes)) {
-    const icon = type === "sg-file" ? SendIcon : iconOf[b.kind];
+    const icon = type === "sg-file" ? SendIcon : type === "core-notify_email" ? MailIcon : iconOf[b.kind];
     blockTypes[type] = { type, ...b, icon } satisfies BlockType;
   }
   Object.assign(outputExamples, c.outputs);
+  setPorts(c.inputs, c.outputs);
   definitions = c.kpiDefinitions;
   kpis.splice(0, kpis.length, ...c.kpis);
 
@@ -118,7 +131,13 @@ export function applyCatalog(c: Catalog) {
     })),
   );
   allSubjectAreas.splice(0, allSubjectAreas.length, ...businessAreas.flatMap((a) => a.subjectAreas));
-  coreGroups.splice(0, coreGroups.length, { id: "core", title: "Exceptions", types: [c.queueType] });
+  coreGroups.splice(
+    0,
+    coreGroups.length,
+    ...(c.insightTypes?.length ? [{ id: "insights", title: "Semantic layer & KPIs", types: c.insightTypes.filter((t) => t in c.blockTypes) }] : []),
+    ...(c.coreTypes?.length ? [{ id: "platform", title: "Works in any use case", types: c.coreTypes }] : []),
+    { id: "core", title: "Exceptions", types: [c.queueType] },
+  );
 
   for (const kind of kinds)
     if (kind.id === "process-automation")
@@ -127,19 +146,48 @@ export function applyCatalog(c: Catalog) {
         if (value !== undefined) field.value = () => value;
       }
 
+  // Only the kinds with blocks behind them can be picked: the others are shown disabled, as they would open a canvas that cannot run
+  if (c.kinds?.length) setAvailableKinds(c.kinds);
+
   Object.assign(useCase, c.useCase);
   const graph = pipelineGraph();
   initialGraph.nodes = graph.nodes;
   initialGraph.edges = graph.edges;
   const column = (x: number) => Math.round(x / 376);
-  templates.splice(0, templates.length, {
-    id: "shelfguard",
-    title: c.useCase.title,
-    description: c.useCase.goal,
-    kind: "process-automation",
-    area: home.id,
-    subjectAreas: [home.subjects[0].id],
-    steps: pipeline.nodes.map((n) => ({ id: n.id, type: n.type, column: column(n.x), y: n.y, config: n.config as Record<string, string>, title: n.title, description: n.description })),
-    edges: pipeline.edges.map((e) => [e.from, e.to]),
-  });
+  const stepOf = (n: Graph["nodes"][number]) => ({ id: n.id, type: n.type, column: column(n.x), y: n.y, config: n.config as Record<string, string>, title: n.title, description: n.description });
+  const trigger = pipeline.nodes.find((n) => n.type === "trigger");
+  const order = pipelineSteps();
+  const notify = c.coreTypes?.find((t) => t === "core-notify_email");
+  const own = home.subjects[0].id;
+  // One starter flow per subject area: the steps that make its figures and the ones that must run before them, in run
+  // order, wired as the pipeline is, with an Email notify on completion (no recipients: it writes nothing until you add some)
+  const insightIds = new Set((c.insightTypes ?? []).map((t) => t.replace(/^sg-/, "")));
+  const forSubject = (areaId: string, s: CatalogSubject) => {
+    const want = new Set([...s.needs, ...s.blocks].map((b) => b.id));
+    const ids = order.filter((id) => want.has(`sg-${id}`) && !insightIds.has(id));
+    // The semantic layer, the KPI proposals and the approved KPIs branch off the KPI step: any flow that has it carries them
+    const insight = ids.includes("kpis") ? order.filter((id) => insightIds.has(id)) : [];
+    const nodes = pipeline.nodes.filter((n) => ids.includes(n.id) || insight.includes(n.id) || (n.id === "queue" && ids.includes("route")));
+    const steps: Template["steps"] = [...(trigger ? [stepOf(trigger)] : []), ...nodes.map(stepOf)];
+    const edges: Template["edges"] = [...(trigger && ids.length ? [[trigger.id, ids[0]] as [string, string]] : []), ...ids.slice(1).map((id, k): [string, string] => [ids[k], id])];
+    if (ids.includes("route") && pipeline.nodes.some((n) => n.id === "queue")) edges.push(["route", "queue"]);
+    insight.forEach((id, k) => edges.push([k ? insight[k - 1] : "kpis", id]));
+    const last = nodes.filter((n) => n.id !== "queue" && !insight.includes(n.id)).at(-1);
+    if (notify && last) {
+      steps.push({ id: "notify", type: notify, column: column(last.x) + 1, y: last.y, config: { when: "always" }, title: "Email notify", description: "Tells people when the run ends" });
+      edges.push([last.id, "notify", "done"]);
+    }
+    const full = areaId === home.id && s.id === own;
+    return {
+      id: `${areaId}:${s.id}`,
+      title: full ? c.useCase.title : s.name,
+      description: full ? c.useCase.goal : `The steps behind ${s.name.toLowerCase()}, with the steps that must run before them.`,
+      kind: "process-automation" as const,
+      area: areaId,
+      subjectAreas: [s.id],
+      steps,
+      edges,
+    } satisfies Template;
+  };
+  templates.splice(0, templates.length, ...c.areas.flatMap((a) => a.subjects.map((s) => forSubject(a.id, s))));
 }

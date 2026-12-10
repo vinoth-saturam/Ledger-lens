@@ -84,6 +84,15 @@ const guardrails = (value: string[]): IntakeField => ({
 const changeLimit: IntakeField = { key: "changeLimit", label: "Change limit per run", type: "text", state: "needed", placeholder: "e.g. at most 50 records per run" };
 const rollback: IntakeField = { key: "rollback", label: "Rollback plan", type: "textarea", state: "needed", placeholder: "How a run's changes are undone, and who does it" };
 
+/** Kinds the service has no blocks for yet: shown on the New use case page for their purpose, but not selectable */
+const unavailable = new Set<string>();
+export const setAvailableKinds = (ids: readonly string[]) => {
+  unavailable.clear();
+  for (const k of kinds) if (!ids.includes(k.id)) unavailable.add(k.id);
+};
+export const kindAvailable = (id: string) => !unavailable.has(id);
+export const availableKinds = () => kinds.filter((k) => !unavailable.has(k.id));
+
 export const kinds: Kind[] = [
   {
     id: "analytics",
@@ -384,8 +393,8 @@ export type Template = {
   area: string;
   subjectAreas: string[];
   steps: TemplateStep[];
-  /** [from, to] or [from, to, "fail"] */
-  edges: [string, string, ("fail" | undefined)?][];
+  /** [from, to], or [from, to, "fail"] / [from, to, "done"] for a connection on failure / completion */
+  edges: [string, string, ("fail" | "done" | "yes" | "no" | undefined)?][];
 };
 
 const chain = (...ids: string[]) => ids.slice(1).map((id, i): [string, string] => [ids[i], id]);

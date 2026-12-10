@@ -37,17 +37,27 @@ export type TestRun = {
 
 export const fmtMs = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(2)}s`);
 
+/** The id the service gives a card's step: the pipeline step for an sg- card, the card's own id for a core card */
+export const stepIdOf = (node: FlowNode) => (node.type.startsWith("sg-") ? node.type.slice(3) : node.type.startsWith("core-") ? node.id : null);
+
+/** One card's state in a run: waiting (queued) until its turn, running, then done (or skipped, with the reason) */
 function stepOf(node: FlowNode, run: ServerRun, order: string[]): Omit<StepRun, "id" | "title" | "kind"> {
   const kind = defOf(node).kind;
   const running = run.state === "queued" || run.state === "running";
   if (node.off) return { status: "skipped", reason: "Switched off" };
   if (kind === "trigger") return { status: "done", ms: 0 };
   if (kind === "approval") return { status: "skipped", reason: "A person's step: the queue fills in live runs" };
-  const id = node.type.replace(/^sg-/, "");
-  if (!node.type.startsWith("sg-") || !order.includes(id)) return { status: "skipped", reason: "Not part of the pipeline" };
+  const id = stepIdOf(node);
+  // Before the service has said what the run takes, every step of the flow waits
+  const plan = run.plan?.length ? run.plan : running ? null : order;
+  if (!id || (plan && !plan.includes(id))) return { status: "skipped", reason: "Not part of this run" };
   if (running) {
-    if (run.current === id && run.state === "running") return { status: "running" };
-    return order.indexOf(id) < run.stepsDone ? { status: "done", ms: 0 } : { status: "queued" };
+    const ended = run.ended?.[id];
+    if (ended === "ok") return { status: "done", ms: 0 };
+    if (ended) return { status: "skipped", reason: ended === "failed" ? "Failed" : "Did not run" };
+    // The service says which step it is on; before it says, the first one of the plan is the one starting
+    if (run.state === "running" && (run.current ? run.current === id : plan?.[0] === id)) return { status: "running" };
+    return { status: "queued" };
   }
   const step = run.steps[id];
   if (!step) return { status: "skipped", reason: run.errors[0] ?? "Did not run" };
@@ -74,7 +84,13 @@ export function useTestRuns(graph: Graph) {
   /** The flow the last run was started on: once it changes, the canvas stops showing that run's results */
   const [ranOn, setRanOn] = useState<Graph | null>(null);
 
-  const stored = server.map((r) => testRunOf(r, graph));
+  // A run that is not a test run (Run now, a sandbox replay, "Run up to this step") shows on the canvas while it goes on
+  const latestLine = useSyncExternalStore(onActivity, () => activity().latest);
+  const other: ServerRun[] =
+    latestLine && latestLine.mode !== "test" && (latestLine.state === "queued" || latestLine.state === "running")
+      ? [{ runId: latestLine.id, n: (server[0]?.n ?? 0) + 1, startedAt: latestLine.at, state: latestLine.state, stepsDone: latestLine.stepsDone, current: latestLine.current, plan: latestLine.plan, ended: latestLine.ended, steps: {}, ms: 0, errors: [] }]
+      : [];
+  const stored = [...other, ...server].map((r) => testRunOf(r, graph));
   const runs = refused ? [refused, ...stored] : stored;
   const running = starting || stored[0]?.status === "running";
 
@@ -97,7 +113,8 @@ export function useTestRuns(graph: Graph) {
   const current = latest && (latest.status === "running" || ranOn === graph) ? latest : null;
   /** Each step's state in the run the canvas shows */
   const stepState: Record<string, { status: StepRunStatus; ms?: number }> = {};
-  for (const s of current?.steps ?? []) if (s.status !== "queued") stepState[s.id] = { status: s.status, ms: s.ms };
+  // While it runs every step of the run shows: waiting, running, done. A finished run shows only what happened
+  for (const s of current?.steps ?? []) if (s.status !== "queued" || current?.status === "running") stepState[s.id] = { status: s.status, ms: s.ms };
 
   return { runs, running, start, current, stepState, tested: server[0]?.state === "ok" };
 }

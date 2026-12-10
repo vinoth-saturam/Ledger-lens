@@ -259,7 +259,7 @@ export function SectionLabel({ id, children, aside }: { id: string; children: Re
       <h2 id={id} className="section-label__text">
         {children}
       </h2>
-      {aside && <span className="section-label__aside small muted">{aside}</span>}
+      {aside && <span className="section-label__aside small muted" title={typeof aside === "string" ? aside : undefined}>{aside}</span>}
     </div>
   );
 }
