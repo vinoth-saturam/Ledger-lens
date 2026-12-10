@@ -7,7 +7,7 @@ from typing import Any
 from contract.agent import Tool
 from contract.block import make_context
 from contract.graph import Graph, GraphFile
-from contract.model import FakeModel, Model
+from contract.model import BudgetExceeded, FakeModel, Model
 from contract.store import Store
 
 from .block import (
@@ -731,3 +731,21 @@ def test_a_case_past_its_time_limit_goes_to_the_analyst() -> None:
     )
     assert [h.exception for h in out.handoffs] == ["AGENT_UNDECIDED"]
     assert "limit" in out.handoffs[0].why
+
+
+class OutOfBudget(FakeModel):
+    """A model whose spending cap is used up from the first call."""
+
+    def complete(self, *args: Any, **kwargs: Any) -> Any:
+        raise BudgetExceeded("model budget used up: $3.0000 of $3.00")
+
+
+def test_a_used_up_budget_hands_every_case_over_and_the_run_goes_on() -> None:
+    out = run(
+        [finding("D0001"), finding("D0003")],
+        [unclear_match(), unclear_match("D0003")],
+        OutOfBudget([]),
+    )
+    assert [h.exception for h in out.handoffs] == ["MODEL_ERROR", "MODEL_ERROR"]
+    assert out.fallbacks == 2 and out.budget_stops == 2 and out.resolved == []
+    assert all("budget" in h.why for h in out.handoffs)

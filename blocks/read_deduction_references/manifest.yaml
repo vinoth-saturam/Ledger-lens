@@ -31,6 +31,9 @@ outputs:
   - name: flagged
     type: int
     description: How many unclear matches were held back from the model because their reference text reads like instructions.
+  - name: budget_stops
+    type: int
+    description: How many unclear matches were left unclear because the run's model budget was used up.
   - name: summary
     type: str
     description: One line for the run log.

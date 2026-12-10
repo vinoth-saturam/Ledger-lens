@@ -492,9 +492,11 @@ def run_health(run: RunResult) -> list[str]:
             sum("s limit" in h.why for h in handoffs),
         ),
         ("Model fallbacks in the agent step", read("agent", "fallbacks")),
+        ("Agent cases stopped by the model budget", read("agent", "budget_stops")),
         ("Out-of-scope tool calls blocked", read("agent", "blocked_calls")),
         ("References sent to the model", read("refs", "asked")),
         ("References held back by the screen", read("refs", "flagged")),
+        ("References left unclear by the model budget", read("refs", "budget_stops")),
         ("Agreement files left for review", len(read("extract", "needs_review", []))),
         ("Model replies that needed repair", sum(c.repaired for c in calls)),
     ]
