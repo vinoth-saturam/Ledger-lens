@@ -31,6 +31,7 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
 
 export type ServerRun = {
   runId: number;
+  datasetId?: number;
   n: number;
   startedAt: number;
   state: "queued" | "running" | "ok" | "failed";

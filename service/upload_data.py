@@ -88,4 +88,4 @@ def check(folder: Path) -> dict[str, Any]:
         absent = sorted(headers[name] - got)
         if absent:
             raise ValueError(f"{name} is missing columns: {', '.join(absent)}")
-    return {"csv": required_csv(), "agreements": len(docs), "asOf": meta["as_of_date"]}
+    return {"csv": required_csv(), "agreements": len(docs), "originals": len(originals), "amendments": len(docs) - len(originals), "asOf": meta["as_of_date"]}

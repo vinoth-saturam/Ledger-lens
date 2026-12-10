@@ -173,6 +173,9 @@ def test_a_run_reports_its_plan_and_how_each_step_ended(world: dict[str, Any]) -
     assert run["plan"][:3] == ["load", "parse", "extract"]
     assert set(run["ended"]) == set(run["plan"])
     assert set(run["ended"].values()) == {"ok"}
+    ident = activity(admin)["spec"]["id"]
+    available = ok(admin.get(f"/api/studio/reports/available?useCase={ident}"))["reports"]
+    assert {"retailers", "agreements", "compliance", "sales"} <= {r["id"] for r in available}
 
 
 def test_a_run_takes_only_the_cards_on_the_canvas(world: dict[str, Any]) -> None:
@@ -1352,10 +1355,13 @@ def test_upload_block_lists_csv_and_agreement_inputs_and_rejects_incomplete_data
         ))
     result = ok(admin.post(f"/api/studio/upload/{upload_id}/finish"))
     assert result["agreements"] == 120
+    assert result["originals"] == 120 and result["amendments"] == 0
     assert result["dataset"]["name"] == f"import_{upload_id}"
     uploaded_id = result["dataset"]["id"]
-    assert ok(admin.get(f"/api/studio/upload/datasets/{uploaded_id}"))["dataset"]["id"] == uploaded_id
+    attached = ok(admin.get(f"/api/studio/upload/datasets/{uploaded_id}"))
+    assert attached["dataset"]["id"] == uploaded_id and attached["originals"] == 120
     assert activity(admin)["dataset"]["id"] == local_id
+    assert ok(admin.get("/api/insights/status"))["dataset"] != result["dataset"]["name"]
 
     graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
     load = next(n for n in graph["nodes"] if n["type"] == "sg-load")
@@ -1381,10 +1387,23 @@ def test_upload_block_lists_csv_and_agreement_inputs_and_rejects_incomplete_data
         })
 
     current = activity(admin)
-    spec = {**current["spec"], "graph": wired}
+    base_spec = current["spec"] or {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "Uploaded source", "owner": "", "createdAt": 11,
+    }
+    spec = {**base_spec, "graph": wired}
     ok(admin.put("/api/studio/spec", json={"spec": spec, "version": current["version"]}))
-    assert activity(admin)["dataset"]["id"] == uploaded_id
+    selected = activity(admin)
+    assert selected["dataset"]["id"] == uploaded_id
+    assert selected["report"]["source"] is None
+    canvas_id = selected["spec"]["id"]
+    assert ok(admin.get(f"/api/insights/status?useCase={canvas_id}"))["dataset"] == result["dataset"]["name"]
+    assert ok(admin.get(f"/api/insights/semantic?useCase={canvas_id}"))["model"] is None
+    assert ok(admin.get(f"/api/insights/kpis?useCase={canvas_id}"))["kpis"] == []
+    assert ok(admin.get(f"/api/studio/reports/available?useCase={canvas_id}"))["reports"] == []
     ok(admin.post("/api/studio/test-run"), 202)
+    assert activity(admin)["testRuns"][0]["datasetId"] == uploaded_id
     with world["app"].state.sessions.begin() as db:
         latest = db.scalars(select(Run).order_by(Run.id.desc())).first()
         assert latest is not None and latest.dataset_id == uploaded_id

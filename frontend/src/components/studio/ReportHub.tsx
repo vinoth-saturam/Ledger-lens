@@ -9,7 +9,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { allSubjectAreas, businessAreas } from "@/data/taxonomy";
 import { ownSubject } from "@/lib/catalog";
-import { activity, onActivity } from "@/lib/backend";
+import { activity, api, onActivity } from "@/lib/backend";
 import { useUseCase } from "@/lib/spec";
 import { insightsApi } from "@/lib/insights";
 import { showReport, useReportSection } from "@/lib/reportSection";
@@ -18,8 +18,9 @@ import { SubjectReport, type ReportSubject } from "./SubjectReport";
 
 export function ReportHub({ useCase, subjects, overview }: { useCase: number | undefined; subjects: string[]; overview: ReactNode }) {
   const section = useReportSection();
-  const home = ownSubject();
+  const home = subjects[0] ?? ownSubject();
   const [made, setMade] = useState<ReportSubject[]>([]);
+  const [available, setAvailable] = useState<{ id: string; title: string }[]>([]);
   const area = useUseCase().spec?.area;
   // The Subject Areas added by hand to this canvas's Business Area: read again when this screen opens and when a run ends.
   // Only this canvas's own Business Area and Subject Area(s) have a report here.
@@ -33,7 +34,7 @@ export function ReportHub({ useCase, subjects, overview }: { useCase: number | u
           r.areas
             .filter((a) => !area || a.key === area)
             .flatMap((a) =>
-              a.subjects.filter((s) => !s.builtin).map((s) => ({ id: `${a.key}/${s.key}`, name: s.name, areaName: a.name, areaKey: `${a.key}/${s.key}`, problem: s.problem, tables: s.tables, own: true })),
+              a.subjects.filter((s) => !s.builtin).map((s) => ({ id: s.key, name: s.name, areaName: a.name, areaKey: `${a.key}/${s.key}`, problem: s.problem, tables: s.tables, own: true })),
             ),
         );
       },
@@ -41,19 +42,28 @@ export function ReportHub({ useCase, subjects, overview }: { useCase: number | u
     );
     return () => void (live = false);
   }, [stamp, area]);
+  useEffect(() => {
+    let live = true;
+    if (!useCase) return;
+    api<{ reports: { id: string; title: string }[] }>(`/studio/reports/available?useCase=${useCase}`).then(
+      (r) => live && setAvailable(r.reports),
+      () => live && setAvailable([]),
+    );
+    return () => { live = false; };
+  }, [useCase, stamp]);
 
   const named = (id: string): ReportSubject | undefined => {
     const s = allSubjectAreas.find((x) => x.id === id);
     const area = businessAreas.find((a) => a.subjectAreas.some((x) => x.id === id));
-    return s && { id: s.id, name: s.name, areaName: area?.name ?? "", areaKey: `${area?.id}/${s.id}`, reports: s.reports };
+    return s && { id: s.id, name: s.name, areaName: area?.name ?? "", areaKey: `${area?.id}/${s.id}`, reports: s.reports, own: s.custom, problem: s.problem, tables: s.goldTables };
   };
   const picked = subjects.map(named).filter((s): s is ReportSubject => !!s);
   const first = picked.length ? picked : [named(home)].filter((s): s is ReportSubject => !!s);
   const list = [...first, ...made.filter((m) => !first.some((f) => f.id === m.id))];
 
   // A report id (the library opens "ledger" or "agreements") opens the Subject Area that holds it
-  const open = list.find((s) => s.id === section) ?? list.find((s) => (s.reports ?? []).some((r) => r.id === section)) ?? list.find((s) => s.id === home) ?? list[0];
-  const homeReport = open?.id === home ? (open.reports ?? []).find((r) => r.id === section) : undefined;
+  const open = list.find((s) => s.id === section) ?? list.find((s) => available.some((r) => r.id === section) && s.id === home) ?? list.find((s) => s.id === home) ?? list[0];
+  const homeReport = open?.id === home ? available.find((r) => r.id === section) : undefined;
   return (
     <div className="reporthub">
       <div className="reporthub__tabs">
@@ -67,7 +77,7 @@ export function ReportHub({ useCase, subjects, overview }: { useCase: number | u
           options={list.map((s) => ({ value: s.id, label: s.name }))}
         />
       </div>
-      {open && open.id === home && (open.reports ?? []).length > 0 && (
+      {open && open.id === home && available.length > 0 && (
         <div className="reporthub__tabs">
           <SegmentedControl
             aria-label={`${open.name} reports`}
@@ -75,7 +85,7 @@ export function ReportHub({ useCase, subjects, overview }: { useCase: number | u
             size="sm"
             value={homeReport?.id ?? "overview"}
             onChange={(v) => showReport(v === "overview" ? open.id : v)}
-            options={[{ value: "overview", label: "Overview" }, ...(open.reports ?? []).map((r) => ({ value: r.id, label: r.title }))]}
+            options={[{ value: "overview", label: "Overview" }, ...available.map((r) => ({ value: r.id, label: r.title }))]}
           />
         </div>
       )}

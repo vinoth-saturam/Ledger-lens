@@ -933,6 +933,7 @@ def test_run(db: Session, run: Run, number: int) -> dict[str, Any]:
     }
     return {
         "runId": run.id,
+        "datasetId": run.dataset_id,
         "n": number,
         "startedAt": millis(run.created_at),
         "state": run.status,

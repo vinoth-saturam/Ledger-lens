@@ -9,7 +9,7 @@ import { PanelHead, PanelSection } from "./PropertiesPanel";
 import { UploadIcon } from "@/lib/icons";
 
 type Requirements = { csv: string[]; metadata: string; documents: string; note: string };
-type Done = { dataset: { id: number; name: string; rows: Record<string, number> }; agreements: number; asOf: string };
+type Done = { dataset: { id: number; name: string; rows: Record<string, number> }; agreements: number; originals: number; amendments: number; asOf: string };
 const messageOf = (error: unknown) => error instanceof Error ? error.message : "Upload failed";
 
 async function sendFile(id: string, path: string, file: File) {
@@ -76,6 +76,7 @@ export function UploadFilePanel({ node, flow, onClose, onTest }: { node: FlowNod
       const result = await api<Done>(`/studio/upload/${id}/finish`, "POST");
       flow.setConfig(node.id, "datasetId", result.dataset.id);
       setDone(result);
+      setChosen({});
       setProgress("");
     } catch (e) {
       setError(messageOf(e));
@@ -93,9 +94,9 @@ export function UploadFilePanel({ node, flow, onClose, onTest }: { node: FlowNod
         <PanelSection title="Required files">
           <p className="small">“Load the data” reads these six CSV files. The agreement steps also read the agreement and amendment Markdown files. Include <code>meta.json</code> so the run has its date and filing limit.</p>
           <ul className="details__list">
-            {csv.map((name) => <li key={name} className="details__row"><span className="mono small">{name}</span><span className="muted small">{chosen[name] ? "Selected" : "Needed"}</span></li>)}
-            <li className="details__row"><span className="mono small">meta.json</span><span className="muted small">{chosen["meta.json"] ? "Selected" : "Needed"}</span></li>
-            <li className="details__row"><span className="mono small">agreements/*.md</span><span className="muted small">{originalCount} of 120 originals · {docs.length - originalCount} amendments</span></li>
+            {csv.map((name) => <li key={name} className="details__row"><span className="mono small">{name}</span><span className="muted small">{chosen[name] ? "Selected" : done ? `Attached · ${(done.dataset.rows[name.replace(".csv", "")] ?? 0).toLocaleString()} rows` : "Needed"}</span></li>)}
+            <li className="details__row"><span className="mono small">meta.json</span><span className="muted small">{chosen["meta.json"] ? "Selected" : done ? "Attached" : "Needed"}</span></li>
+            <li className="details__row"><span className="mono small">agreements/*.md</span><span className="muted small">{docs.length ? originalCount : done?.originals ?? 0} of 120 originals · {docs.length ? docs.length - originalCount : done?.amendments ?? 0} amendments</span></li>
           </ul>
           {docs.length > 0 && <p className="muted small">Selected: {docs.slice(0, 8).map((p) => p.split("/").at(-1)).join(", ")}{docs.length > 8 ? `, and ${docs.length - 8} more` : ""}</p>}
         </PanelSection>

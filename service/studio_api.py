@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import re
 import shutil
 import uuid
 from typing import Any
@@ -119,11 +120,13 @@ def finish_upload(upload_id: str, request: Request, user: Me, config: Cfg) -> di
 
 
 @router.get("/upload/datasets/{dataset_id}")
-def uploaded_dataset(dataset_id: int, db: Db, user: Me) -> dict[str, Any]:
+def uploaded_dataset(dataset_id: int, db: Db, user: Me, config: Cfg) -> dict[str, Any]:
     dataset = db.get(Dataset, dataset_id)
     if dataset is None or not dataset.available or not dataset.name.startswith("import_"):
         raise HTTPException(404, "No such uploaded dataset")
-    return {"dataset": {"id": dataset.id, "name": dataset.name, "rows": dataset.row_counts}, "asOf": dataset.as_of_date, "agreements": dataset.row_counts.get("agreements", 0)}
+    files = list((catalog.dataset_dir(config, dataset) / "agreements").glob("*.md"))
+    originals = sum(1 for path in files if re.fullmatch(r"A\d{3}\.md", path.name))
+    return {"dataset": {"id": dataset.id, "name": dataset.name, "rows": dataset.row_counts}, "asOf": dataset.as_of_date, "agreements": len(files), "originals": originals, "amendments": len(files) - originals}
 
 
 class SaveSpec(Body):
@@ -250,6 +253,20 @@ def _current(db: Session, use_case_id: int | None) -> int | None:
     """The use case asked for, or the one worked on last, as the other screens do."""
     found = _find(db, use_case_id)
     return found.id if found else None
+
+
+@router.get("/reports/available")
+def available_reports(
+    db: Db, user: Me, config: Cfg, useCase: int | None = None
+) -> dict[str, Any]:
+    """Reports with rows from this canvas's selected dataset and completed run."""
+    ident = _current(db, useCase)
+    available = []
+    for name in reports.REPORTS:
+        found = reports.build(db, config, name, ident)
+        if found and any(section.get("rows") for section in found["sections"]):
+            available.append({"id": name, "title": found["title"]})
+    return {"reports": available}
 
 
 @router.get("/reports/{name}.csv")

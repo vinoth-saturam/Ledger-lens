@@ -86,23 +86,26 @@ export type StepExplanation = {
   usesModel: boolean;
 };
 
+const canvasQuery = () => useCaseId() ? `?useCase=${useCaseId()}` : "";
+const canvasParam = () => useCaseId() ? `&useCase=${useCaseId()}` : "";
+
 export const insightsApi = {
-  status: () => api<InsightStatus>("/insights/status"),
-  kpis: () => api<{ kpis: Kpi[] }>("/insights/kpis"),
-  kpi: (id: string) => api<KpiDetail>(`/insights/kpis/${encodeURIComponent(id)}`),
+  status: () => api<InsightStatus>(`/insights/status${canvasQuery()}`),
+  kpis: () => api<{ kpis: Kpi[] }>(`/insights/kpis${canvasQuery()}`),
+  kpi: (id: string) => api<KpiDetail>(`/insights/kpis/${encodeURIComponent(id)}${canvasQuery()}`),
   decide: (id: string, action: "approve" | "reject" | "reopen", note: string) =>
-    api<Kpi>(`/insights/kpis/${encodeURIComponent(id)}/decision`, "POST", { action, note }),
+    api<Kpi>(`/insights/kpis/${encodeURIComponent(id)}/decision${canvasQuery()}`, "POST", { action, note }),
   suggest: (useCase?: number) => api<{ runId: number }>(`/insights/suggest${useCase ? `?useCase=${useCase}` : ""}`, "POST"),
-  semantic: () => api<{ model: { coverage?: AreaCoverage[] } | null; source?: string }>("/insights/semantic"),
-  areas: () => api<{ areas: AreaTree }>("/insights/areas"),
-  tables: () => api<{ tables: { name: string; description?: string }[] }>("/insights/tables"),
+  semantic: () => api<{ model: { coverage?: AreaCoverage[] } | null; source?: string }>(`/insights/semantic${canvasQuery()}`),
+  areas: () => api<{ areas: AreaTree }>(`/insights/areas${canvasQuery()}`),
+  tables: () => api<{ tables: { name: string; description?: string }[] }>(`/insights/tables${canvasQuery()}`),
   newArea: (name: string, description: string) => api<{ key: string }>("/insights/areas", "POST", { name, description, user: "" }),
   newSubject: (area: string, name: string, description: string, problem: string, tables: string[]) =>
-    api<{ key: string; next: string }>(`/insights/areas/${encodeURIComponent(area)}/subjects`, "POST", { name, description, problem, tables }),
+    api<{ key: string; next: string }>(`/insights/areas/${encodeURIComponent(area)}/subjects${canvasQuery()}`, "POST", { name, description, problem, tables }),
   lineage: (useCase?: number) => api<GraphLineage>(`/insights/graph/lineage${useCase ? `?useCase=${useCase}` : ""}`),
-  warehouse: () => api<WarehouseCatalog>(`/insights/warehouse/tables${useCaseId() ? `?useCase=${useCaseId()}` : ""}`),
-  tablePage: (table: string, offset: number, limit: number) => api<TablePage>(`/insights/warehouse/preview?table=${encodeURIComponent(table)}&offset=${offset}&limit=${limit}${useCaseId() ? `&useCase=${useCaseId()}` : ""}`),
-  graphOverview: () => api<GraphOverview>("/insights/graph"),
+  warehouse: () => api<WarehouseCatalog>(`/insights/warehouse/tables${canvasQuery()}`),
+  tablePage: (table: string, offset: number, limit: number) => api<TablePage>(`/insights/warehouse/preview?table=${encodeURIComponent(table)}&offset=${offset}&limit=${limit}${canvasParam()}`),
+  graphOverview: () => api<GraphOverview>(`/insights/graph${canvasQuery()}`),
   why: (useCase?: number) => api<Why>(`/insights/why${useCase ? `?useCase=${useCase}` : ""}`),
   explain: (step: string, useCase?: number) => api<StepExplanation>(`/insights/explain/${encodeURIComponent(step)}${useCase ? `?useCase=${useCase}` : ""}`),
 };
