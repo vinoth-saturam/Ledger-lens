@@ -125,7 +125,9 @@ def by_retailer(world: World) -> dict[str, list[EffectiveTerms]]:
 
 
 def method_a(row: Row, mine: list[EffectiveTerms]) -> Pred:
-    m = match_one(row, mine, set(), MatchDeductionsSettings())
+    # Exact keys only: the pipeline's near-miss test (which sends a mistyped id to the
+    # model) is what method D adds, so it is off here to keep A and D as defined.
+    m = match_one(row, mine, set(), MatchDeductionsSettings(near_miss=False))
     return Pred(list(m.agreement_ids), m.unclear, m.method)
 
 
