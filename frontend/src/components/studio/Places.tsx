@@ -12,9 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { allSubjectAreas, businessAreas } from "@/data/taxonomy";
 import { activity, api, onActivity, type RunLine } from "@/lib/backend";
 import { modeName, rupees, stateTone, when, words } from "@/lib/format";
-import { ActivityIcon, DatabaseIcon, GaugeIcon, HistoryIcon, MailIcon, PlusIcon, RocketIcon, SparklesIcon, UserCheckIcon, WorkflowIcon, type IconData } from "@/lib/icons";
+import { ActivityIcon, BriefcaseIcon, DatabaseIcon, GaugeIcon, HistoryIcon, MailIcon, PlusIcon, RocketIcon, SparklesIcon, UserCheckIcon, WorkflowIcon, type IconData } from "@/lib/icons";
 import { navigate } from "@/lib/router";
 import { useSession } from "@/lib/session";
 import { emptyIntake, flush, setIntake } from "@/lib/spec";
@@ -54,6 +55,94 @@ function Section({ icon, title, text, children }: { icon: IconData; title: strin
 }
 
 const Row = ({ children }: { children: ReactNode }) => <li className="places__row">{children}</li>;
+
+const pretty = (id: string) => id.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/** The first page of the Optimization studio: the use cases to switch between, each with the reports of its Subject Areas */
+export function OverviewView({ current, onOpen }: { current: number | null; onOpen: (id: number, to: "design" | "report", subject?: string) => void }) {
+  const all = useSyncExternalStore(onActivity, () => activity().useCases);
+  const waiting = useSyncExternalStore(onActivity, () => activity().report.waiting);
+  const start = () => {
+    void flush().then(() => {
+      setIntake(() => emptyIntake());
+      navigate("/new");
+    });
+  };
+  const reported = (u: (typeof all)[number]) => !!u.last && u.last.state === "ok";
+  const areaName = (id: string) => businessAreas.find((a) => a.id === id)?.name ?? pretty(id);
+  const subjectName = (id: string) => allSubjectAreas.find((s) => s.id === id)?.name ?? pretty(id.split("/").pop() ?? id);
+  const count = (f: (u: (typeof all)[number]) => boolean) => all.filter(f).length;
+  const stats: { label: string; value: number; note: string; icon: IconData }[] = [
+    { label: "Use cases", value: all.length, note: `${count((u) => u.stage === "live")} live · ${count((u) => u.stage === "sandbox")} sandbox · ${count((u) => u.stage === "draft")} draft`, icon: WorkflowIcon },
+    { label: "Reports ready", value: count(reported), note: `${count((u) => !u.last)} not run yet`, icon: GaugeIcon },
+    { label: "Waiting for review", value: waiting, note: "Held cases of the open use case", icon: UserCheckIcon },
+  ];
+  return (
+    <Page
+      icon={BriefcaseIcon}
+      title="Overview"
+      text="Your use cases. Open one to work on its canvas, or go straight to the report of one of its Subject Areas."
+      action={
+        <Button variant="primary" size="sm" icon={<Icon icon={PlusIcon} />} onClick={start}>
+          New use case
+        </Button>
+      }
+    >
+      <div className="overview__stats">
+        {stats.map((x) => (
+          <Card key={x.label}>
+            <CardContent className="overview__stat">
+              <span className="overview__stat-head">
+                <TileIcon icon={x.icon} active />
+                <span className="muted small">{x.label}</span>
+              </span>
+              <span className="overview__value">{x.value}</span>
+              <span className="muted small">{x.note}</span>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      {all.length ? (
+        <div className="overview__cases">
+          {all.map((u) => (
+            <Card key={u.id} className="overview__case" data-current={u.id === current || undefined}>
+              <CardContent className="overview__case-body">
+                <span className="overview__case-head">
+                  <Badge tone={u.stage === "live" ? "success" : u.stage === "sandbox" ? "info" : "neutral"} dot>
+                    {`${u.stage === "live" ? "Live" : u.stage === "sandbox" ? "Sandbox" : "Draft"}${u.paused ? " · paused" : ""}`}
+                  </Badge>
+                  {u.id === current && <span className="muted small">Open now</span>}
+                </span>
+                <span className="overview__case-name">{u.name}</span>
+                <span className="muted small">
+                  {[words(u.kind).replace(/-/g, " "), u.owner || "no owner", u.schedule || "no schedule", u.last ? `last ${modeName[u.last.mode].toLowerCase()} ${when(u.last.at)}` : "never run"].join(" · ")}
+                </span>
+                {u.area && <span className="overview__area">{areaName(u.area)}</span>}
+                <span className="overview__subjects">
+                  {u.subjects.length ? (
+                    u.subjects.map((s) => (
+                      <button key={s} type="button" className="overview__subject" disabled={!reported(u)} title={reported(u) ? `Open the ${subjectName(s)} report` : "Run it first to get a report"} onClick={() => onOpen(u.id, "report", s)}>
+                        {subjectName(s)}
+                      </button>
+                    ))
+                  ) : (
+                    <span className="muted small">No Subject Area chosen</span>
+                  )}
+                </span>
+                <span className="overview__case-actions">
+                  <Button variant="primary" size="sm" onClick={() => onOpen(u.id, "design")}>{u.id === current ? "Continue" : "Open"}</Button>
+                  <Button variant="secondary" size="sm" disabled={!reported(u)} onClick={() => onOpen(u.id, "report", u.subjects[0])}>Report</Button>
+                </span>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <EmptyState bare icon={RocketIcon} title="No use case saved yet" text="Start one with New use case." />
+      )}
+    </Page>
+  );
+}
 
 export function DeploymentsView({ current, onOpen }: { current: number | null; onOpen: () => void }) {
   const all = useSyncExternalStore(onActivity, () => activity().useCases);

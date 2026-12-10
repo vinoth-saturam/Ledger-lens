@@ -1114,7 +1114,13 @@ def latest_good_run(
         Run.use_case_id == use_case_id,
         Run.mode != "step",
     )
-    return db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
+    # A use case has several canvases; a subject area's starter flow stops early and keeps no findings.
+    # The reports read the newest run that did judge the deductions, else the newest of any kind.
+    judged = good.where(select(RunFinding.id).where(RunFinding.run_id == Run.id).exists())
+    return (
+        db.scalars(judged.order_by(Run.id.desc()).limit(1)).first()
+        or db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
+    )
 
 
 def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
@@ -1293,6 +1299,8 @@ def use_case_list(db: Session) -> list[dict[str, Any]]:
                 "name": item.name or "Untitled use case",
                 "owner": item.owner,
                 "kind": str(spec.get("kind", "")),
+                "area": str(spec.get("area") or ""),
+                "subjects": [str(x) for x in spec.get("subjects") or []],
                 "stage": str(spec.get("stage", "draft")),
                 "paused": bool(spec.get("paused", False)),
                 "schedule": schedule_of(spec.get("graph")),

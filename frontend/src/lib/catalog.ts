@@ -4,7 +4,7 @@
  * The structures are filled in place, so every screen reads them exactly as before.
  */
 import { blockTypes, kpis, outputExamples, useCase, type BlockType, type FieldDef, type StepKind } from "@/data/studio-mock";
-import { allSubjectAreas, businessAreas, coreGroups, kinds, setIndustry, templates, type SubjectBlockType, type Template } from "@/data/taxonomy";
+import { allSubjectAreas, businessAreas, coreGroups, kinds, setAvailableKinds, setIndustry, templates, type SubjectBlockType, type Template } from "@/data/taxonomy";
 import { initialGraph, type Graph } from "@/lib/flow";
 import { setPorts } from "@/lib/ports";
 import {
@@ -146,8 +146,8 @@ export function applyCatalog(c: Catalog) {
         if (value !== undefined) field.value = () => value;
       }
 
-  // Only the kinds with blocks behind them: the others would open a canvas that cannot run
-  if (c.kinds?.length) kinds.splice(0, kinds.length, ...kinds.filter((k) => c.kinds?.includes(k.id)));
+  // Only the kinds with blocks behind them can be picked: the others are shown disabled, as they would open a canvas that cannot run
+  if (c.kinds?.length) setAvailableKinds(c.kinds);
 
   Object.assign(useCase, c.useCase);
   const graph = pipelineGraph();

@@ -6,7 +6,7 @@
  * Like the flow's Assistant it runs in the browser with no model, and only proposes: the kind, the area, a field's
  * value, accepting the proposals, drafting from a description or moving on are buttons the person applies.
  */
-import { areaOf, businessAreas, kindOf, kinds, type BusinessArea, type IntakeField, type IntakeValue, type Kind, type KindId } from "@/data/taxonomy";
+import { areaOf, businessAreas, kindAvailable, kindOf, kinds, type BusinessArea, type IntakeField, type IntakeValue, type Kind, type KindId } from "@/data/taxonomy";
 import type { Inspection, Reply } from "@/lib/assistant";
 import { countStates, draftFromText, groupFields, statusOf, valueOf } from "@/lib/intake";
 import type { Intake } from "@/lib/spec";
@@ -164,7 +164,7 @@ function whatsLeft(s: Setup): Reply<SetupAction> {
     return reply({
       intent: "left",
       text: "First pick a kind: it decides the workflow, the checks and who may switch it on. Or describe the use case in a sentence and I'll draft it.",
-      actions: kinds.map((k) => ({ type: "kind", kind: k.id, label: `Use ${k.title}` })),
+      actions: kinds.filter((k) => kindAvailable(k.id)).map((k) => ({ type: "kind", kind: k.id, label: `Use ${k.title}` })),
       checks: [check],
       followUps: ["Which kind fits?", exampleDescription],
     });
@@ -308,8 +308,8 @@ export function answerSetup(question: string, intake: Intake): Reply<SetupAction
       return reply({
         intent: "kinds",
         text: "It comes down to what it may do. Analytics only reports. Decision recommends and a person decides. Automation acts on its own within limits. Optimization tunes towards a target. Describe it in a sentence and I'll pick for you.",
-        points: kinds.map((k) => `${k.title}: ${k.oneLiner}`),
-        actions: kinds.filter((k) => k.id !== intake.kind).map((k) => ({ type: "kind", kind: k.id, label: `Use ${k.title}` })),
+        points: kinds.map((k) => `${k.title}: ${k.oneLiner}${kindAvailable(k.id) ? "" : " (not available yet)"}`),
+        actions: kinds.filter((k) => k.id !== intake.kind && kindAvailable(k.id)).map((k) => ({ type: "kind", kind: k.id, label: `Use ${k.title}` })),
         checks: [readKinds],
         followUps: [exampleDescription, "How does setup work?"],
       });

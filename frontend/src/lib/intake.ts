@@ -10,6 +10,7 @@ import {
   areaOf,
   businessAreas,
   coreGroups,
+  kindAvailable,
   kindOf,
   kinds,
   type BusinessArea,
@@ -123,7 +124,7 @@ export async function draftWithModel(text: string, chosen: KindId | null): Promi
   const body = {
     text: text.trim().slice(0, 2000),
     kind: chosen,
-    kinds: kinds.map((k) => ({ id: k.id, title: k.title, description: k.oneLiner, fields: k.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, options: f.options ?? [] })) })),
+    kinds: kinds.filter((k) => kindAvailable(k.id)).map((k) => ({ id: k.id, title: k.title, description: k.oneLiner, fields: k.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, options: f.options ?? [] })) })),
   };
   type Answer = { source: "model"; kind: KindId; related: boolean; values: Record<string, IntakeValue>; summary: string } | { source: "rules"; reason: string };
   const answer = await api<Answer>("/studio/draft", "POST", body).catch((e: Error): Answer => ({ source: "rules", reason: e.message }));
@@ -212,7 +213,7 @@ export type Scope = {
 };
 
 export function scopeOf(spec: Pick<Spec, "kind" | "area" | "subjects" | "values" | "touched"> | null): Scope {
-  if (!spec) return { kind: kinds[0], area: null, subjects: [], groups: libraryGroups, stages: [...defaultStages], needed: 0 };
+  if (!spec) return { kind: kinds.find((k) => kindAvailable(k.id)) ?? kinds[0], area: null, subjects: [], groups: libraryGroups, stages: [...defaultStages], needed: 0 };
   const kind = kindOf(spec.kind);
   const area = areaOf(spec.area);
   // One subject area at a time

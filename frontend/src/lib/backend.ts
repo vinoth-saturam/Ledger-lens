@@ -100,6 +100,9 @@ export type UseCaseLine = {
   name: string;
   owner: string;
   kind: string;
+  /** The Business Area and Subject Areas the canvas stands for (ids) */
+  area: string;
+  subjects: string[];
   stage: "draft" | "sandbox" | "live";
   paused: boolean;
   schedule: string;
