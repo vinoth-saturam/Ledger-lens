@@ -342,6 +342,27 @@ class ForecastRecovery(Block[ForecastRecoveryInput, ForecastRecoveryOutput]):
             )
             likely_total += likely
             expected_total += expected
+        by_id = {r.deduction_id: r for r in inputs.records}
+        if out:  # a table cannot be built from no rows
+            ctx.store.write(
+                "kpi.recovery_forecast",
+                [
+                    {
+                        "deduction_id": f.deduction_id,
+                        "retailer_id": by_id[f.deduction_id].retailer_id,
+                        "month": by_id[f.deduction_id].month,
+                        "held_because": f.exception or "",
+                        "likely_reason": f.likely_reason,
+                        "confidence": f.confidence,
+                        "amount_deducted": f.amount_deducted,
+                        "likely_amount": f.likely_amount,
+                        "range_low": f.range_low,
+                        "range_high": f.range_high,
+                        "expected_amount": f.expected_amount,
+                    }
+                    for f in out
+                ],
+            )
         summary = (
             f"{len(out)} held cases: about {money(expected_total)} expected to be recovered "
             f"({money(likely_total)} where the rules already found it)"

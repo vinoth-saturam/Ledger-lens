@@ -34,7 +34,8 @@ outputs:
 data_needed:
   - clean.deductions
   - kpi.agreement_month_compliance
-writes: []
+writes:
+  - kpi.recovery_forecast
 needs_approval: false
 settings:
   high_weight:

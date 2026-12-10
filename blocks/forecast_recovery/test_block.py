@@ -191,3 +191,19 @@ def test_it_changes_nothing_and_adds_up() -> None:
         and out.likely_total == 250000.0
         and out.expected_total == 250000.0
     )
+
+
+def test_it_writes_the_forecast_as_a_kpi_table_for_reports_and_kpis() -> None:
+    store = Store()
+    store.write(
+        "clean.deductions",
+        [{"deduction_id": "D0001", "amount": 250000.0, "period_start": D(2026, 3, 1)}],
+    )
+    payload = ForecastRecoveryInput.model_validate(
+        {"records": [record()], "agreements": [terms()]}
+    )
+    ForecastRecovery().run(payload, make_context(store=store))
+    rows = store.query("SELECT * FROM kpi.recovery_forecast")
+    assert len(rows) == 1
+    assert rows[0]["retailer_id"] == "R01" and rows[0]["expected_amount"] == 250000.0
+    assert rows[0]["held_because"] == "OVER_LIMIT" and rows[0]["confidence"] == "high"

@@ -79,6 +79,17 @@ BUILTIN: tuple[dict[str, Any], ...] = (
                 "problem": "Follow the disputes that were filed: how much was filed, what is still waiting and what was recovered.",
                 "tables": ["kpi.dispute_ledger", "clean.deductions", "clean.retailers"],
             },
+            {
+                "key": "recovery-forecast",
+                "name": "Recovery forecast",
+                "problem": "See what the cases held for the analyst are likely to recover and why, so the team starts with the ones worth most.",
+                "tables": [
+                    "kpi.recovery_forecast",
+                    "clean.deductions",
+                    "clean.retailers",
+                    "kpi.agreement_month_compliance",
+                ],
+            },
         ),
     },
     {
@@ -315,6 +326,7 @@ def _in_scope(ba: BusinessArea, sa: SubjectArea, scope: Scope | None) -> bool:
 def area_scopes(db: Session, scope: Scope | None = None) -> list[dict[str, Any]]:
     """What the semantic layer and the KPI proposals are told to serve: the canvas's Business Area
     and Subject Area(s), or every area when `scope` is None or names nothing that exists."""
+    seed_areas(db)  # an area added to the statement's own list shows without a restart
     found = []
     for ba in db.scalars(select(BusinessArea).order_by(BusinessArea.id)):
         for sa in db.scalars(
