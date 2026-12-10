@@ -40,6 +40,9 @@ outputs:
   - name: fallbacks
     type: int
     description: Cases handed over because the model failed, ran out of budget or was missing.
+  - name: budget_stops
+    type: int
+    description: Of the fallbacks, the cases handed over because the run's model budget was used up.
   - name: unclear
     type: int
     description: How many findings were unclear in this run.
@@ -61,7 +64,7 @@ writes: []
 needs_approval: false
 settings:
   max_agent_cases:
-    default: 200
+    default: 40
     description: At most this many unclear cases go to the agent per run; the rest go to the analyst (a time and cost guard).
   max_steps:
     default: 8

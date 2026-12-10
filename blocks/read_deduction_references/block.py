@@ -97,6 +97,7 @@ class ReadDeductionReferencesOutput(BaseModel):
     resolved: int = 0
     asked: int = 0
     flagged: int = 0
+    budget_stops: int = 0
     summary: str = ""
 
 
@@ -244,7 +245,7 @@ class ReadDeductionReferences(
             (i for i, m in enumerate(matches) if m.unclear and m.candidates),
             key=lambda i: matches[i].deduction_id,
         )
-        resolved = asked = flagged = 0
+        resolved = asked = flagged = budget_stops = 0
         if targets and settings.use_model and ctx.model is not None:
             system = Path(__file__).with_name("prompt.md").read_text(encoding="utf-8")
             known = {a.agreement_id: a for a in inputs.agreements}
@@ -281,6 +282,7 @@ class ReadDeductionReferences(
                     settings.guardrails,
                 )
                 if answer is None:
+                    budget_stops += "model budget used up" in why
                     ctx.decide(m.deduction_id, "still_unclear", why)
                 elif not answer.agreement_ids:
                     ctx.decide(
@@ -315,7 +317,7 @@ class ReadDeductionReferences(
         summary = (
             f"{len(matches)} matches passed on: {asked} sent to the model, "
             f"{resolved} resolved, {flagged} held back as hostile, "
-            f"{unclear} still unclear"
+            f"{budget_stops} stopped by the model budget, {unclear} still unclear"
         )
         ctx.note(summary)
         return ctx.result(
@@ -325,6 +327,7 @@ class ReadDeductionReferences(
                 resolved=resolved,
                 asked=asked,
                 flagged=flagged,
+                budget_stops=budget_stops,
                 summary=summary,
             )
         )

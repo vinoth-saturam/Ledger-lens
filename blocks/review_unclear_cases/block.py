@@ -114,6 +114,7 @@ class ReviewUnclearCasesOutput(BaseModel):
     handoffs: list[AnalystHandoff]
     capped: int = 0
     fallbacks: int = 0
+    budget_stops: int = 0
     unclear: int = 0
     asked: int = 0
     blocked_calls: int = 0
@@ -121,7 +122,7 @@ class ReviewUnclearCasesOutput(BaseModel):
 
 
 class ReviewUnclearCasesSettings(BaseModel):
-    max_agent_cases: int = 200
+    max_agent_cases: int = 40
     max_steps: int = 8
     max_rows: int = 25
     permissions: bool = True
@@ -277,7 +278,7 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
         handoffs: list[AnalystHandoff] = []
         store_overrides: list[StoreOverride] = []
         resolved: list[str] = []
-        capped = fallbacks = asked = blocked_calls = 0
+        capped = fallbacks = asked = blocked_calls = budget_stops = 0
 
         def hand_off(did: str, why_code: HandoffReason, why: str) -> None:
             handoffs.append(
@@ -395,6 +396,7 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
                         )
                     else:
                         fallbacks += 1
+                        budget_stops += run.stop_reason == "budget"
                         hand_off(did, "MODEL_ERROR", run.error or run.stop_reason)
                     continue
                 if run.answer.decision == "handoff":
@@ -416,7 +418,8 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
         summary = (
             f"{len(unclear)} unclear cases: {len(resolved)} settled by the agent, "
             f"{len(handoffs)} handed to the analyst "
-            f"({capped} over the cap, {fallbacks} model fallbacks); "
+            f"({capped} over the cap, {fallbacks} model fallbacks, "
+            f"{budget_stops} of them from the model budget); "
             f"{blocked_calls} out-of-scope tool calls blocked"
         )
         ctx.note(summary)
@@ -428,6 +431,7 @@ class ReviewUnclearCases(Block[ReviewUnclearCasesInput, ReviewUnclearCasesOutput
                 handoffs=handoffs,
                 capped=capped,
                 fallbacks=fallbacks,
+                budget_stops=budget_stops,
                 unclear=len(unclear),
                 asked=asked,
                 blocked_calls=blocked_calls,
