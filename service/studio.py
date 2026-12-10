@@ -558,7 +558,7 @@ def made_areas(db: Session) -> list[dict[str, Any]]:
     return rows
 
 
-def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
+def studio_catalog(db: Session, config: Config, use_case_id: int | None = None) -> dict[str, Any]:
     flow = catalog.flow(db, config)
     spec = catalog.usecase(config)
     block_types: dict[str, dict[str, Any]] = {
@@ -700,8 +700,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         ],
     }
 
-    app = app_config(db)
-    dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    dataset = dataset_for_use_case(db, use_case_id)
     limit = dataset.filing_limit if dataset else None
     limit_text = f"INR {limit:,.0f}" if limit is not None else "the limit in meta.json"
     return {
@@ -757,6 +756,10 @@ def graph_problems(
     """
     if not graph:
         return ["the flow is empty"]
+    try:
+        canvas_flow.upload_dataset_id(graph)
+    except ValueError as exc:
+        return [str(exc)]
     on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
     missing = [
         s
@@ -1187,8 +1190,7 @@ def latest_good_run(
 
 
 def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
-    app = app_config(db)
-    dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    dataset = dataset_for_use_case(db, use_case_id)
     empty: dict[str, Any] = {
         "source": None, "periods": {}, "narrative": [], "decisions": [], "waiting": 0,
     }  # fmt: skip
@@ -1293,9 +1295,23 @@ def notices(
 # --- the rail's pages -----------------------------------------------------------------
 
 
-def dataset_info(db: Session) -> dict[str, Any] | None:
+def dataset_for_use_case(db: Session, use_case_id: int | None) -> Dataset | None:
+    """Data shown and run for one canvas; the app's active local data is the fallback."""
     app = app_config(db)
     dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    use_case = db.get(UseCase, use_case_id) if use_case_id else None
+    try:
+        attached = canvas_flow.upload_dataset_id(use_case.spec.get("graph")) if use_case else None
+    except ValueError:
+        attached = None
+    if attached is not None:
+        uploaded = db.get(Dataset, attached)
+        return uploaded if uploaded and uploaded.available else None
+    return dataset
+
+
+def dataset_info(db: Session, use_case_id: int | None = None) -> dict[str, Any] | None:
+    dataset = dataset_for_use_case(db, use_case_id)
     if dataset is None:
         return None
     limit = dataset.filing_limit

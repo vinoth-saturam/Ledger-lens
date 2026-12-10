@@ -308,7 +308,7 @@ def suggest(
         if studio_api._busy(db):
             raise HTTPException(409, "A run is already in progress")
         run_id = studio_api._new_run(
-            db, use_case, studio_api._active(db).id, "step", user.id, "proposals"
+            db, use_case, studio_api._canvas_dataset(db, graph).id, "step", user.id, "proposals"
         )
         audit.record(db, user.id, "kpi.suggest", "run", run_id)
     request.app.state.runner.submit(run_id, force_agent=True)
@@ -319,8 +319,10 @@ def suggest(
 
 
 @router.get("/warehouse/tables")
-def warehouse_tables(request: Request, db: Db, user: Me) -> dict[str, Any]:
-    dataset = _need_dataset(db)
+def warehouse_tables(request: Request, db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
+    dataset = studio.dataset_for_use_case(db, useCase)
+    if dataset is None:
+        raise HTTPException(400, "There is no dataset for this canvas")
     warehouse = _warehouse(request)
     if not warehouse.configured:
         return {"connected": False, "tables": []}
@@ -338,9 +340,11 @@ def warehouse_tables(request: Request, db: Db, user: Me) -> dict[str, Any]:
 
 @router.get("/warehouse/preview")
 def warehouse_preview(
-    request: Request, db: Db, user: Me, table: str, limit: int = 20, offset: int = 0
+    request: Request, db: Db, user: Me, table: str, limit: int = 20, offset: int = 0, useCase: int | None = None
 ) -> dict[str, Any]:
-    dataset = _need_dataset(db)
+    dataset = studio.dataset_for_use_case(db, useCase)
+    if dataset is None:
+        raise HTTPException(400, "There is no dataset for this canvas")
     layer, _, name = table.partition(".")
     if (
         layer not in ("raw", "clean", "kpi", "semantic")

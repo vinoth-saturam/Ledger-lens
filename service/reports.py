@@ -26,7 +26,6 @@ from service.config import Config
 from service.models import (
     OPEN_CASE_STATUSES,
     Case,
-    Dataset,
     Dispute,
     Run,
     RunCompliance,
@@ -35,11 +34,11 @@ from service.models import (
     RunStoreCompliance,
     User,
 )
-from service.readiness import app_config
 from service.studio import (
     HELD,
     REPORT_TITLES,
     _retailers,
+    dataset_for_use_case,
     inr,
     latest_good_run,
     millis,
@@ -86,10 +85,7 @@ class Context:
     def __init__(self, db: Session, config: Config, use_case_id: int | None) -> None:
         self.db = db
         self.use_case_id = use_case_id
-        app = app_config(db)
-        self.dataset = (
-            db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
-        )
+        self.dataset = dataset_for_use_case(db, use_case_id)
         self.run: Run | None = None
         self.names: dict[str, str] = {}
         if self.dataset is not None:

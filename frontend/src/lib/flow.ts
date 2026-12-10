@@ -60,6 +60,7 @@ const isEmpty = (v: ConfigValue | undefined) => v == null || v === "" || (Array.
 
 /** What still has to be done before this step can run */
 export function needsOf(node: FlowNode, graph: Graph): string[] {
+  if (node.type === "upload") return [];
   const def = defOf(node);
   const needs = def.fields.filter((f) => "required" in f && f.required && isEmpty(node.config[f.key])).map((f) => `Set: ${f.label}`);
   if (def.kind !== "trigger" && !graph.edges.some((e) => e.to === node.id)) needs.push("Connect it to the flow");
@@ -118,7 +119,7 @@ export function outputOf(node: FlowNode): { schema: string } {
  * is a card in one of the stages. The trigger starts the flow and the failure path only runs when something fails,
  * so they're named, not counted.
  */
-export const isStep = (n: FlowNode) => !["trigger", "exception"].includes(defOf(n).kind);
+export const isStep = (n: FlowNode) => n.type !== "upload" && !["trigger", "exception"].includes(defOf(n).kind);
 
 /** "2 steps need input", "The trigger and 2 steps need input": the cards that are waiting, by the rule above */
 export function needInputText(waiting: FlowNode[]): string {

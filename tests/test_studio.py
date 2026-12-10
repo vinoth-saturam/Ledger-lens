@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import delete, select, text  # noqa: E402
 
 from contract.model import FakeModel, ModelError  # noqa: E402
-from service import notify, reports, studio, studio_api  # noqa: E402
+from service import canvas_flow, notify, reports, studio, studio_api  # noqa: E402
 from service.config import ROOT, Config, Email, from_env  # noqa: E402
 from service.db import make_engine, make_sessions  # noqa: E402
 from service.main import create_app  # noqa: E402
@@ -1310,3 +1310,81 @@ def test_a_created_subject_is_available_in_the_studio_with_its_source_tables(
     assert subject["goldTables"] == ["clean.deductions", "clean.retailers"]
     assert subject["starter"]
     assert {b["id"] for b in subject["blocks"]} <= set(catalog["blockTypes"])
+
+
+def test_upload_block_lists_csv_and_agreement_inputs_and_rejects_incomplete_data(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    local_id = activity(admin)["dataset"]["id"]
+    requirements = ok(admin.get("/api/studio/upload/requirements"))
+    assert requirements["csv"] == [
+        "retailers.csv", "stores.csv", "products.csv", "deductions.csv",
+        "visits.csv", "sales_weekly.csv",
+    ]
+    assert requirements["metadata"] == "meta.json"
+    assert requirements["documents"] == "agreements/*.md"
+    assert world["analyst"].post("/api/studio/upload").status_code == 403
+    upload_id = ok(admin.post("/api/studio/upload"), 201)["id"]
+    assert admin.put(
+        f"/api/studio/upload/{upload_id}/file?path=_key/answer_key.json",
+        content=b"{}",
+    ).status_code == 400
+    ok(admin.put(
+        f"/api/studio/upload/{upload_id}/file?path=meta.json",
+        content=b'{"statement":3,"seed":5,"as_of_date":"2026-01-01","params":{"auto_file_limit_inr":200000}}',
+    ))
+    response = admin.post(f"/api/studio/upload/{upload_id}/finish")
+    assert response.status_code == 400
+    assert "Missing required files" in response.json()["detail"]
+    from blocks.load_tables.block import table_specs
+
+    for name, table in table_specs(None).items():
+        header = ",".join(col.name for col in table.cols) + "\n"
+        ok(admin.put(
+            f"/api/studio/upload/{upload_id}/file?path={name}.csv",
+            content=header.encode(),
+        ))
+    for number in range(1, 121):
+        ok(admin.put(
+            f"/api/studio/upload/{upload_id}/file?path=agreements/A{number:03}.md",
+            content=f"# Promotion agreement A{number:03}\n".encode(),
+        ))
+    result = ok(admin.post(f"/api/studio/upload/{upload_id}/finish"))
+    assert result["agreements"] == 120
+    assert result["dataset"]["name"] == f"import_{upload_id}"
+    uploaded_id = result["dataset"]["id"]
+    assert ok(admin.get(f"/api/studio/upload/datasets/{uploaded_id}"))["dataset"]["id"] == uploaded_id
+    assert activity(admin)["dataset"]["id"] == local_id
+
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    load = next(n for n in graph["nodes"] if n["type"] == "sg-load")
+    trigger = next(n for n in graph["nodes"] if n["type"] == "trigger")
+    upload = {"id": "uploaded-source", "type": "upload", "title": "Upload file",
+              "x": load["x"] - 40, "y": load["y"], "config": {"datasetId": uploaded_id}}
+    wired = {
+        "nodes": [*graph["nodes"], upload],
+        "edges": [
+            *[e for e in graph["edges"] if not (e["from"] == trigger["id"] and e["to"] == load["id"])],
+            {"from": trigger["id"], "to": upload["id"]},
+            {"from": upload["id"], "to": load["id"]},
+        ],
+    }
+    assert canvas_flow.upload_dataset_id(graph) is None
+    assert canvas_flow.upload_dataset_id(wired) == uploaded_id
+    assert canvas_flow.upload_dataset_id({**graph, "nodes": [*graph["nodes"], upload]}) is None
+    with pytest.raises(ValueError, match="no uploaded dataset"):
+        canvas_flow.upload_dataset_id({
+            **wired,
+            "nodes": [n if n["id"] != upload["id"] else {**upload, "config": {}}
+                      for n in wired["nodes"]],
+        })
+
+    current = activity(admin)
+    spec = {**current["spec"], "graph": wired}
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": current["version"]}))
+    assert activity(admin)["dataset"]["id"] == uploaded_id
+    ok(admin.post("/api/studio/test-run"), 202)
+    with world["app"].state.sessions.begin() as db:
+        latest = db.scalars(select(Run).order_by(Run.id.desc())).first()
+        assert latest is not None and latest.dataset_id == uploaded_id

@@ -138,6 +138,7 @@ export function applyCatalog(c: Catalog) {
   coreGroups.splice(
     0,
     coreGroups.length,
+    { id: "upload-files", title: "Data source", types: ["upload"] },
     ...(c.insightTypes?.length ? [{ id: "insights", title: "Semantic layer & KPIs", types: c.insightTypes.filter((t) => t in c.blockTypes) }] : []),
     ...(c.coreTypes?.length ? [{ id: "platform", title: "Works in any use case", types: c.coreTypes }] : []),
     { id: "core", title: "Exceptions", types: [c.queueType] },

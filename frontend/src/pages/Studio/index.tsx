@@ -357,7 +357,7 @@ function Studio({ spec }: { spec: Spec }) {
       )}
       {selectedNode && (
         <div className="dock__pane" hidden={right !== "step"}>
-          <PropertiesPanel key={selectedNode.id} flow={flow} node={selectedNode} onClose={() => flow.select(null)} />
+          <PropertiesPanel key={selectedNode.id} flow={flow} node={selectedNode} onClose={() => flow.select(null)} onTest={testRun} />
         </div>
       )}
       {assistantOpen && (
@@ -499,7 +499,12 @@ function Studio({ spec }: { spec: Spec }) {
             <IconRail active={railActive} onChange={onRail} expanded={railOpen} onToggle={toggleRail} />
             <LibraryPanel
               flow={flow}
-              onAdd={(type) => flow.addAfter(type, flow.selected)}
+              onAdd={(type) => {
+                if (type === "upload") {
+                  const load = flow.graph.nodes.find((n) => n.type === "sg-load");
+                  flow.addAt(type, load?.x ?? 376, (load?.y ?? 40) + 220);
+                } else flow.addAfter(type, flow.selected);
+              }}
               useCase={useCase}
               onUseCase={setUseCase}
               validated={validated}

@@ -10,6 +10,8 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import shutil
+import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -21,12 +23,14 @@ from contract.model import ModelError
 from service import (
     audit,
     canvas_flow,
+    catalog,
     draft,
     notify,
     readiness,
     reports,
     studio,
     studio_state,
+    upload_data,
 )
 from service.api import Body, Cfg, Db, Me, _user, require
 from service.config import Config
@@ -36,6 +40,90 @@ router = APIRouter(prefix="/api/studio")
 logger = logging.getLogger("shelfguard.studio")
 MAX_SPEC_BYTES = 400_000
 MAX_SANDBOX = 6
+
+
+@router.get("/upload/requirements")
+def upload_requirements(user: Me) -> dict[str, Any]:
+    return upload_data.requirements()
+
+
+@router.post("/upload", status_code=201)
+def start_upload(config: Cfg, user: Me) -> dict[str, str]:
+    require(user, "admin")
+    upload_id = uuid.uuid4().hex
+    upload_data.draft_dir(config, upload_id).mkdir(parents=True)
+    return {"id": upload_id}
+
+
+@router.put("/upload/{upload_id}/file")
+async def upload_file(
+    upload_id: str, path: str, request: Request, config: Cfg, user: Me
+) -> dict[str, Any]:
+    require(user, "admin")
+    try:
+        target = upload_data.file_path(config, upload_id, path)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not upload_data.draft_dir(config, upload_id).is_dir():
+        raise HTTPException(404, "No such upload")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    size = 0
+    try:
+        with target.open("wb") as handle:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > upload_data.MAX_FILE:
+                    raise HTTPException(413, f"{path} is too large")
+                handle.write(chunk)
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    return {"path": path, "bytes": size}
+
+
+@router.delete("/upload/{upload_id}")
+def discard_upload(upload_id: str, config: Cfg, user: Me) -> dict[str, bool]:
+    require(user, "admin")
+    try:
+        folder = upload_data.draft_dir(config, upload_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if folder.is_dir():
+        shutil.rmtree(folder)
+    return {"ok": True}
+
+
+@router.post("/upload/{upload_id}/finish")
+def finish_upload(upload_id: str, request: Request, user: Me, config: Cfg) -> dict[str, Any]:
+    require(user, "admin")
+    try:
+        draft = upload_data.draft_dir(config, upload_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not draft.is_dir():
+        raise HTTPException(404, "No such upload")
+    try:
+        checked = upload_data.check(draft)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    target = config.data_root / f"import_{upload_id}"
+    with request.app.state.run_lock, request.app.state.sessions.begin() as db:
+        draft.rename(target)
+        try:
+            dataset = next(d for d in catalog.sync_datasets(db, config) if d.name == target.name)
+            audit.record(db, user.id, "dataset.uploaded", "dataset", target.name)
+            return {"dataset": {"id": dataset.id, "name": dataset.name, "rows": dataset.row_counts}, **checked}
+        except Exception:
+            target.rename(draft)
+            raise
+
+
+@router.get("/upload/datasets/{dataset_id}")
+def uploaded_dataset(dataset_id: int, db: Db, user: Me) -> dict[str, Any]:
+    dataset = db.get(Dataset, dataset_id)
+    if dataset is None or not dataset.available or not dataset.name.startswith("import_"):
+        raise HTTPException(404, "No such uploaded dataset")
+    return {"dataset": {"id": dataset.id, "name": dataset.name, "rows": dataset.row_counts}, "asOf": dataset.as_of_date, "agreements": dataset.row_counts.get("agreements", 0)}
 
 
 class SaveSpec(Body):
@@ -122,7 +210,7 @@ def _activity(db: Session, config: Config, use_case: UseCase | None) -> dict[str
         "notices": studio.notices(db, config, use_case),
         "latest": studio.latest_run(db, ident),
         "useCases": studio.use_case_list(db),
-        "dataset": studio.dataset_info(db),
+        "dataset": studio.dataset_info(db, ident),
     }
 
 
@@ -130,10 +218,11 @@ def _activity(db: Session, config: Config, use_case: UseCase | None) -> dict[str
 def workspace(
     db: Db, user: Me, config: Cfg, useCase: int | None = None
 ) -> dict[str, Any]:
+    use_case = _find(db, useCase)
     return {
         "user": _user(user),
-        "catalog": studio.studio_catalog(db, config),
-        **_activity(db, config, _find(db, useCase)),
+        "catalog": studio.studio_catalog(db, config, use_case.id if use_case else None),
+        **_activity(db, config, use_case),
     }
 
 
@@ -305,6 +394,20 @@ def _active(db: Session) -> Dataset:
     return dataset
 
 
+def _canvas_dataset(db: Session, graph: dict[str, Any] | None) -> Dataset:
+    """A connected Upload file card chooses this canvas's data; otherwise use local active data."""
+    try:
+        dataset_id = canvas_flow.upload_dataset_id(graph)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if dataset_id is None:
+        return _active(db)
+    dataset = db.get(Dataset, dataset_id)
+    if dataset is None or not dataset.available or not dataset.name.startswith("import_"):
+        raise HTTPException(409, "The connected Upload file dataset is unavailable. Upload it again")
+    return dataset
+
+
 @router.post("/test-run", status_code=202)
 def test_run(
     request: Request,
@@ -343,7 +446,7 @@ def test_run(
         if _busy(db):
             raise HTTPException(409, "A run is already in progress")
         mode = "step" if until else "test"
-        run_id = _new_run(db, use_case, _active(db).id, mode, user.id, until)
+        run_id = _new_run(db, use_case, _canvas_dataset(db, graph).id, mode, user.id, until)
     request.app.state.runner.submit(run_id)
     return {"runId": run_id}
 
@@ -352,9 +455,9 @@ def _live_jobs(
     db: Session, use_case: UseCase, user_id: int | None
 ) -> tuple[int | None, int]:
     """A live run, with a dry run first unless today's set-up already passed one."""
-    dataset = _active(db)
+    dataset = _canvas_dataset(db, use_case.spec.get("graph"))
     app = readiness.app_config(db)
-    passed = readiness._last_test(db, app, use_case.settings, use_case.id)
+    passed = readiness._last_test(db, app, use_case.settings, use_case.id, dataset.id)
     check = None if passed else _new_run(db, use_case, dataset.id, "test", user_id)
     return check, _new_run(db, use_case, dataset.id, "live", user_id)
 
@@ -492,11 +595,12 @@ def _move(
             log(spec, f"{label} refused: {problems[0]}")
             return [], None
         if want == "sandbox":
-            datasets = [
-                d
-                for d in db.scalars(select(Dataset).order_by(Dataset.name))
-                if d.available
-            ][:MAX_SANDBOX]
+            attached = canvas_flow.upload_dataset_id(spec.get("graph"))
+            datasets = (
+                [_canvas_dataset(db, spec.get("graph"))]
+                if attached is not None
+                else [d for d in db.scalars(select(Dataset).order_by(Dataset.name)) if d.available][:MAX_SANDBOX]
+            )
             spec.update(stage="sandbox", sandboxAt=now, paused=False)
             log(
                 spec, f"Promoted to the sandbox: dry runs on {len(datasets)} dataset(s)"

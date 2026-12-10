@@ -19,7 +19,7 @@ const byKind: Record<StepKind, string> = {
 const byType: Record<string, string> = {
   browse: "Reads one gold table, read-only, and hands its rows on. Nothing is written back.",
   "read-kpis": "Reads KPIs that are already computed in the registry, read-only.",
-  upload: "Reads a CSV or Excel file you upload once; every run uses that file until you replace it.",
+  upload: "Imports the six CSV files, meta.json, and agreement documents as a dataset for test runs.",
   connect: "Reads from a connected source (Drive, SharePoint, a database) at the start of each run, read-only.",
   breakdown: "Splits the figures by the dimensions you choose, so later steps see where a change came from.",
   compare: "Sets each figure against the baseline you choose and hands on the differences.",

@@ -3,6 +3,7 @@
  * canvas), business/subject areas, and what each step does. Everything goes through /api/insights.
  */
 import { api } from "@/lib/backend";
+import { useCaseId } from "@/lib/spec";
 
 export type Kpi = {
   id: string;
@@ -99,8 +100,8 @@ export const insightsApi = {
   newSubject: (area: string, name: string, description: string, problem: string, tables: string[]) =>
     api<{ key: string; next: string }>(`/insights/areas/${encodeURIComponent(area)}/subjects`, "POST", { name, description, problem, tables }),
   lineage: (useCase?: number) => api<GraphLineage>(`/insights/graph/lineage${useCase ? `?useCase=${useCase}` : ""}`),
-  warehouse: () => api<WarehouseCatalog>("/insights/warehouse/tables"),
-  tablePage: (table: string, offset: number, limit: number) => api<TablePage>(`/insights/warehouse/preview?table=${encodeURIComponent(table)}&offset=${offset}&limit=${limit}`),
+  warehouse: () => api<WarehouseCatalog>(`/insights/warehouse/tables${useCaseId() ? `?useCase=${useCaseId()}` : ""}`),
+  tablePage: (table: string, offset: number, limit: number) => api<TablePage>(`/insights/warehouse/preview?table=${encodeURIComponent(table)}&offset=${offset}&limit=${limit}${useCaseId() ? `&useCase=${useCaseId()}` : ""}`),
   graphOverview: () => api<GraphOverview>("/insights/graph"),
   why: (useCase?: number) => api<Why>(`/insights/why${useCase ? `?useCase=${useCase}` : ""}`),
   explain: (step: string, useCase?: number) => api<StepExplanation>(`/insights/explain/${encodeURIComponent(step)}${useCase ? `?useCase=${useCase}` : ""}`),
