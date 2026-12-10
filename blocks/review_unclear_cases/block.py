@@ -121,7 +121,7 @@ class ReviewUnclearCasesOutput(BaseModel):
 
 
 class ReviewUnclearCasesSettings(BaseModel):
-    max_agent_cases: int = 20
+    max_agent_cases: int = 200
     max_steps: int = 8
     max_rows: int = 25
     permissions: bool = True

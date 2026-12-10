@@ -102,7 +102,7 @@ class ReadDeductionReferencesOutput(BaseModel):
 
 class ReadDeductionReferencesSettings(BaseModel):
     use_model: bool = False
-    max_cases: int = 20
+    max_cases: int = 200
     max_repairs: int = 1
     guardrails: bool = True
 

@@ -43,7 +43,7 @@ settings:
     default: false
     description: Resolve unclear references with the model. Off keeps every match unchanged.
   max_cases:
-    default: 20
+    default: 200
     description: Send at most this many unclear matches to the model per run (a cost guard).
   max_repairs:
     default: 1

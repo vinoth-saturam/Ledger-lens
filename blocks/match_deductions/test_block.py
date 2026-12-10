@@ -87,3 +87,37 @@ def test_an_unnamed_reference_is_fitted_by_stores_and_period() -> None:
 def test_naming_an_unreadable_agreement_is_unclear_not_no_agreement() -> None:
     m = run([ded("D1", "R01", "promo A009")], unreadable=["A009"])
     assert m["D1"].unclear and m["D1"].candidates == ["A009"]
+
+
+def test_a_mistyped_id_or_code_is_unclear_with_candidates_not_fitted() -> None:
+    m = run(
+        [
+            ded("D1", "R01", "promo A0O1 March", "S001"),  # OCR swap of A001
+            ded("D2", "R01", "promo A01 March", "S001"),  # dropped character
+            ded("D3", "R01", "promo A 001 March", "S001"),  # stray space
+            ded("D4", "R01", "code KMV 4821", "S001"),  # space inside the code
+            ded("D5", "R01", "code KMV482", "S001"),  # dropped last digit
+        ]
+    )
+    for did in ("D1", "D2", "D3", "D4", "D5"):
+        assert m[did].unclear and m[did].agreement_ids == [], did
+        assert m[did].candidates == ["A001"], did
+
+
+def test_near_miss_can_be_turned_off() -> None:
+    store = Store()
+    store.write("clean.deductions", [ded("D1", "R01", "promo A0O1 March", "S001")])
+    inputs = MatchDeductionsInput.model_validate(
+        {"agreements": [agreement("A001", "R01", "KMV4821", ["S001"])]}
+    )
+    out = (
+        MatchDeductions()
+        .run(inputs, make_context(store=store, settings={"near_miss": False}))
+        .output
+    )
+    assert not out.matches[0].unclear and out.matches[0].agreement_ids == ["A001"]
+
+
+def test_a_different_valid_looking_id_is_not_a_near_miss() -> None:
+    m = run([ded("D1", "R01", "promo deduction A003")])  # a whole other id, not a slip
+    assert not m["D1"].unclear
