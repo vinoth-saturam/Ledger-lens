@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -539,6 +540,22 @@ def extra_sections(run: RunResult, data_dir: Path) -> list[str]:
     return lines
 
 
+def parse_overrides(items: Sequence[str]) -> dict[str, dict[str, Any]]:
+    """`refs.max_cases=200` -> {"refs": {"max_cases": 200}}; values are read as JSON."""
+    out: dict[str, dict[str, Any]] = {}
+    for item in items:
+        target, sep, raw = item.partition("=")
+        step, dot, setting = target.partition(".")
+        if not (sep and dot and step and setting):
+            raise SystemExit(f"--set expects STEP.SETTING=VALUE, got {item!r}")
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            value = raw
+        out.setdefault(step, {})[setting] = value
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data" / "out")
@@ -549,11 +566,22 @@ def main() -> None:
         action="store_true",
         help="pass-test tables only: skip the research and technique sections",
     )
+    parser.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="STEP.SETTING=VALUE",
+        help="override one step setting for this run, e.g. refs.max_cases=200 (repeatable)",
+    )
     args = parser.parse_args()
     data_dir = args.data_dir.resolve()
 
     run = run_usecase(
-        USECASE, data_dir=data_dir, unattended=True, results_out=args.results_out
+        USECASE,
+        data_dir=data_dir,
+        unattended=True,
+        results_out=args.results_out,
+        overrides=parse_overrides(args.set),
     )
     shown = data_dir.relative_to(ROOT) if data_dir.is_relative_to(ROOT) else data_dir
     lines = [

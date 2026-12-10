@@ -153,7 +153,7 @@ Optional extensions in the statement: vision check of store photos, propose exte
 
 Cap: `max_agent_cases`
 
-Why 20: `make eval` must finish in under 30 minutes, and the handbook measures 25–60 s per agent case. 20 cases × 60 s = 20 min worst case, leaving room for the model calls in agreement extraction and reference reading (those are also capped and only for unclear items). The scorecard prints runtime per block.
+Why 20 (raised to 200 on 2026-12-10 for messy data, where 136 cases were unclear; measured about 10 s a case): `make eval` must finish in under 30 minutes, and the handbook measures 25–60 s per agent case. 20 cases × 60 s = 20 min worst case, leaving room for the model calls in agreement extraction and reference reading (those are also capped and only for unclear items). The scorecard prints runtime per block.
 
 ### 3.3 What the starter contract gives us, and what we add
 

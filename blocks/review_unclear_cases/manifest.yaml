@@ -61,7 +61,7 @@ writes: []
 needs_approval: false
 settings:
   max_agent_cases:
-    default: 20
+    default: 200
     description: At most this many unclear cases go to the agent per run; the rest go to the analyst (a time and cost guard).
   max_steps:
     default: 8
