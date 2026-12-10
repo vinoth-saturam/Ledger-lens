@@ -110,6 +110,20 @@ let edits = 0;
 const DIRTY = "roizor-usecase-dirty";
 const markDirty = (spec: Spec | null) => (spec ? localStorage.setItem(DIRTY, String(spec.id ?? spec.createdAt ?? "new")) : localStorage.removeItem(DIRTY));
 const isDirty = (spec: Spec | null) => !!spec && localStorage.getItem(DIRTY) === String(spec.id ?? spec.createdAt ?? "new");
+export type SaveStatus = { state: "saving" | "saved" | "error"; message: string };
+let saveStatus: SaveStatus = { state: isDirty(read().spec) ? "saving" : "saved", message: "" };
+const saveListeners = new Set<() => void>();
+function setSaveStatus(state: SaveStatus["state"], message = "") {
+  if (saveStatus.state === state && saveStatus.message === message) return;
+  saveStatus = { state, message };
+  saveListeners.forEach((listener) => listener());
+}
+export function useSaveStatus(): SaveStatus {
+  return useSyncExternalStore((listener) => {
+    saveListeners.add(listener);
+    return () => saveListeners.delete(listener);
+  }, () => saveStatus);
+}
 let timer: number | undefined;
 let sending: Promise<void> = Promise.resolve();
 
@@ -135,8 +149,9 @@ function adopt(server: Spec | null, serverVersion: number, replace: boolean) {
 
 async function send() {
   const spec = read().spec;
-  if (!spec) return;
+  if (!spec || !isDirty(spec)) return;
   const sent = edits;
+  setSaveStatus("saving");
   try {
     const r = await api<{ spec: Spec | null; version: number }>("/studio/spec", "PUT", { spec, version });
     // Another use case may have been opened while this was on its way
@@ -144,8 +159,13 @@ async function send() {
     if (!now || !sameUseCase(now, spec)) return;
     adopt(r.spec, r.version, false);
     if (sent !== edits) schedule(0);
-    else markDirty(null);
+    else {
+      markDirty(null);
+      setSaveStatus("saved");
+    }
   } catch (e) {
+    const now = read().spec;
+    if (!now || !sameUseCase(now, spec)) return;
     // A pagehide save or another tab may have advanced the version. Keep the canvas
     // this tab is editing, take the new version, and save the pending edits again.
     if (e instanceof ApiError && e.status === 409) {
@@ -158,7 +178,10 @@ async function send() {
         }
       } catch { /* Retry after a temporary read error. */ }
     }
-    if (isDirty(read().spec) && (!(e instanceof ApiError) || e.status === 409 || e.status >= 500)) schedule(3000);
+    const current = read().spec;
+    if (!current || !sameUseCase(current, spec)) return;
+    setSaveStatus("error", e instanceof Error ? e.message : "Could not save changes");
+    if (isDirty(current) && (!(e instanceof ApiError) || e.status === 409 || e.status >= 500)) schedule(3000);
   }
 }
 
@@ -182,11 +205,13 @@ export function loadSpec(spec: Spec | null, serverVersion: number, replace = fal
   if (replace && mine && spec && sameUseCase(mine, spec) && isDirty(mine)) {
     version = serverVersion;
     adopt(spec, serverVersion, false);
+    setSaveStatus("saving");
     schedule(0);
     return;
   }
   if (!replace && (timer !== undefined || serverVersion === version || (mine && spec && !sameUseCase(mine, spec)))) return;
   adopt(spec, serverVersion, replace);
+  if (replace) setSaveStatus(isDirty(spec) ? "saving" : "saved");
 }
 
 /** Screens redraw when the service reports new runs or figures */
@@ -204,6 +229,7 @@ export function setSpec(f: (s: Spec) => Spec) {
   edits++;
   write({ ...s, spec });
   markDirty(spec);
+  setSaveStatus("saving");
   schedule(moved ? 0 : 600);
 }
 
@@ -215,6 +241,8 @@ export function startUseCase(spec: Spec) {
   version = 0;
   clearActivity();
   write({ intake: null, spec: next });
+  markDirty(next);
+  setSaveStatus("saving");
   void flush().then(created);
 }
 

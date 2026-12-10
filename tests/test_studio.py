@@ -636,6 +636,8 @@ def test_the_reports_agree_with_the_run_and_the_ledger(world: dict[str, Any]) ->
     empty = ok(admin.get(f"/api/studio/reports/compliance?useCase={ident}"))
     assert empty["sections"] == [] and "Nothing has run" in empty["empty"]
     ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    assert change(admin, ident, stage="live")["stage"] == "live"
+    ok(admin.post(f"/api/studio/live-run?useCase={ident}"), 202)
 
     def get(name: str) -> dict[str, Any]:
         found: dict[str, Any] = ok(
@@ -749,6 +751,7 @@ def test_the_reports_agree_with_the_run_and_the_ledger(world: dict[str, Any]) ->
     for name in ("compliance", "sales"):
         old = get(name)
         assert old["sections"] == [] and "Run the use case again" in old["empty"]
+    change(admin, ident, stage="draft")
 
 
 def test_the_steps_listed_for_an_area_are_enough_to_build_its_figures(
@@ -1282,6 +1285,37 @@ def test_the_forecast_report_does_not_reuse_an_older_subject_areas_run(
     ok(admin.put("/api/studio/spec", json={"spec": changed, "version": version}))
     assert activity(admin)["report"]["source"] is None
     assert ok(admin.get("/api/studio/reports/available"))["reports"] == []
+
+
+def test_custom_subject_reports_keep_their_own_runs_when_canvases_match(
+    world: dict[str, Any],
+) -> None:
+    """Copying the same blocks must not make two Subject Areas share report results."""
+    admin, analyst = world["admin"], world["analyst"]
+    subjects = []
+    for name in ("First shared canvas", "Second shared canvas"):
+        made = ok(admin.post(
+            "/api/insights/areas/commercial-finance/subjects",
+            json={"name": name, "description": "", "problem": "Check separate runs",
+                  "tables": ["clean.deductions"]},
+        ), 201)
+        subjects.append(made["key"])
+
+    ident = new_use_case(world, 106, subjects=[subjects[0]])["id"]
+    assert ok(admin.get(f"/api/studio/activity?useCase={ident}"))["report"]["source"] is None
+    ok(analyst.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    first = ok(admin.get(f"/api/studio/activity?useCase={ident}"))["report"]["source"]
+    assert first is not None
+
+    change(admin, ident, subjects=[subjects[1]])
+    assert ok(admin.get(f"/api/studio/activity?useCase={ident}"))["report"]["source"] is None
+    ok(analyst.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    second = ok(admin.get(f"/api/studio/activity?useCase={ident}"))["report"]["source"]
+    assert second is not None and second["runId"] != first["runId"]
+
+    change(admin, ident, subjects=[subjects[0]])
+    restored = ok(admin.get(f"/api/studio/activity?useCase={ident}"))["report"]["source"]
+    assert restored is not None and restored["runId"] == first["runId"]
 
 
 def test_areas_a_person_added_are_offered_with_every_block_and_a_small_template() -> None:
