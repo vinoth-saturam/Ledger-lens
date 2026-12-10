@@ -329,6 +329,7 @@ def test_life_of_a_use_case(world: dict[str, Any]) -> None:
     assert report["periods"]["month"]["series"][0][-1] > 0
     decision = next(d for d in report["decisions"] if d["primary"] == "Approve")
     assert "held: over the filing limit" in decision["detail"]
+    before_waiting = report["waiting"]
     ok(
         analyst.post(
             f"/api/cases/{decision['id']}/actions",
@@ -336,8 +337,13 @@ def test_life_of_a_use_case(world: dict[str, Any]) -> None:
                   "note": "Approved in the report"},
         )
     )  # fmt: skip
-    left = activity(admin)["report"]["decisions"]
+    updated = activity(admin)["report"]
+    left = updated["decisions"]
+    assert updated["waiting"] == before_waiting - 1
     assert decision["id"] not in {d["id"] for d in left}
+    with world["app"].state.sessions() as db:
+        filed = db.scalar(select(Dispute).where(Dispute.case_id == int(decision["id"])))
+        assert filed is not None and filed.status == "filed" and filed.pack_file
 
     assert save(admin, paused=True)["spec"]["paused"] is True
     assert not studio_api.run_due(world["app"])

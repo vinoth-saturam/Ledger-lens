@@ -3,9 +3,10 @@
  * approved on the canvas. Read again whenever a run ends. A KPI that is more than one number (by month, by
  * agreement) shows how many groups it has and its first few rows.
  */
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { TileIcon } from "./Dashboard";
 import { allSubjectAreas, businessAreas } from "@/data/taxonomy";
@@ -13,9 +14,47 @@ import { activity, onActivity } from "@/lib/backend";
 import { rupees } from "@/lib/format";
 import { CircleCheckIcon, GaugeIcon, WorkflowIcon, SparklesIcon, type IconData } from "@/lib/icons";
 import { insightsApi, type Kpi } from "@/lib/insights";
+import { useUseCase } from "@/lib/spec";
 
 const num = (v: unknown) => (typeof v === "number" ? v.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : String(v ?? "–"));
 const withUnit = (v: unknown, unit: string) => `${num(v)}${unit && unit !== "count" ? ` ${unit}` : ""}`;
+
+export function KpiSkeleton({ count = 3, className = "report__stats" }: { count?: number; className?: string }) {
+  return (
+    <div className={className} role="status" aria-label="Loading KPIs">
+      {Array.from({ length: count }, (_, i) => (
+        <div className="kpi-loading__card" key={i} aria-hidden="true">
+          <span className="kpi-loading__line kpi-loading__line--label" />
+          <span className="kpi-loading__line kpi-loading__line--value" />
+          <span className="kpi-loading__line kpi-loading__line--detail" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function KpiLoadError({ error, retry }: { error: string; retry: () => void }) {
+  return <div role="alert" className="kpi-loading__error"><span>Could not load KPIs: {error}</span><Button size="sm" variant="secondary" onClick={retry}>Retry</Button></div>;
+}
+
+function useKpis(areaKey?: string) {
+  const [kpis, setKpis] = useState<Kpi[] | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const useCase = useUseCase().spec?.id;
+  const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}`);
+  useEffect(() => {
+    let current = true;
+    setKpis(null);
+    setError("");
+    insightsApi.kpis().then(
+      (r) => current && setKpis(areaKey ? r.kpis.filter((k) => k.areaKey === areaKey) : r.kpis),
+      (e: unknown) => current && setError(e instanceof Error ? e.message : "The request failed"),
+    );
+    return () => { current = false; };
+  }, [areaKey, useCase, stamp, attempt]);
+  return { kpis, error, retry: () => setAttempt((n) => n + 1) };
+}
 
 function Rows({ kpi }: { kpi: Kpi }) {
   const rows = (kpi.sample as { label?: unknown; value?: unknown }[]).filter((r) => r && "value" in r).slice(-5);
@@ -33,18 +72,13 @@ function Rows({ kpi }: { kpi: Kpi }) {
 }
 
 export function ApprovedKpis({ areaKey, name }: { areaKey: string; name: string }) {
-  const [kpis, setKpis] = useState<Kpi[]>([]);
-  const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}`);
-  const load = useCallback(() => {
-    insightsApi.kpis().then((r) => setKpis(r.kpis.filter((k) => k.areaKey === areaKey)), () => setKpis([]));
-  }, [areaKey]);
-  useEffect(load, [load, stamp]);
-  const approved = kpis.filter((k) => k.status === "approved");
+  const { kpis, error, retry } = useKpis(areaKey);
+  const approved = (kpis ?? []).filter((k) => k.status === "approved");
   const runId = activity().report.source?.runId;
   return (
     <section className="report__section" aria-label={`Approved KPIs of ${name}`}>
       <h2 className="report__subhead">Approved KPIs</h2>
-      {approved.length === 0 ? (
+      {error ? <KpiLoadError error={error} retry={retry} /> : kpis === null ? <KpiSkeleton /> : approved.length === 0 ? (
         <p className="muted small">No approved KPI from this Subject Area yet. Approve suggestions on the canvas, then run the flow again to compute them.</p>
       ) : (
         <div className="report__stats">
@@ -61,16 +95,6 @@ export function ApprovedKpis({ areaKey, name }: { areaKey: string; name: string 
       )}
     </section>
   );
-}
-
-function useAllKpis(): Kpi[] | null {
-  const [kpis, setKpis] = useState<Kpi[] | null>(null);
-  const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}`);
-  const load = useCallback(() => {
-    insightsApi.kpis().then((r) => setKpis(r.kpis), () => setKpis([]));
-  }, []);
-  useEffect(load, [load, stamp]);
-  return kpis;
 }
 
 type Group = { key: string; business: string; subject: string; items: Kpi[] };
@@ -158,8 +182,9 @@ function AreaHead({ group, tone }: { group: Group; tone?: "wait" }) {
 
 /** The summary strip: how many KPIs are approved, how many wait, and how many areas they cover */
 export function KpiSummary() {
-  const kpis = useAllKpis();
-  if (kpis === null) return null;
+  const { kpis, error, retry } = useKpis();
+  if (error) return <KpiLoadError error={error} retry={retry} />;
+  if (kpis === null) return <KpiSkeleton className="kpis__summary" />;
   const approved = kpis.filter((k) => k.status === "approved");
   const waiting = kpis.filter((k) => k.status === "proposed");
   const stats = [
@@ -187,8 +212,9 @@ export function KpiSummary() {
 
 /** Every approved KPI of every Business and Subject Area, each as a block of its own, grouped by area */
 export function ApprovedKpisByArea() {
-  const kpis = useAllKpis();
-  if (kpis === null) return <p className="muted small">Loading…</p>;
+  const { kpis, error, retry } = useKpis();
+  if (error) return <KpiLoadError error={error} retry={retry} />;
+  if (kpis === null) return <KpiSkeleton className="kpi-area__grid" />;
   const groups = byArea(kpis.filter((k) => k.status === "approved"));
   if (!groups.length) return <p className="muted small">No KPI is approved yet. Approve suggestions on a canvas (select “Propose KPIs”); the next run computes them and they show here.</p>;
   return (
@@ -209,8 +235,9 @@ export function ApprovedKpisByArea() {
 
 /** The KPIs suggested and not decided yet, by Business and Subject Area */
 export function SuggestedKpisByArea() {
-  const kpis = useAllKpis();
-  if (kpis === null) return <p className="muted small">Loading…</p>;
+  const { kpis, error, retry } = useKpis();
+  if (error) return <KpiLoadError error={error} retry={retry} />;
+  if (kpis === null) return <KpiSkeleton className="kpi-area__grid" count={2} />;
   const groups = byArea(kpis.filter((k) => k.status === "proposed"));
   if (!groups.length) return <p className="muted small">Nothing is waiting. Run a canvas and select “Propose KPIs” to get suggestions for its Business and Subject Area.</p>;
   return (

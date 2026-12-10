@@ -966,6 +966,7 @@ h1, h2, h3, h4 { margin: 0; }
  * Page layout only: the cards, badges and controls are affectUI's. The chart takes the brand purple. */
 .view { min-height: 0; }
 .view__inner { display: grid; gap: 16px; max-width: 1200px; margin: 0 auto; padding: 8px 24px 32px; box-sizing: border-box; }
+.view__inner.report { gap: 24px; }
 .view__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 8px; }
 .view__title { display: grid; gap: 2px; min-width: 0; }
 .view__title h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; display: flex; align-items: center; gap: 10px; }
@@ -976,10 +977,19 @@ h1, h2, h3, h4 { margin: 0; }
 .report, .view { --report-line: var(--brand-select); --report-fill: var(--brand-fill); }
 
 .report__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.kpi-loading__card { display: grid; gap: 12px; align-content: start; min-height: 114px; padding: 16px; border: 1px solid var(--page-line); border-radius: var(--aui-radius, 12px); background: var(--page-surface); }
+.kpi-loading__line { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--page-bg), var(--page-line), var(--page-bg)); background-size: 200% 100%; animation: kpi-loading 1.4s ease-in-out infinite; }
+.kpi-loading__line--label { width: 55%; }
+.kpi-loading__line--value { width: 72%; height: 28px; }
+.kpi-loading__line--detail { width: 88%; }
+.kpi-loading__error { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
+.kpi-suggestion-loading { display: grid; min-width: 0; }
+@keyframes kpi-loading { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .kpi-loading__line { animation: none; } }
 .report__stat-body { display: grid; gap: 6px; min-width: 0; }
 /* The card's surface fills its tray, so a short card in the row doesn't show the tray under it */
 .report__stat > .ui-crd__card { flex: 1 1 auto; }
-.report__stat-value { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.report__stat-value { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .report__stat-delta { display: flex; align-items: center; gap: 8px; }
 .report__spark { width: 100%; height: 32px; margin-top: 4px; }
 .report__spark polyline { stroke: var(--report-line); stroke-width: 1.5; stroke-linejoin: round; }
@@ -1066,6 +1076,7 @@ h1, h2, h3, h4 { margin: 0; }
   .report__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .report__chart-controls { width: 100%; justify-content: space-between; }
 }
+@media (max-width: 480px) { .report__stats { grid-template-columns: minmax(0, 1fr); } }
 
 .runsview__list { padding: 0; }
 .runsview__list .runs, .runsview__list .runpanel__list { padding: 0; }
@@ -1158,8 +1169,8 @@ h1, h2, h3, h4 { margin: 0; }
 .section-label__text { flex: none; margin: 0; font-size: 9px; line-height: 16px; font-weight: 600; letter-spacing: 0.7px; text-transform: uppercase; color: var(--page-muted); }
 /* One line next to the title; a longer note is cut with an ellipsis (the whole text is its tooltip) */
 .section-label__aside { flex: 1 1 0; min-width: 0; margin-left: auto; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.report__section { display: grid; min-width: 0; }
-.report__section + .report__section { margin-top: 8px; }
+.report__section { display: grid; gap: 12px; min-width: 0; }
+.report__section > .section-label, .report__section > .report__subhead, .report__section > p { margin: 0; }
 /* One 12-column grid; the cards in a row share one height */
 .g12 { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
 .g12 > * { min-width: 0; }
@@ -1252,7 +1263,7 @@ h1, h2, h3, h4 { margin: 0; }
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 8px 0;
+  margin: 0;
   font-size: 15px;
   font-weight: 600;
 }
@@ -1261,7 +1272,7 @@ h1, h2, h3, h4 { margin: 0; }
 .report__decisions .ui-di { max-width: none; }
 .report__decisions .ui-di__card {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 10px;
   padding: 10px;
   background: transparent;

@@ -5,7 +5,7 @@
  *    logic (definition, SQL, lineage) with Approve / Reject; plus "Suggest KPIs" and the Business / Subject Area creator.
  * Approving is a decision about a metric, never about a filing: only approved KPIs are computed, in the next run.
  */
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -19,6 +19,7 @@ import { useUseCase } from "@/lib/spec";
 import { Icon } from "./Icon";
 import { PlusIcon } from "@/lib/icons";
 import { GraphLineage } from "./GraphLineage";
+import { KpiSkeleton } from "./ApprovedKpis";
 import { PanelSection } from "./PropertiesPanel";
 
 const tone: Record<Kpi["status"], BadgeTone> = { proposed: "info", approved: "success", rejected: "neutral" };
@@ -340,17 +341,22 @@ export function SemanticScope() {
 /** The KPI boxes for the semantic layer's suggestions */
 /** What the KPI step shows: "Propose KPIs" lists every suggestion to review; "Compute approved KPIs" lists only the approved ones */
 export function KpiSuggestions({ only }: { only?: "approved" }) {
-  const [kpis, setKpis] = useState<Kpi[]>([]);
+  const [kpis, setKpis] = useState<Kpi[] | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [status, setStatus] = useState<InsightStatus | null>(null);
   const [message, setMessage] = useState("");
+  const request = useRef(0);
   const useCase = useUseCase().spec?.id;
   const load = useCallback(() => {
-    insightsApi.kpis().then((r) => setKpis(r.kpis)).catch(() => setKpis([]));
-    insightsApi.status().then(setStatus).catch(() => setStatus(null));
+    const current = ++request.current;
+    setKpis(null);
+    setLoadError("");
+    insightsApi.kpis().then((r) => { if (request.current === current) setKpis(r.kpis); }, (e) => { if (request.current === current) setLoadError(say(e)); });
+    insightsApi.status().then((r) => { if (request.current === current) setStatus(r); }, () => { if (request.current === current) setStatus(null); });
   }, []);
   // Read again whenever a run ends, so the list is what the service holds now, not what it held when this opened
   const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}`);
-  useEffect(load, [load, stamp]);
+  useEffect(() => { load(); return () => { request.current++; }; }, [load, stamp, useCase]);
   // The canvas's own Business Area and Subject Area(s) (and the ones added to that Business Area by hand)
   const spec = useUseCase().spec;
   const inScope = (k: Kpi) => {
@@ -359,7 +365,7 @@ export function KpiSuggestions({ only }: { only?: "approved" }) {
     const builtin = allSubjectAreas.some((a) => a.id === subject);
     return area === spec.area && (!spec.subjects.length || spec.subjects.includes(subject) || !builtin);
   };
-  const scoped = kpis.filter(inScope);
+  const scoped = (kpis ?? []).filter(inScope);
   const shownKpis = only === "approved" ? scoped.filter((k) => k.status === "approved") : scoped;
   const groups = [...new Set(shownKpis.map((k) => k.subjectArea || k.businessArea))].map((name) => ({ name, items: shownKpis.filter((k) => (k.subjectArea || k.businessArea) === name) }));
   const suggest = () => {
@@ -369,9 +375,9 @@ export function KpiSuggestions({ only }: { only?: "approved" }) {
   const counts = { proposed: scoped.filter((k) => k.status === "proposed").length, approved: scoped.filter((k) => k.status === "approved").length };
   if (only === "approved")
     return (
-      <PanelSection title="Approved KPIs" aside={counts && <span className="muted small">{counts.approved} approved</span>}>
+      <PanelSection title="Approved KPIs" aside={<span className="muted small">{loadError ? "Unavailable" : kpis === null ? "Loading…" : `${counts.approved} approved`}</span>}>
         <p className="muted small">The only KPIs this step computes. Review and approve the rest in “Propose KPIs”.</p>
-        {shownKpis.length === 0 && <p className="small">Nothing approved yet.</p>}
+        {loadError ? <div><p className="small runs__err" role="alert">Could not load KPIs: {loadError}</p><Button size="sm" variant="secondary" onClick={load}>Retry</Button></div> : kpis === null ? <KpiSkeleton count={1} className="kpi-suggestion-loading" /> : shownKpis.length === 0 && <p className="small">Nothing approved yet.</p>}
         {groups.map((g) => (
           <details key={g.name} open style={{ marginBottom: 6 }}>
             <summary className="small" style={{ cursor: "pointer", fontWeight: 600 }}>
@@ -385,7 +391,7 @@ export function KpiSuggestions({ only }: { only?: "approved" }) {
       </PanelSection>
     );
   return (
-    <PanelSection title="KPI suggestions" aside={counts && <span className="muted small">{counts.proposed} to review · {counts.approved} approved</span>}>
+    <PanelSection title="KPI suggestions" aside={<span className="muted small">{loadError ? "Unavailable" : kpis === null ? "Loading…" : `${counts.proposed} to review · ${counts.approved} approved`}</span>}>
       {status && (
         <p className="muted small">
           Warehouse {status.warehouse.connected ? "connected" : "not connected"} · Neo4j {status.neo4j.connected ? "connected" : "not connected"}
@@ -395,7 +401,7 @@ export function KpiSuggestions({ only }: { only?: "approved" }) {
       <p className="muted small">
         Suggested for this canvas: {[areaOf(spec?.area)?.name, ...(spec?.subjects ?? []).map((id) => allSubjectAreas.find((a) => a.id === id)?.name)].filter(Boolean).join(" / ") || "every area"}. Only approved KPIs are computed, in the next run. Approving never changes a finding, an amount or a filing.
       </p>
-      {kpis.length === 0 && <p className="small">No suggestions yet. Run the flow, or press Suggest KPIs.</p>}
+      {loadError ? <p className="small runs__err" role="alert">Could not load KPI suggestions: {loadError}</p> : kpis === null ? <KpiSkeleton count={1} className="kpi-suggestion-loading" /> : kpis.length === 0 && <p className="small">No suggestions yet. Run the flow, or press Suggest KPIs.</p>}
       <GraphLineage />
       {groups.map((g) => (
         <details key={g.name} open style={{ marginBottom: 6 }}>

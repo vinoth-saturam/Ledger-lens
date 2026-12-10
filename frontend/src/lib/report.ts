@@ -115,6 +115,7 @@ export type Report = {
   planned: string | null;
   sources: Sources;
   recommendations: Recommendation[];
+  waiting: number;
   /** Where the figures come from, in a sentence */
   basis: string;
   /** What's missing for the flow to produce this report, each with where it's fixed (see the Studio's showFix) */
@@ -174,6 +175,7 @@ export function reportOf(spec: Spec, graph: Graph, period: Period): Report {
     planned: str(spec.values.frequency) || str(spec.values.cadence) || null,
     sources,
     recommendations: server.decisions,
+    waiting: server.waiting,
     basis: server.source
       ? `From the latest ${server.source.mode} run on “${server.source.dataset}”, ${new Date(server.source.at).toLocaleString()}.`
       : "Nothing has run yet.",
@@ -184,7 +186,7 @@ export function reportOf(spec: Spec, graph: Graph, period: Period): Report {
 /** A person's answer to a held case: Approve files the dispute; Reject accepts the deduction */
 export function decide(id: string, answer: "primary" | "secondary") {
   const d: ServerDecision | undefined = activity().report.decisions.find((x) => x.id === id);
-  if (!d) return Promise.resolve();
+  if (!d) return Promise.reject(new Error("This case is no longer waiting. Reload the report and try again."));
   const action = d.actions[answer === "primary" ? 0 : 1];
   const label = answer === "primary" ? d.primary : d.secondary;
   return api(`/cases/${id}/actions`, "POST", { action, version: d.version, note: `${label} (decided in the Report)` }).then(() => undefined);
