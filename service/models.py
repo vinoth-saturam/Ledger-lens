@@ -338,6 +338,9 @@ class Run(Base):
     agreements: Mapped[list[Any]] = mapped_column(Json, default=list)
     # While it runs: the steps this run will take, in order, and how each one ended so far
     progress: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    # The recovery forecast step's held cases, with what each needs to be shown (a run of a smaller flow
+    # keeps no findings, so the forecast cannot hang off them)
+    forecast: Mapped[list[Any]] = mapped_column(Json, default=list)
 
 
 class RunStep(Base):

@@ -57,6 +57,7 @@ STEP_INFO = {
     "file": ("file", "File disputes"),
     "rollback": ("file", "Record how to undo"),
     "outcomes": ("track", "Update the ledger"),
+    "forecast": ("track", "Forecast what held cases recover"),
     # The insight steps (usecase/insights.yaml)
     "semantic": ("check", "Build the semantic layer"),
     "proposals": ("check", "Propose KPIs"),

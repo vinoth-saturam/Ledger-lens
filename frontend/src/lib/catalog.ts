@@ -12,6 +12,7 @@ import {
   CalendarIcon,
   DatabaseIcon,
   FileTextIcon,
+  GaugeIcon,
   InboxIcon,
   LandmarkIcon,
   MailIcon,
@@ -85,6 +86,7 @@ const areaIcons: Record<string, IconData> = { "commercial-finance": LandmarkIcon
 const subjectIcons: Record<string, IconData> = {
   "promotion-deductions": BadgePercentIcon,
   "dispute-recovery": InboxIcon,
+  "recovery-forecast": GaugeIcon,
   "promotion-agreements": FileTextIcon,
   "store-execution": StoreIcon,
   "sales-performance": TrendingUpIcon,

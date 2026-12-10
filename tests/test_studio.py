@@ -461,7 +461,7 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
         s["blocks"] and {b["id"] for b in s["blocks"]} <= types for s in subjects
     )
     # the first subject area is the whole pipeline, and every report has a home
-    assert len(subjects[0]["blocks"]) == 19 and subjects[0]["needs"] == []
+    assert len(subjects[0]["blocks"]) == 20 and subjects[0]["needs"] == []
     by_id = {x["id"]: x for x in subjects}
 
     def ids(key: str, sid: str) -> list[str]:
@@ -1109,3 +1109,148 @@ def test_a_saved_canvas_without_the_self_check_gets_its_card(
     run = activity(admin)["testRuns"][0]
     assert run["state"] == "ok", run["errors"]
     assert "selfcheck" in run["plan"]
+
+
+def test_the_recovery_forecast_is_a_subject_area_with_its_own_flow_and_report(
+    world: dict[str, Any],
+) -> None:
+    """A Subject Area of Commercial finance: its flow repeats every step the forecast needs, and
+    its report lists each held case with an amount, a confidence and a reason."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    subject = next(s for s in area["subjects"] if s["id"] == "recovery-forecast")
+    assert [b["id"] for b in subject["blocks"]] == ["sg-forecast"]
+    needs = {b["id"] for b in subject["needs"]}
+    assert {"sg-load", "sg-rules", "sg-selfcheck", "sg-route", "sg-cap"} <= needs
+    assert [r["id"] for r in subject["reports"]] == ["forecast", "queue"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": catalog["graph"], "createdAt": 7,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", run["errors"]
+    assert "forecast" in run["plan"]
+    report = ok(admin.get("/api/studio/reports/forecast"))
+    assert report["title"] == "Recovery forecast"
+    cases = next(s for s in report["sections"] if s["id"] == "cases")["rows"]
+    assert cases and all(r["explanation"] and r["range"] for r in cases)
+    assert {r["confidence"] for r in cases} <= {"High", "Medium", "Low"}
+    assert [r["expected"] for r in cases] == sorted(
+        (r["expected"] for r in cases), reverse=True
+    )
+    stats = {s["label"]: s["value"] for s in report["stats"]}
+    assert stats["Held cases"] == len(cases)
+
+
+def _starter_flow(
+    catalog: dict[str, Any], area_id: str, subject_id: str
+) -> dict[str, Any]:
+    """The starter flow of a subject area as the front end draws it: the steps that make its figures
+    and the ones that must run before them, in run order, one after the other."""
+    area = next(a for a in catalog["areas"] if a["id"] == area_id)
+    subject = next(s for s in area["subjects"] if s["id"] == subject_id)
+    want = {b["id"] for b in subject["needs"] + subject["blocks"]}
+    graph = catalog["graph"]
+    kind = {n["id"]: n["type"] for n in graph["nodes"]}
+    ids = [e["to"] for e in graph["edges"] if kind.get(e["to"]) in want]
+    nodes = [n for n in graph["nodes"] if n["id"] in ids or n["type"] == "trigger"]
+    edges = [{"from": "trigger", "to": ids[0]}]
+    edges += [{"from": a, "to": b} for a, b in zip(ids, ids[1:], strict=False)]
+    return {"nodes": nodes, "edges": edges}
+
+
+def test_a_subject_areas_starter_flow_includes_the_steps_whose_tables_it_reads(
+    world: dict[str, Any],
+) -> None:
+    """The finding rules read the compliance tables without taking them as an input, so a flow that
+    reaches the rules must also carry the steps that build those tables, and then runs to the end."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    forecast = next(s for s in area["subjects"] if s["id"] == "recovery-forecast")
+    assert {"sg-notes", "sg-kpis"} <= {b["id"] for b in forecast["needs"]}
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["recovery-forecast"], "subjectsPicked": True,
+        "title": "Recovery forecast", "owner": "",
+        "graph": _starter_flow(catalog, "commercial-finance", "recovery-forecast"),
+        "createdAt": 8,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    assert set(run["ended"].values()) == {"ok"} and "forecast" in run["plan"]
+    # A smaller flow keeps no findings, yet its forecast reaches the report
+    report = ok(admin.get("/api/studio/reports/forecast"))
+    cases = next(s for s in report["sections"] if s["id"] == "cases")["rows"]
+    assert cases and all(r["retailer"] and r["month"] for r in cases)
+    detail = ok(
+        admin.get(f"/api/studio/reports/forecast/detail?key={cases[0]['deduction']}")
+    )
+    assert detail["rows"] and "Next step" in detail["text"]
+
+
+def test_a_saved_starter_flow_without_a_prerequisite_gets_it_and_runs(
+    world: dict[str, Any],
+) -> None:
+    """The Recovery forecast flow saved before the compliance steps were known to be needed: the
+    cards are added in line before the finding rules, and the test run goes through."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    flow = _starter_flow(catalog, "commercial-finance", "recovery-forecast")
+    gone = {n["id"] for n in flow["nodes"] if n["type"] in ("sg-notes", "sg-kpis")}
+    assert gone == {"notes", "kpis"}
+    nodes = [n for n in flow["nodes"] if n["id"] not in gone]
+    ids = [n["id"] for n in nodes if n["type"] != "trigger"]
+    edges = [{"from": "trigger", "to": ids[0]}]
+    edges += [{"from": a, "to": b} for a, b in zip(ids, ids[1:], strict=False)]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["recovery-forecast"], "subjectsPicked": True,
+        "title": "Recovery forecast", "owner": "",
+        "graph": {"nodes": nodes, "edges": edges}, "createdAt": 9,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    shown = activity(admin)["spec"]["graph"]
+    assert {"sg-notes", "sg-kpis"} <= {n["type"] for n in shown["nodes"]}
+    pairs = {(e["from"], e["to"]) for e in shown["edges"]}
+    assert {("refs", "notes"), ("notes", "kpis"), ("kpis", "rules")} <= pairs
+    assert ("refs", "rules") not in pairs
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    assert set(run["ended"].values()) == {"ok"}
+
+
+def test_the_forecast_report_reads_the_newest_run_that_took_the_forecast_step(
+    world: dict[str, Any],
+) -> None:
+    """A later run of another subject area's canvas has no forecast; the report keeps showing
+    the last run that did."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": catalog["graph"], "createdAt": 10,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    first = ok(admin.get("/api/studio/reports/forecast"))
+    assert first["sections"], first
+    version = ok(admin.get("/api/studio/activity"))["version"]
+    other = {
+        **spec,
+        "subjects": ["store-execution"],
+        "graph": _starter_flow(catalog, "key-account-management", "store-execution"),
+    }
+    ok(admin.put("/api/studio/spec", json={"spec": other, "version": version}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    assert "forecast" not in activity(admin)["testRuns"][0]["plan"]
+    again = ok(admin.get("/api/studio/reports/forecast"))
+    assert again["empty"] == "" and again["sections"] == first["sections"]

@@ -102,6 +102,12 @@ steps:
     block: record_dispute_outcomes
     inputs: {records: $cap.records, filed: $file.filed}
 
+  # 20. Held cases only: what each is likely to recover and why. Changes no finding or route; nothing reads
+  #     its output but the Studio's recovery forecast report, so it comes last and can fail alone.
+  - id: forecast
+    block: forecast_recovery
+    inputs: {records: $cap.records, agreements: $agreements.agreements}
+
 # What goes into results.json (make eval): record type -> a list output of a step.
 results:
   deductions: $cap.records

@@ -19,6 +19,7 @@ area:
     - file_disputes
     - record_dispute_outcomes
     - record_dispute_rollback
+    - forecast_recovery
 subject:
   promotion-deductions:
     - load_tables

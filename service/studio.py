@@ -12,7 +12,6 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import os
-import re
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
@@ -36,6 +35,7 @@ from service.models import (
     User,
 )
 from service.readiness import app_config
+from usecase.run import load_block
 
 PREFIX = "sg-"
 # When a connection fires, as in Azure Data Factory's activity dependencies: out = on success
@@ -60,7 +60,7 @@ COLUMNS = (
     ("load", "parse", "extract", "agreements", "graph", "notes", "kpis"),
     ("match", "refs", "rules", "agent", "final", "verify", "selfcheck"),
     ("route",),
-    ("cap", "file", "rollback", "outcomes"),
+    ("cap", "file", "rollback", "outcomes", "forecast"),
     catalog.INSIGHT_IDS,
 )
 AREA_ID = "commercial-finance"
@@ -82,7 +82,10 @@ REPORT_TITLES = {
     "compliance": "Store compliance",
     "agreements": "Agreement register",
     "sales": "Promotion sales lift",
+    "forecast": "Recovery forecast",
 }
+# Steps a canvas may leave out: nothing downstream reads them, so a run needs no card for them
+OPTIONAL_STEPS = ("forecast",)
 APPROVER = "Deductions analyst"
 
 
@@ -197,10 +200,101 @@ def with_second_opinion(graph: dict[str, Any] | None) -> dict[str, Any] | None:
     return {**graph, "nodes": nodes, "edges": edges}
 
 
+def with_prerequisites(
+    config: Config, graph: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """A saved canvas that has a step but not a step it reads from (a canvas made from a starter flow
+    drawn before the dependency was known) gets the missing cards, just before the first step that
+    needs them. A card the person switched off is left as it is: that is their choice."""
+    if not graph:
+        return graph
+    nodes = list(graph.get("nodes", []))
+    present = {
+        str(n["type"]).removeprefix(PREFIX): n
+        for n in nodes
+        if str(n.get("type", "")).startswith(PREFIX)
+    }
+    spec = catalog.usecase(config)
+    needs = upstream(spec)
+    order = [s.id for s in spec.steps if s.block]
+    missing = {
+        m
+        for step_id in present
+        if not present[step_id].get("off")
+        for m in needs.get(step_id, [])
+        if m not in present
+    }
+    if not missing:
+        return graph
+    wanted = [s for s in order if s in missing]
+    consumer = next(
+        (s for s in order if s in present and set(needs.get(s, [])) & set(wanted)),
+        None,
+    )
+    if consumer is None:
+        return graph
+    target = present[consumer]["id"]
+    edges = list(graph.get("edges", []))
+    incoming = [e for e in edges if e.get("to") == target]
+    ids = {n.get("id") for n in nodes}
+    blocks = {s.id: s.block for s in spec.steps if s.block}
+    x = present[consumer].get("x", 0)
+    y = max((n.get("y", 0) for n in nodes if n.get("x") == x), default=0)
+    chain: list[str] = []
+    for step_id in wanted:
+        y += ROW_H
+        node_id = step_id if step_id not in ids else f"{step_id}-needed"
+        ids.add(node_id)
+        manifest = load_block(ROOT / "blocks", str(blocks[step_id])).manifest
+        nodes.append(
+            {
+                "id": node_id,
+                "type": PREFIX + step_id,
+                "title": catalog.STEP_INFO.get(step_id, ("", step_id))[1],
+                "description": _sentence(manifest.description),
+                "x": x,
+                "y": y,
+                "config": {},
+            }
+        )
+        chain.append(node_id)
+    if incoming:
+        # The cards go in line between whatever led to the step and the step itself
+        edges = [e for e in edges if e not in incoming]
+        first = chain[0]
+        for e in incoming:
+            edges.append({**e, "to": first})
+        previous = first
+        for node_id in chain[1:]:
+            edges.append(
+                {
+                    "id": f"e-{previous}-{node_id}",
+                    "from": previous,
+                    "to": node_id,
+                    "port": "out",
+                }
+            )
+            previous = node_id
+        edges.append(
+            {
+                "id": f"e-{previous}-{target}",
+                "from": previous,
+                "to": target,
+                "port": "out",
+            }
+        )
+    return {**graph, "nodes": nodes, "edges": edges}
+
+
+def repaired(config: Config, graph: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A saved canvas brought up to the pipeline as it is now."""
+    return with_prerequisites(config, with_second_opinion(graph))
+
+
 def with_insights(
     config: Config, graph: dict[str, Any] | None, offered: bool = False
 ) -> dict[str, Any] | None:
-    return _with_insights(config, with_second_opinion(graph), offered)
+    return _with_insights(config, repaired(config, graph), offered)
 
 
 def _with_insights(
@@ -280,6 +374,23 @@ def upstream(spec: Any) -> dict[str, list[str]]:
         if s.block
     }  # fmt: skip
 
+    # A block can read a table another step builds without taking its output (the finding rules read
+    # kpi.store_month_compliance, which the compliance step writes). The manifests say which.
+    made: dict[str, str] = {}
+    wants: dict[str, set[str]] = {}
+    for step in spec.steps:
+        if not step.block:
+            continue
+        manifest = load_block(ROOT / "blocks", step.block).manifest
+        for table in manifest.writes:
+            made.setdefault(str(table), step.id)
+        wants[step.id] = {str(t) for t in manifest.data_needed}
+    for step_id, tables in wants.items():
+        for table in tables:
+            maker = made.get(table)
+            if maker and maker != step_id and order.index(maker) < order.index(step_id):
+                direct[step_id].add(maker)
+
     def closure(step: str) -> set[str]:
         seen: set[str] = set()
         todo = [*direct.get(step, ()), *(["load"] if step != "load" else [])]
@@ -344,6 +455,13 @@ def business_areas(
                     ("disputes_filed", "amount_filed", "cases_waiting"),
                     ("route", "cap", "file", "rollback", "outcomes"),
                     ("ledger", "queue"),
+                ),
+                subject(
+                    "recovery-forecast", "Recovery forecast",
+                    ("deductions", "visits", "agreements"),
+                    ("recoverable_forecast", "cases_waiting"),
+                    ("forecast",),
+                    ("forecast", "queue"),
                 ),
             ],
         },
@@ -579,7 +697,11 @@ def graph_problems(
     if not graph:
         return ["the flow is empty"]
     on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
-    missing = [s for s in pipeline_steps(config) if PREFIX + s not in on]
+    missing = [
+        s
+        for s in pipeline_steps(config)
+        if PREFIX + s not in on and s not in OPTIONAL_STEPS
+    ]
     if missing and full:
         titles = ", ".join(catalog.STEP_INFO.get(s, ("", s))[1] for s in missing[:3])
         more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
@@ -623,16 +745,12 @@ def _smaller_flow_problems(
             return [f"“{title(step_id)}” is off or missing"]
         if step_id not in ran:
             return [f"“{title(step_id)}” is not connected to the flow from the trigger"]
-    for step in catalog.usecase(config).steps:
-        wants = {
-            m.group(1)
-            for v in step.inputs.values()
-            if isinstance(v, str) and (m := re.match(r"\$(\w+)", v))
-        }
-        lost = sorted(wants - ran) if step.id in ran else []
+    needs = upstream(catalog.usecase(config))
+    for step_id in [s for s in needs if s in ran]:
+        lost = [s for s in needs[step_id] if s not in ran]
         if lost:
             return [
-                f"“{title(step.id)}” needs “{title(lost[0])}”, which is off or missing"
+                f"“{title(step_id)}” needs “{title(lost[0])}”, which is off or missing"
             ]
     return []
 

@@ -142,6 +142,14 @@ STEPS: list[dict[str, Any]] = [
         "block": "record_dispute_outcomes",
         "inputs": {"records": "$cap.records", "filed": "$file.filed"},
     },
+    {
+        "id": "forecast",
+        "block": "forecast_recovery",
+        "inputs": {
+            "records": "$cap.records",
+            "agreements": "$agreements.agreements",
+        },
+    },
 ]
 
 

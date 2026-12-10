@@ -504,6 +504,24 @@ def _stage(source: Path, target: Path, history: list[tuple[str, str]]) -> Path:
     return target
 
 
+def _forecast_rows(outputs: dict[str, BaseModel]) -> list[dict[str, Any]]:
+    """The forecast of each held case, with the retailer, month and evidence the report shows. It is
+    read from the step's own output, so a run of a smaller flow keeps it too."""
+    forecasts = _dump(outputs.get("forecast")).get("forecasts", [])
+    records = {
+        r["deduction_id"]: r for r in _dump(outputs.get("cap")).get("records", [])
+    }
+    return [
+        {
+            **f,
+            "retailer_id": records.get(f["deduction_id"], {}).get("retailer_id", ""),
+            "month": records.get(f["deduction_id"], {}).get("month", ""),
+            "evidence": records.get(f["deduction_id"], {}).get("evidence", []),
+        }
+        for f in forecasts
+    ]
+
+
 def _dump(output: BaseModel | None) -> dict[str, Any]:
     return {} if output is None else output.model_dump(mode="json")
 
@@ -596,6 +614,7 @@ def ingest(
 
     outputs = result.outputs
     run.agreements = _dump(outputs.get("agreements")).get("agreements", [])
+    run.forecast = _forecast_rows(outputs)
     records = (
         [r.model_dump(mode="json") for r in results.records.get("deductions", [])]
         if results

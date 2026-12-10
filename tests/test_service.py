@@ -120,7 +120,7 @@ def test_repeated_wrong_passwords_are_throttled(world: dict[str, Any]) -> None:
 
 def test_the_flow_is_read_from_the_use_case(world: dict[str, Any]) -> None:
     flow = ok(world["analyst"].get("/api/flow"))
-    assert len(flow["steps"]) == 19
+    assert len(flow["steps"]) == 20
     assert [s["id"] for s in flow["stages"]] == [
         "load", "read", "match", "check", "file", "track",
     ]  # fmt: skip
@@ -160,7 +160,7 @@ def test_the_business_flow(world: dict[str, Any]) -> None:
     assert not (world["base"] / "outbox").exists()
     assert ok(analyst.get(f"/api/cases?dataset_id={ids['out']}"))["total"] == 0
     detail = ok(analyst.get(f"/api/runs/{test['id']}"))
-    assert len(detail["steps"]) == 19
+    assert len(detail["steps"]) == 20
 
     start(analyst, ids["second"], "test")
     ok(admin.put("/api/usecase", json={"owner": "Finance", "setup_done": True}))

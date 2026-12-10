@@ -337,6 +337,7 @@ Output fields of one step become input fields of the next; names are exact. `use
 | 15 | `file_disputes` (`file`) | `clean.deductions`, `raw.dispute_history` if present | `records`, `agreements` | `filed: list[FiledDispute]`, `queued: int`, `already_handled: int` | outbox only |
 | 16 | `record_dispute_rollback` (`rollback`) | none | `filed` | `rollback: list[RollbackRow]` | outbox only |
 | 17 | `record_dispute_outcomes` (`outcomes`) | `meta` | `records`, `filed` | `ledger: list[LedgerRow]`, `summary: str` (the runner prints the last step's `summary` at the end of `make demo`) | `kpi.dispute_ledger`; ledger file in the outbox |
+| 18 | `forecast_recovery` (`forecast`) | `clean.deductions`, `kpi.agreement_month_compliance` | `records: $cap.records`, `agreements` | `forecasts: list[Forecast]` (held cases only: likely amount, range, confidence, likely reason, why, next step), `held`, `likely_total`, `expected_total` | none |
 
 Notes on the wiring:
 

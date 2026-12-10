@@ -85,6 +85,7 @@ class Context:
 
     def __init__(self, db: Session, config: Config, use_case_id: int | None) -> None:
         self.db = db
+        self.use_case_id = use_case_id
         app = app_config(db)
         self.dataset = (
             db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
@@ -830,6 +831,158 @@ def sales_detail(ctx: Context, key: str) -> Row | None:
     }
 
 
+# --- the recovery forecast ------------------------------------------------------------
+
+LIKELY = {
+    "duplicate": "Duplicate deduction",
+    "outside_dates": "Outside the agreement dates",
+    "wrong_stores": "Stores not in the agreement",
+    "below_compliance": "Below the compliance threshold",
+    "over_fee": "More than the monthly fee",
+    "no_agreement": "No agreement found",
+    "nothing_to_recover": "Nothing to recover",
+}
+NO_FORECAST = (
+    "The latest run did not include the recovery forecast step. Run the Recovery forecast "
+    "canvas (a test run is enough) to fill this report."
+)
+
+
+def _forecast_run(ctx: Context) -> Run | None:
+    """The newest good run that took the forecast step. A use case has several canvases, and the
+    newest run may be one of another subject area's that never reached it."""
+    if ctx.dataset is None:
+        return None
+    runs = ctx.db.scalars(
+        select(Run)
+        .where(
+            Run.dataset_id == ctx.dataset.id,
+            Run.use_case_id == ctx.use_case_id,
+            Run.status == "ok",
+            Run.mode != "step",
+        )
+        .order_by(Run.id.desc())
+        .limit(50)
+    )
+    return next(
+        (r for r in runs if "forecast" in (r.progress or {}).get("plan", [])), None
+    )
+
+
+def forecast(ctx: Context) -> Row:
+    ctx.run = _forecast_run(ctx) or ctx.run
+    held = list(ctx.run.forecast or []) if ctx.run else []
+    held.sort(key=lambda fc: -float(fc["expected_amount"]))
+    by_reason: dict[str, list[Row]] = defaultdict(list)
+    for fc in held:
+        by_reason[fc["likely_reason"]].append(fc)
+    reasons: list[Row] = [
+        {
+            "reason": LIKELY.get(code, words(code)),
+            "cases": len(items),
+            "likely": sum(i["likely_amount"] for i in items),
+            "expected": sum(i["expected_amount"] for i in items),
+        }
+        for code, items in sorted(
+            by_reason.items(), key=lambda g: -sum(i["expected_amount"] for i in g[1])
+        )
+    ]
+    sure: dict[str, float] = defaultdict(float)
+    for fc in held:
+        sure[fc["confidence"]] += float(fc["expected_amount"])
+    rows: list[Row] = [
+        {
+            "_key": fc["deduction_id"],
+            "deduction": fc["deduction_id"],
+            "retailer": ctx.retailer(fc["retailer_id"]),
+            "month": fc["month"],
+            "why_held": _held(fc["exception"] or ""),
+            "likely_reason": LIKELY.get(
+                fc["likely_reason"], words(fc["likely_reason"])
+            ),
+            "expected": fc["expected_amount"],
+            "range": (
+                inr(fc["range_high"])
+                if fc["range_low"] == fc["range_high"]
+                else f"{inr(fc['range_low'])} to {inr(fc['range_high'])}"
+            ),
+            "high": fc["range_high"],
+            "confidence": fc["confidence"].capitalize(),
+            "explanation": fc["why"],
+        }
+        for fc in held
+    ]
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Held cases", len(rows)),
+            stat("Expected recovery", sum(r["expected"] for r in rows), "money"),
+            stat("Highest possible", sum(r["high"] for r in rows), "money"),
+            stat("High confidence", round(sure["high"], 2), "money"),
+        ],
+        sections=[
+            section(
+                "reasons",
+                "Where the money is likely to come from",
+                [
+                    col("reason", "Likely reason"),
+                    col("cases", "Cases", "int"),
+                    col("likely", "Found by the rules", "money"),
+                    col("expected", "Expected", "money"),
+                ],
+                reasons,
+            ),
+            section(
+                "cases",
+                "Held cases, largest expected recovery first",
+                [
+                    col("deduction", "Deduction"),
+                    col("retailer", "Retailer"),
+                    col("month", "Month"),
+                    col("why_held", "Held because"),
+                    col("likely_reason", "Likely reason"),
+                    col("expected", "Expected", "money"),
+                    col("range", "Range"),
+                    col("confidence", "Confidence"),
+                    col("explanation", "Why"),
+                ],
+                rows,
+                "Expected is the high end of the range, weighted by how sure the rules are. "
+                "Open a case for its evidence and next step. The weights are assumptions until "
+                "they are set from dispute outcomes.",
+            ),
+        ]
+        if rows
+        else [],
+        note="A forecast, not a finding: a person decides every one of these cases.",
+        empty="" if rows or ctx.run is None else NO_FORECAST,
+    )
+
+
+def forecast_detail(ctx: Context, key: str) -> Row | None:
+    ctx.run = _forecast_run(ctx) or ctx.run
+    for fc in ctx.run.forecast if ctx.run else []:
+        if fc["deduction_id"] == key:
+            return {
+                "title": f"{key}: evidence behind the forecast",
+                "text": f"{fc['why']} Next step: {fc['next_step']}",
+                "columns": [
+                    col("source", "Source"),
+                    col("id", "Id"),
+                    col("quote", "Quote"),
+                ],
+                "rows": [
+                    {
+                        "source": e["source"],
+                        "id": e["id"],
+                        "quote": e.get("quote") or "",
+                    }
+                    for e in fc.get("evidence", [])
+                ],
+            }
+    return None
+
+
 # --- one door -------------------------------------------------------------------------
 
 Build = Callable[[Context], Row]
@@ -841,6 +994,7 @@ REPORTS: dict[str, tuple[Build, Detail]] = {
     "compliance": (compliance, compliance_detail),
     "agreements": (agreements, agreement_detail),
     "sales": (sales, sales_detail),
+    "forecast": (forecast, forecast_detail),
 }
 
 

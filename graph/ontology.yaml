@@ -117,6 +117,11 @@ area_kpis:
     unit: cases
     definition: Cases held for the analyst and not yet decided.
     source: the app's analyst queue
+  recoverable_forecast:
+    name: Expected recovery
+    unit: INR
+    definition: What the cases held for the analyst are expected to recover, each case's best amount weighted by how sure the rules are.
+    source: forecast_recovery
   agreements:
     name: Agreements
     unit: agreements

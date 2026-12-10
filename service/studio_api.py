@@ -102,8 +102,8 @@ def _spec(use_case: UseCase | None, config: Config | None = None) -> dict[str, A
         return {"spec": None, "version": 0}
     spec = {**use_case.spec, "id": use_case.id}
     if config is not None and spec.get("graph"):
-        # A canvas drawn before the self-check step existed is shown with its card
-        spec["graph"] = studio.with_second_opinion(spec["graph"])
+        # A canvas drawn before a step or one of its prerequisites existed is shown with the card
+        spec["graph"] = studio.repaired(config, spec["graph"])
     if config is not None and spec.get("graph") and not spec.get("insightsOffered"):
         # A canvas drawn before the insight steps existed is shown with their cards, once: after
         # its first save a card taken off stays off (the library offers them again)
