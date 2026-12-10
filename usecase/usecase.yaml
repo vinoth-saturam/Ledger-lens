@@ -1,5 +1,5 @@
 # ShelfGuard (Statement 3, CPG). Process Automation: limits and an analyst queue, no approval step.
-# The 18 steps and their wiring are in docs/INTERFACES.md section 5. Step ids are short names
+# The 20 steps (the table numbers them 1 to 18, plus 10b and 12b) and their wiring are in docs/INTERFACES.md section 5. Step ids are short names
 # for each step's output: later steps read them as $<id>.<field>.
 name: shelfguard
 statement: 3
