@@ -36,6 +36,8 @@ import type { AssistantAction } from "@/lib/assistant";
 import type { RunState } from "@/components/studio/StepNode";
 import { needInputText, needsOf, runOrder } from "@/lib/flow";
 import { useFlow } from "@/lib/useFlow";
+import { useKnowledge, useKnowledgeLoader, type SubjectRef } from "@/lib/knowledge/live";
+import type { PageId } from "@/lib/knowledge/search";
 import { ScopeContext, kpisOf, scopeOf, templateGraph } from "@/lib/intake";
 import { flush, setSpec, useUseCase, type Spec } from "@/lib/spec";
 import { businessAreas, type Template } from "@/data/taxonomy";
@@ -302,10 +304,27 @@ function Studio({ spec }: { spec: Spec }) {
         if (blockersOf(flow.graph, useCase.owner, spec).length) return false;
         goLive();
         return true;
+      case "goto":
+        if (a.page === "design" || a.page === "report" || a.page === "runs" || a.page === "manage") setMode(a.page);
+        else if (a.page === "overview") onRail("optimization");
+        else if (a.page === "onboarding") return false;
+        else setPlace(a.page);
+        return true;
     }
   };
 
-  const onCanvas = mode === "design" && place === "optimization";
+  // The Overview is a page of its own, with no canvas beside it: the Assistant docks like it does on Report
+  const onCanvas = mode === "design" && place === "optimization" && !overview;
+  /** The exact page the person is on: what the Assistant reads to give suggestions that fit it */
+  const where: PageId = place === "deployments" || place === "monitor" || place === "kpis" || place === "configure" ? place : overview ? "overview" : mode;
+  const subjectRef: SubjectRef | null = (() => {
+    const business = businessAreas.find((a) => a.id === spec.area);
+    const s = business?.subjectAreas.find((x) => x.id === spec.subjects[0]);
+    return s ? { id: s.id, name: s.name, areaName: business?.name ?? "", areaKey: `${spec.area}/${s.id}`, custom: s.custom, problem: s.problem, tables: s.goldTables } : null;
+  })();
+  // What the Assistant has read stays current while it is open: the KPIs and their values, the reports, the runs
+  useKnowledgeLoader(assistantOpen, { where, useCase: spec.id ?? null, subject: subjectRef, spec, graph: flow.graph });
+  const knowledge = useKnowledge();
   /** The Assistant, on every page. One conversation: it keeps its answers as you move between Design, Report, Runs
    *  and Manage. On the canvas it reads the selected step too */
   const assistant = assistantOpen && (
@@ -315,7 +334,10 @@ function Studio({ spec }: { spec: Spec }) {
         title: useCase.title,
         owner: useCase.owner,
         selected: onCanvas ? selectedNode : null,
-        page: mode,
+        page: onCanvas || where === "report" || where === "runs" || where === "manage" ? mode : undefined,
+        where,
+        subject: subjectRef,
+        knowledge,
         live,
         blockers: blockersOf(flow.graph, useCase.owner, spec).map((b) => b.text.replace(/^Spec: /, "the spec: ")),
         writes: scope.kind.changesSystem,

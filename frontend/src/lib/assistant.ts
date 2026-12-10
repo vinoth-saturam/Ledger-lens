@@ -7,6 +7,9 @@
  * button: the Assistant never changes anything by itself.
  */
 import { blockTypes, kpis as registryKpis, outputExamples, type FieldDef } from "@/data/studio-mock";
+import { groundedAnswer, isKnowledgeQuestion, livePoints, pageSuggestions, placeTour, type Source } from "@/lib/knowledge/answer";
+import type { Knowledge, SubjectRef } from "@/lib/knowledge/live";
+import type { PageId } from "@/lib/knowledge/search";
 import { defOf, isStep, kindLabel, needInputText, needsOf, runOrder, stageIndexOf, stageNames, summaryOf, type ConfigValue, type FlowNode, type Graph } from "@/lib/flow";
 
 /* ---------- What an answer is made of ---------- */
@@ -23,7 +26,9 @@ export type AssistantAction =
   | { type: "select"; step: string; label: string }
   | { type: "validate"; label: string }
   | { type: "simulate"; label: string }
-  | { type: "golive"; label: string };
+  | { type: "golive"; label: string }
+  /** Open a page of the Studio (Report, KPIs, Manage…) */
+  | { type: "goto"; page: PageId; label: string };
 
 /** Something the Assistant looked at to answer, shown as a tool call */
 export type Inspection = { name: string; summary: string; args?: unknown; result?: unknown };
@@ -41,6 +46,8 @@ export type Reply<A = AssistantAction> = {
   checks: Inspection[];
   /** Questions that make sense next */
   followUps: string[];
+  /** The documents a grounded answer was made from: shown under it, so the person can see where it came from */
+  sources?: Source[];
 };
 
 export type AssistantContext = {
@@ -58,7 +65,16 @@ export type AssistantContext = {
   writes?: boolean;
   /** The KPIs this use case reports on (src/lib/intake.ts kpisOf) */
   kpis?: { id: string; title: string }[];
+  /** The exact page, including the rail's places: Overview, Deployments, Monitor, KPIs, Configure */
+  where?: PageId;
+  /** The Subject Area on screen */
+  subject?: SubjectRef | null;
+  /** What the Assistant has read: guides, KPIs and their values, reports, runs (src/lib/knowledge) */
+  knowledge?: Knowledge;
 };
+
+const knowledgeOf = (ctx: AssistantContext) => (ctx.knowledge ? { where: ctx.where ?? ctx.page ?? "design", subject: ctx.subject ?? null, knowledge: ctx.knowledge } : null);
+const PLACES: PageId[] = ["overview", "deployments", "monitor", "kpis", "configure"];
 
 /* ---------- Reading the question ---------- */
 
@@ -273,6 +289,11 @@ export const capabilities = [
 
 /** Questions to offer next, from where the flow stands */
 export function suggestionsFor(ctx: AssistantContext): string[] {
+  const kc = knowledgeOf(ctx);
+  const where = ctx.where ?? ctx.page ?? "design";
+  const fromPage = kc ? pageSuggestions(where, kc) : [];
+  // Off the canvas, the rail's places have no flow to ask about: what the page holds is all there is
+  if (PLACES.includes(where)) return [...fromPage, "What's on this page?"].slice(0, 5);
   const out: string[] = [];
   const s = ctx.selected;
   if (s) {
@@ -286,7 +307,10 @@ export function suggestionsFor(ctx: AssistantContext): string[] {
   // Off the canvas, what the page is about comes first: Runs is about running it, Manage about going live
   const first = ctx.page === "runs" ? ["Start a test run"] : ctx.page === "manage" ? [ctx.live ? "What's live?" : "Is it ready to go live?"] : ctx.page === "report" ? ["Explain this flow"] : [];
   // And on every page, what the page itself is for
-  return [...[...new Set([...first, ...out])].slice(0, 4), "What's on this page?"];
+  const flow = [...new Set([...first, ...out])];
+  // The page's own questions (its KPIs, its run) come first on Report; elsewhere one of them joins the flow's
+  const mixed = where === "report" ? [...fromPage.slice(0, 3), ...flow] : [...flow.slice(0, 3), ...fromPage.slice(0, 1)];
+  return [...new Set(mixed)].slice(0, 4).concat("What's on this page?");
 }
 
 export function answer(question: string, ctx: AssistantContext): Reply {
@@ -314,7 +338,20 @@ export function answer(question: string, ctx: AssistantContext): Reply {
   // A bare "what is this?" with a step selected is about the step
   if (otherPage || (PAGE_QUESTION.test(q) && !(ctx.selected && /^what('s| is) this\??$/.test(q)))) {
     const page: Page = otherPage === "canvas" ? "design" : otherPage === "run" ? "runs" : ((otherPage as Page | undefined) ?? ctx.page ?? "design");
-    return pageTour(page, ctx, flowCheck);
+    const here = knowledgeOf(ctx);
+    // A place on the rail has no flow to tour: say what it is for and what it holds now
+    if (here && !otherPage && ctx.where && PLACES.includes(ctx.where)) return placeTour(ctx.where, here);
+    const tour = pageTour(page, ctx, flowCheck);
+    // The tour of a flow page also says what the page holds right now
+    return here ? { ...tour, points: [...(tour.points ?? []), ...livePoints(page, { ...here, where: page })] } : tour;
+  }
+
+  /* What the Assistant has read: KPIs and their values, reports, runs, and how to do things here. A step named in the
+     question means it is about the flow, so those stay with the rules below */
+  const kc = knowledgeOf(ctx);
+  if (kc && !target && isKnowledgeQuestion(q, kc.knowledge)) {
+    const found = groundedAnswer(raw, kc);
+    if (found) return found;
   }
 
   /* Help */
@@ -695,7 +732,11 @@ export function answer(question: string, ctx: AssistantContext): Reply {
     });
   }
 
-  /* Didn't land */
+  /* Didn't land: the guides and the data may still have it */
+  if (kc) {
+    const found = groundedAnswer(raw, kc);
+    if (found) return found;
+  }
   return reply({
     intent: "unknown",
     text: "I'm not sure what you're asking. I can explain the flow or a step, find what's missing and propose fixes, or change settings. Try one of these:",

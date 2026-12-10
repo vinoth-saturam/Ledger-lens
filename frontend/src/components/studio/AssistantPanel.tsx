@@ -18,7 +18,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { TextArea } from "@/components/ui/text-area";
 import { ThinkingLoader } from "@/components/ui/thinking-loader";
 import { ToolCallCard, ToolCallGroup } from "@/components/ui/tool-call-card";
-import { answer, capabilities, suggestionsFor, type AssistantAction, type AssistantContext, type Reply } from "@/lib/assistant";
+import { answer, suggestionsFor, type AssistantAction, type AssistantContext, type Reply } from "@/lib/assistant";
+import { gotoAction, askModel, type Asked, type Turn } from "@/lib/knowledge/ask";
+import { Markdown } from "./Markdown";
+import { pageStarters } from "@/lib/knowledge/answer";
+import { pageSnapshot } from "@/lib/knowledge/snapshot";
+import { PAGE_NAME } from "@/lib/knowledge/guides";
+import { kpiState, NONE } from "@/lib/knowledge/live";
 import { CheckIcon, SparklesIcon, XIcon } from "@/lib/icons";
 import { Icon } from "./Icon";
 import { PanelHead } from "./PropertiesPanel";
@@ -40,26 +46,54 @@ export type AssistantEngine<A extends { label: string }> = {
   sameChoice?: (a: A, b: A) => boolean;
   /** Shown once a change is applied */
   appliedNote: string;
+  /** Actions that take you somewhere rather than change something: they stay available and are not "applied" */
+  navigates?: (a: A) => boolean;
+  /** The configured model's answer, written from the page and the documents. Absent: only the rules and guides answer.
+   *  `local` is what they answered; it stays if this returns a reason instead */
+  ask?: (question: string, history: Turn[], local: Reply<A>) => Promise<Asked<A>>;
 };
+
+/** Questions the rules answer completely by themselves: no model call for them */
+const LOCAL_ONLY = new Set(["greeting", "thanks", "empty", "help"]);
 
 /** The engine for a use case's flow: it reads the steps, the selected one and the page it's open on */
 export function flowEngine(context: AssistantContext): AssistantEngine<AssistantAction> {
+  const where = context.where ?? context.page ?? "design";
+  const kn = context.knowledge;
+  const approved = kn?.kpis.filter((k) => k.status === "approved") ?? [];
+  const computed = approved.filter((k) => ["computed", "stale"].includes(kpiState(k, kn?.runId ?? null))).length;
+  const proposed = kn?.kpis.filter((k) => k.status === "proposed").length ?? 0;
   return {
     answer: (q) => answer(q, context),
     suggestions: suggestionsFor(context),
-    intro: `Ask anything about “${context.title}” in your own words: what it does, what's missing, or to change something. I check the flow as it is now and suggest changes you apply with one click.`,
-    starters: ["What's on this page?", ...capabilities.slice(0, 5)],
+    intro: `You are on ${PAGE_NAME[where]}${context.subject ? `, looking at ${context.subject.name}` : ""}. I have read this page, the product guides and what this installation holds now (KPIs and their values, reports, the latest run), so ask in your own words: what to do here, what a number means, or what to do next. I show which documents each answer came from.`,
+    starters: ["What's on this page?", ...pageStarters(where)].slice(0, 5),
     badges: (
       <>
-        <Badge tone="purple">Reads the flow</Badge>
+        <Badge tone="purple">{where === "design" || where === "manage" || where === "runs" ? "Reads the flow and the guides" : "Reads the page and the guides"}</Badge>
+        {where !== "design" && <Badge>{`On: ${PAGE_NAME[where]}`}</Badge>}
+        {context.subject && <Badge>{`Subject Area: ${context.subject.name}`}</Badge>}
+        {kn && kn.loadedAt > 0 && kn.kpis.length > 0 && <Badge tone="info" dot>{`${approved.length} approved KPI${approved.length === 1 ? "" : "s"}${approved.length ? `, ${computed} with a value` : ""}${proposed ? `, ${proposed} suggested` : ""}`}</Badge>}
         {context.selected && <Badge dot>{`About: ${context.selected.title}`}</Badge>}
-        {context.page && context.page !== "design" && <Badge>{`On: ${context.page[0].toUpperCase()}${context.page.slice(1)}`}</Badge>}
       </>
     ),
-    placeholder: "Ask anything, e.g. “send it to finance@acme.com”",
+    placeholder: where === "report" || where === "kpis" ? "Ask, e.g. “which KPIs are approved and what are their values?”" : "Ask anything, e.g. “how do I add a Subject Area?”",
     stepTitle: (id) => context.graph.nodes.find((n) => n.id === id)?.title,
     sameChoice: (a, b) => a.type === "setConfig" && b.type === "setConfig" && a.step === b.step && a.key === b.key,
     appliedNote: "Applied. ⌘Z undoes it.",
+    navigates: (a) => a.type === "goto",
+    ask: (question, history, local) =>
+      askModel<AssistantAction>({
+        question,
+        where,
+        title: context.title,
+        subject: context.subject?.name ?? "",
+        snapshot: pageSnapshot(context),
+        knowledge: kn ?? NONE,
+        history,
+        local,
+        goto: gotoAction,
+      }),
   };
 }
 
@@ -74,6 +108,10 @@ export type Message<A = AssistantAction> = {
   took: number;
   /** Which of its actions were applied, by index */
   applied: number[];
+  /** The model is writing the answer; `reply` is the rules' and guides' answer meanwhile */
+  pending?: boolean;
+  /** Who wrote the answer: the model, or the rules and guides (and why not the model) */
+  via?: { model: string } | { why: string };
 };
 
 const things = (n: number) => (n === 1 ? "1 thing" : `${n} things`);
@@ -93,18 +131,18 @@ export function AssistantPanel<A extends { label: string } = AssistantAction>({ 
   const latest = useRef(messages);
   latest.current = messages;
   const now = Date.now();
-  const thinking = messages.some((m) => m.readyAt > now);
+  const thinking = messages.some((m) => m.pending || m.readyAt > now);
 
   // Re-render when the next answer is due. The timing lives in the message, so it survives closing the panel
   useEffect(() => {
-    const due = messages.filter((m) => m.readyAt > Date.now()).map((m) => m.readyAt);
+    const due = messages.filter((m) => !m.pending && m.readyAt > Date.now()).map((m) => m.readyAt);
     if (!due.length) return;
     const t = window.setTimeout(() => tick((n) => n + 1), Math.min(...due) - Date.now() + 20);
     return () => window.clearTimeout(t);
   });
 
   // The newest message scrolls into view, and again when its answer arrives
-  const lastReady = messages.length > 0 && messages[messages.length - 1].readyAt <= now;
+  const lastReady = messages.length > 0 && !messages[messages.length - 1].pending && messages[messages.length - 1].readyAt <= now;
   useEffect(() => {
     if (messages.length) end.current?.scrollIntoView({ block: "nearest" });
   }, [messages.length, lastReady]);
@@ -115,8 +153,25 @@ export function AssistantPanel<A extends { label: string } = AssistantAction>({ 
     const reply = engine.answer(question);
     // It "thinks" a little longer when it checked more
     const took = Math.min(2400, 700 + reply.checks.length * 320);
-    onMessages([...messages, { id: (messages.at(-1)?.id ?? 0) + 1, question, reply, readyAt: Date.now() + took, took, applied: [] }]);
+    const id = (messages.at(-1)?.id ?? 0) + 1;
+    // The model writes the answer unless the rules already settled it (a change to apply, a greeting)
+    const useModel = !!engine.ask && !LOCAL_ONLY.has(reply.intent) && !reply.actions.some((a) => !engine.navigates?.(a));
+    const started = Date.now();
+    onMessages([...messages, { id, question, reply, readyAt: started + took, took, applied: [], pending: useModel }]);
     setText("");
+    if (!useModel || !engine.ask) return;
+    const history: Turn[] = messages.filter((m) => !m.pending).slice(-4).map((m) => ({ q: m.question, a: m.reply.text }));
+    const done = (found: Asked<A>) =>
+      onMessages(
+        latest.current.map((m) =>
+          m.id !== id
+            ? m
+            : "reply" in found
+              ? { ...m, reply: found.reply, pending: false, via: { model: found.model }, took: Date.now() - started, readyAt: Date.now(), applied: [] }
+              : { ...m, pending: false, via: { why: found.reason }, readyAt: Math.max(m.readyAt, Date.now()) },
+        ),
+      );
+    engine.ask(question, history, reply).then(done, () => done({ reason: "the model could not be reached" }));
   };
 
   const apply = (m: Message<A>, i: number) => {
@@ -154,7 +209,7 @@ export function AssistantPanel<A extends { label: string } = AssistantAction>({ 
           )}
           <ol className="assistant__log">
             {messages.map((m) => {
-              const ready = m.readyAt <= now;
+              const ready = !m.pending && m.readyAt <= now;
               const r = m.reply;
               const plain = [r.text, ...(r.points ?? []).map((p) => `• ${p}`)].join("\n");
               const steps = [...new Set(r.steps)].filter(titleOf);
@@ -167,7 +222,7 @@ export function AssistantPanel<A extends { label: string } = AssistantAction>({ 
                       <ThinkingLoader
                         size="sm"
                         variant="plain"
-                        phases={["Reading the flow", r.checks.length > 1 ? `Checking ${things(r.checks.length)}` : "Checking the flow", "Writing the answer"]}
+                        phases={m.pending ? ["Reading the page", "Searching the guides, the docs and live data", "Writing the answer"] : r.sources?.length ? ["Reading the page", "Searching the guides and live data", "Writing the answer"] : ["Reading the flow", r.checks.length > 1 ? `Checking ${things(r.checks.length)}` : "Checking the flow", "Writing the answer"]}
                         interval={Math.max(240, Math.round(m.took / 3))}
                       />
                     )}
@@ -180,18 +235,33 @@ export function AssistantPanel<A extends { label: string } = AssistantAction>({ 
                             ))}
                           </ToolCallGroup>
                         )}
-                        <p className="assistant__answer">{r.text}</p>
+                        <div className="assistant__answer">
+                          <Markdown text={r.text} />
+                        </div>
                         {r.points && r.points.length > 0 && (
                           <ul className="assistant__points">
                             {r.points.map((p, i) => (
-                              <li key={i}>{p}</li>
+                              <li key={i}>
+                                <Markdown text={p} />
+                              </li>
                             ))}
                           </ul>
+                        )}
+                        {r.sources && r.sources.length > 0 && (
+                          <p className="muted small assistant__sources" aria-label="Sources">
+                            {`Based on: ${r.sources.map((x) => `${x.title}${x.asOf ? ` (${x.asOf})` : ""}`).join(" · ")}`}
+                          </p>
+                        )}
+                        {m.via && (
+                          <p className="muted small assistant__sources" aria-label="Who answered">
+                            {"model" in m.via ? `Written by ${m.via.model} from the page, your data and the project documents. Check figures against the page.` : `Answered from the guides and your data. ${m.via.why[0].toUpperCase()}${m.via.why.slice(1)}.`}
+                          </p>
                         )}
                         {r.actions.length > 0 && (
                           <div className="assistant__apply" role="group" aria-label="Suggested changes">
                             {r.actions.map((a, i) => {
-                              const done = m.applied.includes(i);
+                              const goes = !!engine.navigates?.(a);
+                              const done = !goes && m.applied.includes(i);
                               const settled = !done && m.applied.some((j) => engine.sameChoice?.(r.actions[j], a));
                               return (
                                 <Button
@@ -208,7 +278,7 @@ export function AssistantPanel<A extends { label: string } = AssistantAction>({ 
                             })}
                           </div>
                         )}
-                        {m.applied.length > 0 && <p className="muted small assistant__note">{engine.appliedNote}</p>}
+                        {m.applied.some((i) => !engine.navigates?.(r.actions[i])) && <p className="muted small assistant__note">{engine.appliedNote}</p>}
                         {steps.length > 0 && onShowStep && (
                           <div className="assistant__links">
                             {steps.map((id) => (

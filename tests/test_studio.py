@@ -25,13 +25,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import delete, select, text  # noqa: E402
 
 from contract.model import FakeModel, ModelError  # noqa: E402
-from service import canvas_flow, notify, reports, studio, studio_api  # noqa: E402
+from service import canvas_flow, notify, reports, security, studio, studio_api  # noqa: E402
 from service.config import ROOT, Config, Email, from_env  # noqa: E402
 from service.db import make_engine, make_sessions  # noqa: E402
 from service.main import create_app  # noqa: E402
 from service.manage import alembic_config, create_user, migrate  # noqa: E402
 from service.models import (  # noqa: E402
     OPEN_CASE_STATUSES,
+    AuditEntry,
     Case,
     Dispute,
     Run,
@@ -1525,3 +1526,82 @@ def test_deleting_a_custom_subject_removes_its_saved_canvas_references(
     area = next(a for a in ok(admin.get("/api/studio/workspace"))["catalog"]["areas"]
                 if a["id"] == "commercial-finance")
     assert key not in {s["id"] for s in area["subjects"]}
+
+
+def ask(
+    world: dict[str, Any],
+    who: str = "admin",
+    question: str = "Which KPIs are approved?",
+) -> Any:
+    body = {
+        "question": question,
+        "page": {
+            "where": "kpis",
+            "title": "ShelfGuard",
+            "subject": "Dispute recovery",
+            "snapshot": "Page: KPIs.",
+        },
+        "evidence": [
+            {
+                "title": "KPI availability",
+                "kind": "kpi",
+                "text": "2 approved, 1 suggested.",
+            }
+        ],
+        "history": [{"q": "hello", "a": "Hi"}],
+    }
+    return world[who].post("/api/studio/assistant/ask", json=body)
+
+
+def test_the_assistant_is_answered_by_the_model_from_the_page(
+    world: dict[str, Any],
+) -> None:
+    reply = {
+        "answer": "Two KPIs are approved.",
+        "points": [],
+        "follow_ups": [],
+        "used": [1],
+        "enough_context": True,
+    }
+    model = FakeModel([json.dumps(reply)])
+    world["app"].state.make_model = lambda: model
+    got = ok(
+        ask(world, who="account_manager")
+    )  # reading and explaining: every role may ask
+    assert got["source"] == "model" and got["answer"] == "Two KPIs are approved."
+    assert got["sources"] == [{"title": "KPI availability", "kind": "kpi", "asOf": ""}]
+    assert "Page: KPIs." in model.seen[0][-1].content
+    with world["app"].state.sessions() as db:
+        entry = db.scalars(
+            select(AuditEntry)
+            .where(AuditEntry.action == "assistant.asked")
+            .order_by(AuditEntry.id.desc())
+        ).first()
+    assert entry is not None and "Which KPIs" not in json.dumps(
+        entry.detail
+    )  # the question is not logged
+
+
+def test_the_assistant_without_a_usable_model_says_why(world: dict[str, Any]) -> None:
+    world["app"].state.make_model = lambda: None
+    assert ok(ask(world)) == {"source": "none", "reason": "no model is configured"}
+
+    def broken() -> Any:
+        raise ModelError("no key")
+
+    world["app"].state.make_model = broken
+    assert ok(ask(world))["reason"] == "the model could not be reached"
+    assert (
+        world["admin"]
+        .post("/api/studio/assistant/ask", json={"question": ""})
+        .status_code
+        == 422
+    )
+
+
+def test_the_assistant_is_throttled(world: dict[str, Any]) -> None:
+    world["app"].state.make_model = lambda: None
+    world["app"].state.assistant = security.Throttle(2, 300)
+    assert ok(ask(world))["reason"] == "no model is configured"
+    assert ok(ask(world))["reason"] == "no model is configured"
+    assert ok(ask(world))["reason"] == "too many questions in a few minutes"

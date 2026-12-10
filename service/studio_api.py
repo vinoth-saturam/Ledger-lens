@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from contract.model import ModelError
 from service import (
+    assistant,
     audit,
     canvas_flow,
     catalog,
@@ -164,6 +165,33 @@ def draft_use_case(body: DraftRequest, request: Request, user: Me) -> dict[str, 
         audit.record(
             db, user.id, "usecase.drafted", "usecase", 1,
             model=result.pop("model"), cost_usd=result.pop("cost_usd"),
+        )  # fmt: skip
+    return {"source": "model", **result}
+
+
+@router.post("/assistant/ask")
+def assistant_ask(
+    body: assistant.AskRequest, request: Request, user: Me
+) -> dict[str, Any]:
+    """The Assistant's answer, written by the model from the page and the documents it is given.
+    With no usable model the reply says why, and the screen answers from its own guides instead.
+    Any signed-in role may ask: it reads and explains, and changes nothing."""
+    throttle = request.app.state.assistant
+    if throttle.blocked(str(user.id)):
+        return {"source": "none", "reason": "too many questions in a few minutes"}
+    throttle.failed(str(user.id))  # every call counts, to bound the spend
+    try:
+        model = request.app.state.make_model()
+        if model is None:
+            return {"source": "none", "reason": "no model is configured"}
+        result = assistant.ask(model, body)
+    except ModelError as exc:
+        logger.warning("assistant failed: %s", exc)
+        return {"source": "none", "reason": "the model could not be reached"}
+    with request.app.state.sessions.begin() as db:
+        audit.record(
+            db, user.id, "assistant.asked", "assistant", 1,
+            model=result["model"], cost_usd=result["cost_usd"], page=body.page.where,
         )  # fmt: skip
     return {"source": "model", **result}
 

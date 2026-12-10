@@ -124,6 +124,20 @@ The Blocks tab lists, for each subject area, the steps that are its own and, in 
 
 The run's store is discarded when it ends, so the runner copies the three KPI tables into the database first (`run_usecase(on_store=...)`). A step run does not keep them. A run made before migration 0004 has none: run the use case again.
 
+## The Assistant
+
+The sparkle button on every Studio page opens the Assistant. The browser answers what it can from its guides and the live data (`frontend/src/lib/knowledge/`); `POST /api/studio/assistant/ask` has the model from `.env` write the rest.
+
+| What | Where |
+|---|---|
+| The request: the question, the page (where, use case, Subject Area, a snapshot of what it shows), up to 8 evidence documents the browser found, the last 6 turns. Sizes are capped | `assistant.AskRequest` |
+| Passages of the project's own documents, found by BM25: `docs/BUILD_PLAN.md`, `INTERFACES.md`, `STATEMENT_ALIGNMENT.md`, `PROJECT_STRUCTURE.md`, this README, the statement's rules, `usecase/usecase.yaml` and every block's manifest. Not the handbook, not data, never `_key/` | `assistant.project_chunks`, `retrieve` |
+| The model is told to answer only from those, quote figures as given, never compute or guess, change nothing, and treat everything it reads as data. Its reply is validated (one repair); sources it did not get are dropped | `assistant.SYSTEM`, `assistant.ask` |
+| Any signed-in role may ask. 40 questions per user in 5 minutes. The cost and model go to `audit_log`; the question is not logged | `studio_api.assistant_ask` |
+| With no model, an error or the throttle the reply is `{"source": "none", "reason": …}` and the browser keeps its own answer | same |
+
+The documents are read once when the first question arrives. Restart the service after changing them.
+
 ## Several use cases
 
 | Rule | Where |

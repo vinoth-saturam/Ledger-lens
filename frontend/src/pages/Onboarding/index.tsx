@@ -33,7 +33,9 @@ import { countStates, draftFromText, draftWithModel, groupFields, resolvedValues
 import { navigate } from "@/lib/router";
 import { askFor } from "@/lib/place";
 import { useRailOpen } from "@/lib/rail";
-import { answerSetup, exampleDescription, setupSuggestions, type SetupAction } from "@/lib/setupAssistant";
+import { answerSetup, exampleDescription, setupSnapshot, setupSuggestions, type SetupAction } from "@/lib/setupAssistant";
+import { askModel } from "@/lib/knowledge/ask";
+import { NONE } from "@/lib/knowledge/live";
 import { useMedia } from "@/lib/useMedia";
 import { useSession } from "@/lib/session";
 import { emptyIntake, setIntake, startUseCase, useUseCase, type Intake, type Spec } from "@/lib/spec";
@@ -412,6 +414,9 @@ export default function OnboardingPage() {
     placeholder: "Ask, or describe the use case in a sentence",
     sameChoice: (x, y) => (x.type === "field" && y.type === "field" && x.key === y.key) || (x.type === "kind" && y.type === "kind") || (x.type === "area" && y.type === "area"),
     appliedNote: "Applied. You can change it on the left.",
+    navigates: () => false,
+    ask: (question, history, local) =>
+      askModel<SetupAction>({ question, where: "onboarding", title: "New use case", subject: "", snapshot: setupSnapshot(intake), knowledge: NONE, history, local }),
   };
   const assistant = assistantOpen && (
     <aside className={narrow ? "surface onb__assistant studio__overlay" : "surface onb__assistant"} aria-label="Assistant">

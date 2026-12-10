@@ -1,0 +1,475 @@
+/*
+ * What the Assistant knows about the product itself: what each page is for, how to do the things people do here, and
+ * the rules that decide what the system may do. Written by hand and checked against the screens and the service.
+ * (What the data says right now is not here: src/lib/knowledge/live.ts builds that from the service.)
+ *
+ * When a screen or a rule changes, change its guide in the same pull request; each guide names where it lives.
+ */
+import type { Doc, PageId } from "./search";
+
+export const PAGE_NAME: Record<PageId, string> = {
+  design: "Design",
+  report: "Report",
+  runs: "Runs",
+  manage: "Manage",
+  overview: "Overview",
+  deployments: "Deployments",
+  monitor: "Monitor",
+  kpis: "KPIs",
+  configure: "Configure",
+  onboarding: "New use case",
+};
+
+/** What each page is for, in one line, and the questions that fit it before anything else is known */
+export const PAGE_INFO: Record<PageId, { purpose: string; starters: string[] }> = {
+  design: {
+    purpose: "Build the flow: pick a Subject Area, drag blocks onto the canvas, connect them and set each step.",
+    starters: ["How do I add a Subject Area?", "How do I upload my own data?", "How do I test this flow?", "How do I get KPIs for this Subject Area?"],
+  },
+  report: {
+    purpose: "See what the latest run produced for the Subject Area: its approved KPIs with their values, its reports and the cases held for a person.",
+    starters: ["What are the approved KPIs and their values?", "Which KPIs are waiting for approval?", "Why were cases held?", "What does this report show?"],
+  },
+  runs: {
+    purpose: "Every test, sandbox and live run: how it went, what it would file and what it held.",
+    starters: ["What did the latest run do?", "How do I read a run's results?", "What is the difference between a test, sandbox and live run?"],
+  },
+  manage: {
+    purpose: "Move the use case from draft to sandbox to live, see what stops it going live, and pause or switch it off.",
+    starters: ["What stops it going live?", "How do I go live?", "What does the sandbox do?"],
+  },
+  overview: {
+    purpose: "All use cases and their latest figures; open one, or its report, from here.",
+    starters: ["Which use cases are live?", "How do I start another use case?", "What does the Overview show?"],
+  },
+  deployments: {
+    purpose: "Every use case with its stage and last run; open one or start another.",
+    starters: ["Which use cases are live?", "How do I start another use case?", "What are the stages?"],
+  },
+  monitor: {
+    purpose: "Runs of every use case, the emails written or sent, and the audit trail (admins).",
+    starters: ["Did any run fail?", "What does Monitor show?", "Where are the emails written?"],
+  },
+  kpis: {
+    purpose: "The KPIs people approved and the ones suggested, for every Business Area and Subject Area.",
+    starters: ["Which KPIs are approved and what are their values?", "How do I approve a KPI?", "How are KPIs computed?"],
+  },
+  configure: {
+    purpose: "How this installation is set up: datasets, model, email and users.",
+    starters: ["Which dataset is active?", "How do I change the dataset?", "How do I set up email?"],
+  },
+  onboarding: {
+    purpose: "Set up a use case in four steps: pick a kind, define it, pick a Subject Area, compose the flow.",
+    starters: ["How does setup work?", "Which kind fits?", "What's still needed?"],
+  },
+};
+
+const g = (d: Omit<Doc, "kind">): Doc => ({ kind: "guide", ...d });
+
+export const GUIDES: Doc[] = [
+  /* ---- Pages: what each is for ---- */
+  g({
+    id: "page-design",
+    title: "Design page",
+    pages: ["design"],
+    tags: "canvas library blocks flow build page screen",
+    text: "Design is where the flow is built. The left panel has the Library, the middle is the canvas and the right shows the selected step's properties or the Assistant.",
+    points: [
+      "Library tabs: Blocks (drag onto the canvas), Data (the tables of the Subject Area) and Outline (the run order and the spec).",
+      "Canvas: drag from the dot on a step's right edge to connect it to the next. Validate and Test run are on its toolbar; Templates starts from a ready-made flow.",
+      "Step properties: the step's settings (empty means the default), its last run and Run up to this step.",
+    ],
+    follow: ["How do I test this flow?", "How do I add a Subject Area?"],
+  }),
+  g({
+    id: "page-report",
+    title: "Report page",
+    pages: ["report"],
+    tags: "report page screen overview",
+    text: "Report shows what the latest run produced for the Subject Area picked on the canvas. Each Subject Area has its own report; they are never merged.",
+    points: [
+      "Approved KPIs: every KPI a person approved for this Subject Area, with its latest value.",
+      "Client reports: tables with the figures behind each number; open a row to see its evidence. Every table exports to CSV.",
+      "Promotion deductions also has the Overview: figures by week, month or quarter and the held cases to decide.",
+      "A Subject Area you added shows its approved KPIs, KPI suggestions and the latest run's results.",
+    ],
+    follow: ["What are the approved KPIs and their values?", "Why were cases held?"],
+  }),
+  g({
+    id: "page-runs",
+    title: "Runs page",
+    pages: ["runs"],
+    tags: "runs history results page screen",
+    text: "Runs lists every test, sandbox and live run of this use case, each with its steps, what it would file or filed, and what it held.",
+    points: [
+      "Test runs are dry runs on the active dataset; nothing is filed.",
+      "Sandbox runs replay the flow on up to six datasets, still dry runs.",
+      "Live runs are the scheduled runs that file within the limit.",
+      "Results: every deduction of a run with its finding, route, calculation and evidence; open a citation to read it.",
+    ],
+    follow: ["What did the latest run do?", "How do I go live?"],
+  }),
+  g({
+    id: "page-manage",
+    title: "Manage page",
+    pages: ["manage"],
+    tags: "manage lifecycle live sandbox page screen",
+    text: "Manage is where a use case moves from draft to sandbox to live, with its readiness checks, owner, schedule and history.",
+    points: [
+      "Sandbox: dry runs on up to six datasets, nothing filed.",
+      "Go live, Run now, Pause and Switch off are here. A refusal is written to History with the reason.",
+      "Readiness lists what is still missing, and takes you to the step that fixes it.",
+    ],
+    follow: ["What stops it going live?", "How do I go live?"],
+  }),
+  g({
+    id: "page-overview",
+    title: "Overview page",
+    pages: ["overview"],
+    tags: "overview optimization studio use cases figures",
+    text: "The Optimization studio's Overview lists the use cases to switch between, with their latest figures and links to their reports, runs and Manage.",
+    follow: ["Which use cases are live?", "How do I start another use case?"],
+  }),
+  g({
+    id: "page-deployments",
+    title: "Deployments page",
+    pages: ["deployments"],
+    tags: "deployments use cases stage live draft sandbox",
+    text: "Deployments lists every use case with its stage (draft, sandbox or live) and its last run. Open one to work on it, or start another.",
+    follow: ["How do I start another use case?", "What are the stages?"],
+  }),
+  g({
+    id: "page-monitor",
+    title: "Monitor page",
+    pages: ["monitor"],
+    tags: "monitor audit notifications emails failed runs",
+    text: "Monitor shows the last 30 runs of every use case, the last 20 notifications (emails written to the outbox or sent) and, for admins, the last 40 audit entries.",
+    follow: ["Did any run fail?", "Where are the emails written?"],
+  }),
+  g({
+    id: "page-kpis",
+    title: "KPIs page",
+    pages: ["kpis"],
+    tags: "kpis approved suggested summary page screen",
+    text: "KPIs shows the measures people approved and the ones suggested, grouped by Business Area and Subject Area, each with its definition and latest value.",
+    points: ["Approved KPIs are computed on every run after their approval.", "Suggested KPIs wait for a decision on a canvas: select “Propose KPIs”."],
+    follow: ["How do I approve a KPI?", "How are KPIs computed?"],
+  }),
+  g({
+    id: "page-configure",
+    title: "Configure page",
+    pages: ["configure"],
+    tags: "configure settings dataset model email users admin",
+    text: "Configure shows how this installation is set up: the datasets (an admin picks the active one), the data source layers, the model, email set-up and the users.",
+    follow: ["How do I change the dataset?", "How do I set up email?"],
+  }),
+
+  /* ---- How to ---- */
+  g({
+    id: "how-add-subject-area",
+    title: "How to add a Subject Area",
+    pages: ["design"],
+    tags: "create new subject area business area custom own my add edit delete problem tables make",
+    text: "Open the Library on the Design page and choose “Add a Subject Area” after the last Subject Area. Give it a name, say in a sentence what problem it should solve, and list its tables.",
+    points: [
+      "The problem must be at least 10 characters: the KPI suggestions follow it.",
+      "Tables are clean.<table> or kpi.<table> names that exist in the dataset (up to 30).",
+      "You can add it under an existing Business Area or start a new one. You can also start it from another Subject Area's canvas.",
+      "Only Subject Areas you added can be edited or deleted. Deleting one removes its saved canvas from every use case that picked it, and switches a live one off.",
+      "A new Subject Area starts from a small flow (Load the data, KPIs and what they need); drag in any other block.",
+    ],
+    follow: ["How do I get KPIs for this Subject Area?", "How do I test this flow?"],
+  }),
+  g({
+    id: "how-upload-data",
+    title: "How to upload my own data",
+    pages: ["design", "configure"],
+    tags: "upload file dataset csv agreements import own data",
+    text: "Add an Upload file card to the canvas and connect it between the Trigger and “Load the data”. An admin uploads the files; the run then reads that dataset instead of the active one.",
+    points: [
+      "Needed: every CSV that Load the data reads, with its columns, plus meta.json (statement 3, seed, as_of_date, params.auto_file_limit_inr).",
+      "Needed: at least 120 agreement originals in agreements/ named A001.md onward with no gaps, plus any amendments (A001_amend_1.md, numbered from 1).",
+      "Connect only one Upload file card before Load the data. A card elsewhere on the canvas changes nothing.",
+      "The folder is registered as a dataset named import_<id>; it never leaves this machine.",
+    ],
+    follow: ["How do I test this flow?", "Which dataset is active?"],
+  }),
+  g({
+    id: "how-test-run",
+    title: "How to test this flow",
+    pages: ["design", "runs"],
+    tags: "test run validate dry run simulate try check",
+    text: "Use Validate on the canvas toolbar to check every step, then Test run. A test run is a dry run on the active dataset: each card shows its real time, and nothing is filed or written.",
+    points: [
+      "Validate takes you to the first step that still needs input.",
+      "A test run is refused if a pipeline step is off or missing.",
+      "A step's properties have Run up to this step: a dry run that stops there and never counts as a test run.",
+      "A smaller flow (a Subject Area's starter flow) can be tested, but only the full pipeline can go live.",
+    ],
+    goto: [{ page: "runs", label: "Open Runs" }],
+    follow: ["How do I go live?", "What did the latest run do?"],
+  }),
+  g({
+    id: "how-go-live",
+    title: "How to go live",
+    pages: ["manage", "design"],
+    tags: "go live production switch publish pause resume switch off run now schedule stage",
+    text: "Go live from Manage. It needs a complete spec, a Subject Area, every step set up, an owner and an admin. The service runs a dry run first and goes live only if that run is safe.",
+    points: [
+      "Safe means: no valid deduction would be filed and every filing cites its evidence. If not, the live run is refused and History says why.",
+      "Only an admin can go live, pause, resume or switch off. One use case can be live at a time, because the analyst queue, the ledger and the outbox belong to the dataset.",
+      "Only the full pipeline can go live, and only a Process Automation use case.",
+      "Readiness checks: the spec is complete, a Subject Area is picked, every step is set up, something writes or sends the results, held cases have the analyst queue, and the use case has an owner. A passing test run is recommended, not required.",
+      "Run now starts the scheduled run at once; Pause keeps it live but stops the schedule; Switch off returns it to a draft.",
+    ],
+    goto: [{ page: "manage", label: "Open Manage" }],
+    follow: ["What stops it going live?", "What does the sandbox do?"],
+  }),
+  g({
+    id: "how-sandbox",
+    title: "What the sandbox does",
+    pages: ["manage", "runs"],
+    tags: "sandbox dry run datasets stage promote",
+    text: "Promoting to the sandbox replays the use case as dry runs on up to six datasets (or only the uploaded one when an Upload file card is wired). Nothing is sent, written or filed.",
+    follow: ["How do I go live?"],
+  }),
+  g({
+    id: "how-stages",
+    title: "The stages of a use case",
+    pages: ["manage", "deployments", "overview"],
+    tags: "stage draft tested sandbox live paused lifecycle",
+    text: "A use case is a draft you design, tested by a dry run, then promoted to a sandbox on recent data, then live on its schedule. A live one can be paused or switched off back to a draft.",
+    follow: ["How do I go live?"],
+  }),
+  g({
+    id: "how-new-use-case",
+    title: "How to start another use case",
+    pages: ["deployments", "overview", "onboarding"],
+    tags: "new use case create another start setup",
+    text: "Use the New use case action on Deployments or the Overview. A new use case is added beside the others; nothing is replaced. It has its own flow, settings, schedule, stage, history and runs.",
+    points: ["Pick a kind (only Process Automation has blocks behind it today), define it, pick a Subject Area and compose the flow.", "“Draft it” can write the fields from a description."],
+    follow: ["How does setup work?"],
+  }),
+  g({
+    id: "how-approve-kpi",
+    title: "How to approve a KPI",
+    pages: ["kpis", "report", "design"],
+    tags: "approve reject kpi suggest propose decision turn down reopen",
+    text: "KPI suggestions come from the “Propose KPIs” step. Select that card on the canvas, read each suggestion's definition, query and lineage, then Approve or Reject it. Only an admin or a deductions analyst can decide.",
+    points: [
+      "An approved KPI is computed from the next run on, not the run that is already finished.",
+      "A rejected KPI is remembered, so it is not suggested again.",
+      "“Suggest KPIs” runs the pipeline as a dry run up to the KPI proposals and asks the agent again.",
+      "A KPI only measures: it never changes a finding, an amount or a filing.",
+    ],
+    goto: [{ page: "kpis", label: "Open KPIs" }],
+    follow: ["How are KPIs computed?", "Which KPIs are waiting for approval?"],
+  }),
+  g({
+    id: "how-kpi-computed",
+    title: "How KPIs are computed",
+    pages: ["kpis", "report"],
+    tags: "kpi computed value query semantic layer sql lineage proposals agent",
+    text: "The flow builds a semantic layer (what each table means and how they join), then Propose KPIs suggests measures, and a person approves them. Approved KPIs are computed on every later run.",
+    points: [
+      "Rules propose a candidate for every measure of the semantic layer; a capped agent then reads the Subject Area's problem, keeps the useful ones and may add more.",
+      "Code re-runs every query itself and drops any that fails the read-only check or returns no numbers.",
+      "Each approved KPI becomes a table in the KPI layer (kpi.kpi_<id>); kpi.approved_kpis lists them all with their latest value.",
+      "A KPI that is more than one number (by month, by agreement) shows how many groups it has and its first rows.",
+    ],
+    follow: ["How do I approve a KPI?"],
+  }),
+  g({
+    id: "how-get-kpis",
+    title: "How to get KPIs for a Subject Area",
+    pages: ["design", "report", "kpis"],
+    tags: "kpi get no kpis empty none missing suggest",
+    text: "Run the flow so the semantic layer and the KPI suggestions are built for the Subject Area, approve the suggestions you want, then run again to compute them.",
+    points: [
+      "Keep Build the semantic layer, Propose KPIs and Compute approved KPIs on the canvas, after KPIs.",
+      "Choose the Subject Area first: suggestions are made only for the canvas's Business Area and Subject Area.",
+      "After approving, run the flow again; the first run after an approval is the first to compute it.",
+    ],
+    follow: ["How do I approve a KPI?"],
+  }),
+  g({
+    id: "how-read-results",
+    title: "How to read a run's results",
+    pages: ["runs", "report"],
+    tags: "results findings evidence route calculation citation deduction run log",
+    text: "On Runs, open Results for a run: every deduction with its finding, route, calculation and evidence. Open a citation to read the row or agreement line it cites.",
+    follow: ["Why were cases held?"],
+  }),
+  g({
+    id: "how-change-dataset",
+    title: "How to change the dataset",
+    pages: ["configure"],
+    tags: "dataset active change switch data admin",
+    text: "On Configure, an admin picks the active dataset. A test run uses the active dataset; a use case with an Upload file card uses that upload instead.",
+    follow: ["How do I upload my own data?"],
+  }),
+  g({
+    id: "how-email",
+    title: "How email notifications work",
+    pages: ["configure", "design", "monitor"],
+    tags: "email set up setup configure notify notification smtp outbox send recipients",
+    boost: 1.2,
+    text: "On the Trigger step, “Email these people” (up to 10) and “Email them” (every live run, when cases are held, or when a run fails) set who is told. “Send a test email” tries it.",
+    points: [
+      "In the default outbox mode a .eml file is written to outbox/app/notifications/ and nothing is sent. In smtp mode it is also sent, over TLS, only to the allowed addresses.",
+      "The message carries the run's findings as a CSV, never a dispute pack.",
+      "An Email notify card on the canvas replaces the Trigger's email setting.",
+    ],
+    follow: ["Where are the emails written?"],
+  }),
+  g({
+    id: "how-roles",
+    title: "Who can do what",
+    pages: ["configure", "manage", "kpis"],
+    tags: "role permission permitted allowed admin analyst key account manager access who can approve decide",
+    text: "Administrators can do everything, including settings and going live. Deductions analysts can edit the flow's layout, test, run the sandbox, decide held cases and approve KPIs. Key account managers can read everything.",
+  }),
+
+  /* ---- Rules ---- */
+  g({
+    id: "rule-auto-file",
+    title: "When a dispute is filed automatically",
+    pages: ["report", "runs", "manage", "design"],
+    tags: "auto file filing limit auto_file_limit_inr 200000 limit automatic unattended invalid partial valid",
+    text: "A dispute is filed automatically only when the finding is invalid or partial and the disputable amount is at most the filing limit (₹2,00,000 in the made-up data; it comes from the dataset's meta.json, never from the app). Everything else goes to the analyst queue.",
+    points: [
+      "A valid deduction is never filed. This is checked in two places.",
+      "There is no approval step: the limit decides, and the analyst queue is an exception route.",
+      "Every automatic filing cites every matched agreement plus the item that decides the finding.",
+    ],
+    follow: ["Why were cases held?", "What are the finding rules?"],
+  }),
+  g({
+    id: "rule-finding-order",
+    title: "The finding rules",
+    pages: ["report", "runs", "design"],
+    tags: "finding rules order duplicate outside dates wrong stores insufficient evidence below compliance over fee valid no agreement",
+    text: "The first rule that applies decides the finding: no agreement, duplicate, outside dates, wrong stores, insufficient evidence, below compliance, over fee. If none applies the deduction is valid.",
+    points: [
+      "No agreement and insufficient evidence go to the analyst.",
+      "Duplicate, outside dates, wrong stores and below compliance are invalid for the full amount.",
+      "Over fee is partial: the disputable amount is the deduction minus the monthly fee.",
+      "Sales lift is supporting evidence only; it never decides a finding.",
+    ],
+    follow: ["When is a dispute filed automatically?"],
+  }),
+  g({
+    id: "rule-compliance",
+    title: "How store compliance is measured",
+    pages: ["report"],
+    tags: "compliance store visits mechanic display shelf share price cut out of stock rep notes half",
+    text: "A store complies for a month only if more than half its visits show the agreed mechanic and no more than half show out of stock. Exactly half is not more than half, and an empty value never shows the mechanic.",
+    points: [
+      "Display needs display_present, shelf placement needs shelf share at or above the agreed share, price cut needs promo_price_seen.",
+      "Rep notes can turn a true checkbox false (“no end-cap set up”), never the reverse; shelf share is never overridden.",
+      "compliance_rate is complying stores divided by visited stores.",
+    ],
+  }),
+  g({
+    id: "rule-analyst-queue",
+    title: "The analyst queue and held cases",
+    pages: ["report", "runs", "manage"],
+    tags: "queue held cases analyst approve reject ask information accept exception over limit no agreement insufficient evidence undecided",
+    text: "A case is held for the analyst when it is over the filing limit, has no agreement, has too little evidence, or the system could not decide it. Filings within the limit never wait.",
+    points: [
+      "Over the limit, or another held case the rules found invalid or partial: Approve files the dispute, Reject accepts the deduction.",
+      "No agreement or not enough evidence: Ask for information keeps the case waiting, Accept deduction closes it.",
+      "Held cases are decided in the Report.",
+    ],
+    follow: ["When is a dispute filed automatically?"],
+  }),
+  g({
+    id: "rule-forecast",
+    title: "The recovery forecast",
+    pages: ["report"],
+    tags: "forecast recovery likely recover held cases expected",
+    text: "The recovery forecast estimates what each held case is likely to recover and why, so the team can start with the ones worth most. It changes no finding or route.",
+  }),
+
+  /* ---- Reports ---- */
+  g({
+    id: "report-retailers",
+    title: "Retailer scorecard",
+    pages: ["report"],
+    tags: "retailer scorecard promotion deductions",
+    text: "The Retailer scorecard summarises the latest run's findings and the ledger by retailer; open a row to see that retailer's deductions with their calculation.",
+  }),
+  g({
+    id: "report-queue",
+    title: "Analyst queue report",
+    pages: ["report"],
+    tags: "queue analyst open cases report",
+    text: "The Analyst queue report lists the open cases made by live runs; open a row to read the case's evidence and decide it.",
+  }),
+  g({
+    id: "report-ledger",
+    title: "Dispute ledger",
+    pages: ["report"],
+    tags: "ledger disputes filed recovered amount status evidence pack",
+    text: "The Dispute ledger lists the disputes made by live runs and approvals, with amount, status and recovered amount; open a row to read the evidence pack.",
+  }),
+  g({
+    id: "report-agreements",
+    title: "Agreement register",
+    pages: ["report"],
+    tags: "agreement register amendments terms promotions",
+    text: "The Agreement register shows each promotion agreement as consolidated in the latest run. Open a row to see each term, the file that set it and the line. The highest-numbered amendment wins for each term.",
+  }),
+  g({
+    id: "report-compliance",
+    title: "Store compliance report",
+    pages: ["report"],
+    tags: "store compliance report visits rep notes agreement month",
+    text: "Store compliance comes from the agreement-month and store-month compliance tables. Open a row to see each store, its visit ids and any rep note that overrode a tick.",
+  }),
+  g({
+    id: "report-sales",
+    title: "Promotion sales lift",
+    pages: ["report"],
+    tags: "sales lift promotion weekly units",
+    text: "Promotion sales lift compares sales during a promotion with the weeks around it, week by week. It is supporting evidence only and never decides a deduction.",
+  }),
+
+  /* ---- Concepts ---- */
+  g({
+    id: "concept-subject-area",
+    title: "Business Areas and Subject Areas",
+    pages: ["design", "report", "kpis", "overview"],
+    tags: "business area subject area commercial finance key account management promotion deductions dispute recovery agreements store execution sales performance recovery forecast",
+    text: "A Business Area is the function that owns an outcome (Commercial finance, Key account management). A Subject Area is a view of the pipeline for one problem: its tables, steps, KPIs and reports.",
+    points: [
+      "Commercial finance: Promotion deductions (the whole pipeline), Dispute recovery, Recovery forecast.",
+      "Key account management: Promotion agreements, Store execution, Sales performance.",
+      "The Blocks tab lists each Subject Area's own steps and, collapsed, “Needs these steps first”.",
+    ],
+    follow: ["How do I add a Subject Area?"],
+  }),
+  g({
+    id: "concept-layers",
+    title: "Raw, clean and KPI tables",
+    pages: ["design", "kpis", "configure"],
+    tags: "raw clean kpi layer tables warehouse semantic data",
+    text: "Data comes in as raw tables (one per file), is checked and typed into clean tables, and the KPI tables hold the measures computed from them. A semantic layer describes what each table means and how they join.",
+    follow: ["How are KPIs computed?"],
+  }),
+  g({
+    id: "concept-connections",
+    title: "Connections between steps",
+    pages: ["design"],
+    tags: "connect connection edge trigger success failure completion yes no typed port",
+    text: "A step connects after another only if the data it takes is produced there or earlier; other steps are greyed out with the reason. Each connection fires on success (the default), on failure, on completion, or on yes or no after a block that answers a question.",
+    points: ["The saved canvas is what runs: a card not reached from the trigger does not run.", "The Trigger's connections fire on success only."],
+  }),
+  g({
+    id: "concept-agent",
+    title: "What the AI may and may not do",
+    pages: ["design", "runs"],
+    tags: "agent model ai llm guardrail injection unclear cases cap",
+    text: "Rules settle the clear cases. The agent takes only the unclear ones, up to a cap, and only proposes corrected inputs; the rules then run again. No model ever computes an amount. Over the cap, or on a model error, the case goes to the analyst and is never filed automatically.",
+  }),
+];
