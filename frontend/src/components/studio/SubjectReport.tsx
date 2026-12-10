@@ -41,7 +41,7 @@ export function SubjectReport({ subject, useCase }: { subject: ReportSubject; us
             <span className="small">{subject.problem}{subject.tables?.length ? ` Tables: ${subject.tables.join(", ")}.` : ""} {source ? `Latest ${source.mode} run on “${source.dataset}”.` : "Run this canvas to fill its report."}</span>
           </div>
         )}
-        <ApprovedKpis areaKey={subject.areaKey} name={subject.name} showProposals={subject.own} />
+        <ApprovedKpis areaKey={subject.areaKey} name={subject.name} />
         {subject.own && source && (
           <RunResults
             key={source.runId}

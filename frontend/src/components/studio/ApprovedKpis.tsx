@@ -32,7 +32,7 @@ function Rows({ kpi }: { kpi: Kpi }) {
   );
 }
 
-export function ApprovedKpis({ areaKey, name, showProposals = false }: { areaKey: string; name: string; showProposals?: boolean }) {
+export function ApprovedKpis({ areaKey, name }: { areaKey: string; name: string }) {
   const [kpis, setKpis] = useState<Kpi[]>([]);
   const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}`);
   const load = useCallback(() => {
@@ -40,15 +40,10 @@ export function ApprovedKpis({ areaKey, name, showProposals = false }: { areaKey
   }, [areaKey]);
   useEffect(load, [load, stamp]);
   const approved = kpis.filter((k) => k.status === "approved");
-  const waiting = kpis.filter((k) => k.status === "proposed").length;
   const runId = activity().report.source?.runId;
-  const proposals = showProposals ? kpis.filter((k) => k.status === "proposed" && runId && k.proposedRunId === runId) : [];
   return (
-    <>
-    {(approved.length > 0 || proposals.length === 0) && <section className="report__section" aria-label={`Approved KPIs of ${name}`}>
-      <h2 className="report__subhead">
-        Approved KPIs{waiting > 0 && <Badge tone="info">{`${waiting} suggested, not approved yet`}</Badge>}
-      </h2>
+    <section className="report__section" aria-label={`Approved KPIs of ${name}`}>
+      <h2 className="report__subhead">Approved KPIs</h2>
       {approved.length === 0 ? (
         <p className="muted small">No approved KPI from this Subject Area yet. Approve suggestions on the canvas, then run the flow again to compute them.</p>
       ) : (
@@ -64,25 +59,7 @@ export function ApprovedKpis({ areaKey, name, showProposals = false }: { areaKey
           ))}
         </div>
       )}
-    </section>}
-    {showProposals && proposals.length > 0 && (
-      <section className="report__section" aria-label={`KPI suggestions of ${name}`}>
-        <h2 className="report__subhead">KPI suggestions from this run <Badge tone="info">Awaiting approval</Badge></h2>
-        <div className="report__stats">
-          {proposals.map((k) => (
-            <Card key={k.id} className="report__stat">
-              <CardContent className="report__stat-body">
-                <span className="muted small" title={k.definition}>{k.name}</span>
-                <span className="report__stat-value">{withUnit(k.value, k.unit)}</span>
-                <Rows kpi={k} />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-        <p className="muted small">These are proposals from this Subject Area’s latest run. Approve them on the canvas and run again before using them as report KPIs.</p>
-      </section>
-    )}
-    </>
+    </section>
   );
 }
 
