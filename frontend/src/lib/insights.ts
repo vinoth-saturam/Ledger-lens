@@ -102,6 +102,10 @@ export const insightsApi = {
   newArea: (name: string, description: string) => api<{ key: string }>("/insights/areas", "POST", { name, description, user: "" }),
   newSubject: (area: string, name: string, description: string, problem: string, tables: string[]) =>
     api<{ key: string; next: string }>(`/insights/areas/${encodeURIComponent(area)}/subjects${canvasQuery()}`, "POST", { name, description, problem, tables }),
+  editSubject: (area: string, subject: string, name: string, description: string, problem: string, tables: string[]) =>
+    api<{ key: string; name: string; description: string; problem: string; tables: string[] }>(`/insights/areas/${encodeURIComponent(area)}/subjects/${encodeURIComponent(subject)}${canvasQuery()}`, "PATCH", { name, description, problem, tables }),
+  deleteSubject: (area: string, subject: string) =>
+    api<{ deleted: boolean; useCasesUpdated: number[] }>(`/insights/areas/${encodeURIComponent(area)}/subjects/${encodeURIComponent(subject)}`, "DELETE"),
   lineage: (useCase?: number) => api<GraphLineage>(`/insights/graph/lineage${useCase ? `?useCase=${useCase}` : ""}`),
   warehouse: () => api<WarehouseCatalog>(`/insights/warehouse/tables${canvasQuery()}`),
   tablePage: (table: string, offset: number, limit: number) => api<TablePage>(`/insights/warehouse/preview?table=${encodeURIComponent(table)}&offset=${offset}&limit=${limit}${canvasParam()}`),

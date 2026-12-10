@@ -68,8 +68,20 @@ export type Breakdown = { by: string; kpi: string; rows: { label: string; value:
 /** The flow's steps that make each part of the report, so the report can point back to them */
 export type Sources = { read?: FlowNode; shape?: FlowNode; compare?: FlowNode; explain?: FlowNode; check?: FlowNode; output?: FlowNode; approval?: FlowNode; write?: FlowNode };
 
+function activePath(graph: Graph): FlowNode[] {
+  const reached = new Set<string>();
+  const visit = (id: string) => {
+    if (reached.has(id)) return;
+    reached.add(id);
+    if (graph.nodes.find((n) => n.id === id)?.off) return;
+    graph.edges.filter((e) => e.from === id).forEach((e) => visit(e.to));
+  };
+  graph.nodes.filter((n) => defOf(n).kind === "trigger" && !n.off).forEach((n) => visit(n.id));
+  return runOrder(graph).filter((n) => reached.has(n.id) && !n.off);
+}
+
 export function sourcesOf(graph: Graph): Sources {
-  const on = runOrder(graph).filter((n) => !n.off);
+  const on = activePath(graph);
   const step = (id: string) => on.find((n) => n.type === `sg-${id}`);
   return {
     read: step("load"),
@@ -142,7 +154,10 @@ export function reportOf(spec: Spec, graph: Graph, period: Period): Report {
   const gaps: Report["gaps"] = [];
   if (!server.source) gaps.push({ text: "No run yet: start a test run to fill this report", fix: "test" });
   if (!sources.read) gaps.push({ text: "Nothing reads data yet: add “Load the data”", fix: "blocks" });
-  if (!sources.write) gaps.push({ text: "Nothing files the disputes: add “File disputes”", fix: "blocks" });
+  // A forecast or notification flow can finish without filing. Only a flow with filing
+  // follow-up steps is incomplete when the filing step itself is absent.
+  if (!sources.write && activePath(graph).some((n) => ["sg-rollback", "sg-outcomes"].includes(n.type)))
+    gaps.push({ text: "Nothing files the disputes: add “File disputes”", fix: "blocks" });
 
   return {
     title: spec.title,

@@ -192,6 +192,7 @@ export type SubjectArea = {
   reports?: { id: string; title: string }[];
   /** Added by a person: it lists every block to drag on, and starts from a small template */
   custom?: boolean;
+  description?: string;
   problem?: string;
 };
 

@@ -146,11 +146,19 @@ async function send() {
     if (sent !== edits) schedule(0);
     else markDirty(null);
   } catch (e) {
-    // Changed elsewhere: take the stored one. Read-only roles keep their local view
+    // A pagehide save or another tab may have advanced the version. Keep the canvas
+    // this tab is editing, take the new version, and save the pending edits again.
     if (e instanceof ApiError && e.status === 409) {
-      const r = await api<{ spec: Spec | null; version: number }>(`/studio/activity${spec.id ? `?useCase=${spec.id}` : ""}`);
-      adopt(r.spec, r.version, true);
+      try {
+        const r = await api<{ spec: Spec | null; version: number }>(`/studio/activity${spec.id ? `?useCase=${spec.id}` : ""}`);
+        if (r.spec && read().spec && sameUseCase(read().spec!, spec)) {
+          adopt(r.spec, r.version, false);
+          schedule(0);
+          return;
+        }
+      } catch { /* Retry after a temporary read error. */ }
     }
+    if (isDirty(read().spec) && (!(e instanceof ApiError) || e.status === 409 || e.status >= 500)) schedule(3000);
   }
 }
 

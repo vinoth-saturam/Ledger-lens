@@ -232,6 +232,11 @@ h1, h2, h3, h4 { margin: 0; }
 
 /* Block library: quiet group headings and one-line rows, like a node palette */
 .palette { display: grid; padding: 0 12px 8px; }
+.subject-manage { display: grid; gap: 8px; }
+.subject-manage p { margin: 0; overflow-wrap: anywhere; }
+.subject-manage__warning { padding: 8px; border-radius: 6px; background: var(--chip-skipped-bg); color: var(--page-ink); }
+.subject-manage__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.subject-manage__actions .ui-button { width: 100%; justify-content: center; }
 .palette-group { display: grid; gap: 1px; padding: 8px 0; }
 .palette-group + .palette-group { padding-top: 14px; }
 .picker .palette-group + .palette-group { padding-top: 8px; border-top: 1px solid var(--page-line); }
@@ -870,6 +875,10 @@ h1, h2, h3, h4 { margin: 0; }
 .details__foot p { margin: 0; }
 .details__button { width: 100%; justify-content: center; }
 .details__group { display: grid; gap: 4px; }
+.details__empty { margin: 0; line-height: 18px; }
+.subject-details__hint { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--page-bg); line-height: 18px; }
+.subject-details__actions { display: grid; gap: 10px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--page-line); }
+.subject-details__actions > * { min-width: 0; }
 .details__label { margin: 0; color: var(--page-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .details__list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .details__row { display: flex; align-items: center; gap: 10px; min-height: 26px; font-size: 12.5px; min-width: 0; }

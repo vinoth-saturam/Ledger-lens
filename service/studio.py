@@ -28,6 +28,7 @@ from service.models import (
     Case,
     Dataset,
     Dispute,
+    KpiProposalRow,
     Notification,
     Run,
     RunFinding,
@@ -521,6 +522,7 @@ def business_areas(
         one.update(
             goldTables=list(item["tables"]),
             custom=True,
+            description=item.get("description", ""),
             problem=item["problem"],
             starter=[
                 PREFIX + s
@@ -551,8 +553,8 @@ def made_areas(db: Session) -> list[dict[str, Any]]:
         if not area.builtin and not subjects:
             rows.append({**base, "key": "", "name": "", "tables": [], "problem": ""})
         rows.extend(
-            {**base, "key": sa.key, "name": sa.name, "tables": list(sa.tables or []),
-             "problem": sa.problem}
+            {**base, "key": sa.key, "name": sa.name, "description": sa.description,
+             "tables": list(sa.tables or []), "problem": sa.problem}
             for sa in subjects
         )  # fmt: skip
     return rows
@@ -701,11 +703,28 @@ def studio_catalog(db: Session, config: Config, use_case_id: int | None = None) 
     }
 
     dataset = dataset_for_use_case(db, use_case_id)
+    areas = business_areas(subject_blocks, upstream(spec), made_areas(db))
+    if dataset is not None:
+        proposals = db.scalars(
+            select(KpiProposalRow).where(
+                KpiProposalRow.dataset_id == dataset.id,
+                KpiProposalRow.status != "rejected",
+            )
+        )
+        by_area: dict[str, list[str]] = {}
+        for proposal in proposals:
+            names = by_area.setdefault(proposal.area_key, [])
+            if proposal.name not in names:
+                names.append(proposal.name)
+        for area in areas:
+            for subject_area in area["subjects"]:
+                if subject_area.get("custom"):
+                    subject_area["kpis"] = by_area.get(f"{area['id']}/{subject_area['id']}", [])
     limit = dataset.filing_limit if dataset else None
     limit_text = f"INR {limit:,.0f}" if limit is not None else "the limit in meta.json"
     return {
         "industry": "CPG",
-        "areas": business_areas(subject_blocks, upstream(spec), made_areas(db)),
+        "areas": areas,
         "blockTypes": block_types,
         "queueType": QUEUE,
         "coreTypes": core_types,

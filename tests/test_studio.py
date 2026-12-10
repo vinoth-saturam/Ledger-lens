@@ -1313,6 +1313,40 @@ def test_a_created_subject_is_available_in_the_studio_with_its_source_tables(
     assert subject["goldTables"] == ["clean.deductions", "clean.retailers"]
     assert subject["starter"]
     assert {b["id"] for b in subject["blocks"]} <= set(catalog["blockTypes"])
+    edited = ok(admin.patch(
+        f"/api/insights/areas/commercial-finance/subjects/{made['key']}",
+        json={"name": "Retailer signals revised", "description": "Track uploaded deductions",
+              "problem": "Find retailers whose promotion deductions need review",
+              "tables": ["clean.deductions", "clean.retailers"]},
+    ))
+    assert edited["key"] == made["key"] and edited["name"] == "Retailer signals revised"
+    refreshed = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in refreshed["areas"] if a["id"] == "commercial-finance")
+    updated = next(s for s in area["subjects"] if s["id"] == made["key"])
+    assert updated["name"] == edited["name"]
+    assert updated["description"] == "Track uploaded deductions"
+    assert admin.patch(
+        "/api/insights/areas/commercial-finance/subjects/promotion-deductions",
+        json={"name": "Changed builtin", "problem": "Should never change this builtin",
+              "tables": []},
+    ).status_code == 409
+
+    graph = json.loads(json.dumps(catalog["graph"]))
+    moved = next(n for n in graph["nodes"] if n["type"] == "sg-load")
+    moved["x"] += 80
+    graph["nodes"].append({"id": "added-by-user", "type": "upload", "title": "Upload file",
+                           "x": 960, "y": 320, "config": {}})
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": [made["key"]], "subjectsPicked": True,
+        "title": "Editable subject canvas", "owner": "", "createdAt": 12345,
+        "graph": graph, "subjectGraphs": {f"commercial-finance:{made['key']}": graph},
+    }
+    saved = ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    reopened = ok(admin.get(f"/api/studio/activity?useCase={saved['spec']['id']}"))["spec"]
+    assert next(n for n in reopened["graph"]["nodes"] if n["id"] == moved["id"])["x"] == moved["x"]
+    assert any(n["id"] == "added-by-user" for n in reopened["graph"]["nodes"])
+    assert reopened["subjectGraphs"][f"commercial-finance:{made['key']}"] == graph
 
 
 def test_upload_block_lists_csv_and_agreement_inputs_and_rejects_incomplete_data(
@@ -1407,3 +1441,47 @@ def test_upload_block_lists_csv_and_agreement_inputs_and_rejects_incomplete_data
     with world["app"].state.sessions.begin() as db:
         latest = db.scalars(select(Run).order_by(Run.id.desc())).first()
         assert latest is not None and latest.dataset_id == uploaded_id
+
+
+def test_deleting_a_custom_subject_removes_its_saved_canvas_references(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    made = ok(admin.post(
+        "/api/insights/areas/commercial-finance/subjects",
+        json={"name": "Temporary analysis", "description": "", "problem":
+              "Find promotion deductions that need review", "tables": ["clean.deductions"]},
+    ), 201)
+    key = made["key"]
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": [key], "subjectsPicked": True,
+        "title": "Temporary canvas", "owner": "", "createdAt": 654321,
+        "graph": graph, "subjectGraphs": {f"commercial-finance:{key}": graph},
+    }
+    saved = ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))["spec"]
+    use_case_id = saved["id"]
+    other_spec = {**spec, "subjects": ["promotion-deductions"], "title": "Keep this canvas",
+                  "createdAt": 654322, "subjectGraphs": {"commercial-finance:promotion-deductions": graph}}
+    other = ok(admin.put("/api/studio/spec", json={"spec": other_spec, "version": 0}))["spec"]
+    with world["app"].state.sessions.begin() as db:
+        live_case = db.get(UseCase, use_case_id)
+        assert live_case is not None
+        live_case.live_enabled = True
+        live_case.spec = {**live_case.spec, "stage": "live", "paused": False}
+    assert admin.delete("/api/insights/areas/commercial-finance/subjects/promotion-deductions").status_code == 409
+    removed = ok(admin.delete(f"/api/insights/areas/commercial-finance/subjects/{key}"))
+    assert use_case_id in removed["useCasesUpdated"]
+    reopened = ok(admin.get(f"/api/studio/activity?useCase={use_case_id}"))["spec"]
+    assert reopened["subjects"] == [] and reopened["graph"] is None
+    assert reopened["stage"] == "draft"
+    assert f"commercial-finance:{key}" not in reopened["subjectGraphs"]
+    with world["app"].state.sessions.begin() as db:
+        assert db.get(UseCase, use_case_id).live_enabled is False
+    preserved = ok(admin.get(f"/api/studio/activity?useCase={other['id']}"))["spec"]
+    assert preserved["subjects"] == ["promotion-deductions"]
+    assert preserved["subjectGraphs"]["commercial-finance:promotion-deductions"] == graph
+    area = next(a for a in ok(admin.get("/api/studio/workspace"))["catalog"]["areas"]
+                if a["id"] == "commercial-finance")
+    assert key not in {s["id"] for s in area["subjects"]}

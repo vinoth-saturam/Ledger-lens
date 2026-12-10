@@ -285,7 +285,7 @@ export function AddSubjectArea({ areaKey, onDone }: { areaKey: string; onDone: (
               ...businessAreas.flatMap((b) => b.subjectAreas.map((s) => ({ value: `${b.id}:${s.id}`, label: `${b.name} / ${s.name}` }))),
             ]}
           />
-          <p className="muted small">Your new Subject Area opens with a starter canvas or a copy of the one you choose. Its blocks and connections can be edited independently.</p>
+          <p className="muted small">Copying starts a separate canvas with the same blocks and settings. Connect them in the new flow; uploaded files are not carried over.</p>
           {message && <p className="small" role="alert">{message}</p>}
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <Button type="button" size="sm" variant="ghost" onClick={close}>Cancel</Button>

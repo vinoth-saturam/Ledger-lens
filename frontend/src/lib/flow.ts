@@ -56,6 +56,19 @@ export function createNode(type: string, x: number, y: number, config: FlowNode[
   return { id: newId(type), type, title: def.title, description: def.description, x: snap(x), y: snap(y), config };
 }
 
+/** Start a separate canvas with the same activities, without the source flow or its uploaded dataset. */
+export function copyBlocksOnly(graph: Graph): Graph {
+  return {
+    nodes: graph.nodes.map((source) => {
+      const copied = structuredClone(source);
+      copied.id = newId(source.type);
+      if (copied.type === "upload") delete copied.config.datasetId;
+      return copied;
+    }),
+    edges: [],
+  };
+}
+
 const isEmpty = (v: ConfigValue | undefined) => v == null || v === "" || (Array.isArray(v) && v.length === 0);
 
 /** What still has to be done before this step can run */

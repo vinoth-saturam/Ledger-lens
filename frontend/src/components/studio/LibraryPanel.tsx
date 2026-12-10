@@ -31,9 +31,9 @@ import { insightsApi } from "@/lib/insights";
 import { reloadCatalog } from "@/lib/workspace";
 import { businessAreas, templates, type SubjectArea } from "@/data/taxonomy";
 import { blockInfo } from "@/lib/blockInfo";
-import { DRAG_MIME, isStep, kindLabel, needsOf, runOrder, type Graph } from "@/lib/flow";
+import { copyBlocksOnly, DRAG_MIME, isStep, kindLabel, needsOf, runOrder, type Graph } from "@/lib/flow";
 import { countStates, covers, groupFields, kpisOf, statusOf, templateGraph, useScope, valueOf, type ScopeGroup } from "@/lib/intake";
-import type { Spec } from "@/lib/spec";
+import { flush, loadSpec, type Spec } from "@/lib/spec";
 import type { Flow } from "@/lib/useFlow";
 import { kpiIcon } from "@/lib/kpiIcon";
 import { Icon } from "./Icon";
@@ -249,6 +249,78 @@ export function BlockDetails({ type, onAdd, addLabel, onClose }: { type: string;
   );
 }
 
+function SubjectAreaActions({ areaKey, area, onDelete }: { areaKey: string; area: SubjectArea; onDelete: () => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [name, setName] = useState(area.name);
+  const [description, setDescription] = useState(area.description ?? "");
+  const [problem, setProblem] = useState(area.problem ?? "");
+  const [tables, setTables] = useState(area.goldTables.join("\n"));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const liveUses = activity().useCases.filter((item) => item.area === areaKey && item.subjects.includes(area.id) && item.stage === "live" && !item.paused);
+  const open = () => {
+    setName(area.name);
+    setDescription(area.description ?? "");
+    setProblem(area.problem ?? "");
+    setTables(area.goldTables.join("\n"));
+    setError("");
+    setEditing(true);
+  };
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await insightsApi.editSubject(areaKey, area.id, name.trim(), description.trim(), problem.trim(), tables.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean));
+      await reloadCatalog();
+      setEditing(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the Subject Area");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await onDelete();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not delete the Subject Area");
+      setBusy(false);
+    }
+  };
+  return editing ? (
+    <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ display: "grid", gap: 8 }}>
+      <TextField size="sm" label="Subject Area name" value={name} onChange={(e) => setName(e.target.value)} />
+      <TextArea label="Description" value={description} onChange={(e) => setDescription(e.target.value)} minRows={2} maxRows={4} />
+      <TextArea label="Problem it should help solve" value={problem} onChange={(e) => setProblem(e.target.value)} minRows={3} maxRows={6} />
+      <TextArea label="Tables (one per line)" value={tables} onChange={(e) => setTables(e.target.value)} minRows={3} maxRows={8} hint="Use clean.table or kpi.table names available in this dataset." />
+      <p className="muted small">Renaming keeps this Subject Area’s canvas and saved blocks. Run the flow again to update its KPI suggestions and reports after changing the problem or tables.</p>
+      {error && <p className="small runs__err" role="alert">{error}</p>}
+      <div style={{ display: "flex", gap: 8 }}>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+        <Button type="submit" size="sm" disabled={busy || name.trim().length < 3 || problem.trim().length < 10}>{busy ? "Saving…" : "Save changes"}</Button>
+      </div>
+    </form>
+  ) : confirming ? (
+    <div className="subject-manage">
+      <p className="small">Delete “{area.name}”, its saved Subject Area canvases, and its KPI suggestions? This cannot be undone.</p>
+      {liveUses.length > 0 && <p className="small subject-manage__warning" role="alert">This will switch off {liveUses.map((item) => `“${item.name}”`).join(", ")} and stop its scheduled runs.</p>}
+      {error && <p className="small runs__err" role="alert">{error}</p>}
+      <div className="subject-manage__actions">
+        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
+        <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? "Deleting…" : "Delete"}</Button>
+      </div>
+    </div>
+  ) : (
+    <div className="subject-manage__actions">
+      <Button type="button" size="sm" variant="secondary" aria-label={`Edit ${area.name}`} onClick={open}>Edit</Button>
+      <Button type="button" size="sm" variant="destructive" aria-label={`Delete ${area.name}`} onClick={() => { setError(""); setConfirming(true); }}>Delete</Button>
+    </div>
+  );
+}
+
 /** A subject area's KPIs (each with its icon; the ones you asked for say so) and gold tables, at the bottom of the left
  *  panel while picking, then Show its blocks. Kept short: its blocks are one click away, so they aren't listed here */
 export function SubjectDetails({ area, areaName, covered, action, onClose }: {
@@ -269,23 +341,22 @@ export function SubjectDetails({ area, areaName, covered, action, onClose }: {
             <Icon icon={area.icon} size={16} />
           </span>
           <span className="details__name">
-            {areaName && <span className="details__eyebrow muted">{areaName}</span>}
+            {areaName && <span className="details__eyebrow muted">{areaName} / Subject Area</span>}
             <span className="details__title" title={area.name}>{area.name}</span>
           </span>
         </>
       }
-      action={action}
     >
       {area.problem && (
         <section className="details__group" aria-label="Problem">
           <h4 className="details__label">Problem it solves</h4>
           <p className="small">{area.problem}</p>
-          {area.custom && <p className="muted small">This Subject Area has its own editable canvas. Use the blocks on the left or start from another area’s canvas.</p>}
         </section>
       )}
+      {area.custom && <p className="muted small subject-details__hint">This Subject Area has its own editable canvas. Use the blocks on the left or start from another area’s canvas.</p>}
       <section className="details__group" aria-label="KPIs">
         <h4 className="details__label">KPIs</h4>
-        <ul className="details__list">
+        {area.kpis.length ? <ul className="details__list">
           {area.kpis.map((k) => {
             const asked = covers({ ...area, kpis: [k] }, covered).length > 0;
             return (
@@ -296,19 +367,20 @@ export function SubjectDetails({ area, areaName, covered, action, onClose }: {
               </li>
             );
           })}
-        </ul>
+        </ul> : <p className="muted small details__empty">No KPI suggestions yet. Run “Propose KPIs” on this canvas.</p>}
       </section>
       <section className="details__group" aria-label="Tables">
         <h4 className="details__label">Tables</h4>
-        <ul className="details__list">
+        {area.goldTables.length ? <ul className="details__list">
           {area.goldTables.map((t) => (
             <li key={t} className="details__row">
               <Icon icon={TableIcon} size={15} className="details__dim" />
               <span className="mono details__mono">{t}</span>
             </li>
           ))}
-        </ul>
+        </ul> : <p className="muted small details__empty">No tables selected for this Subject Area. Its canvas can still read the connected dataset; use Edit to name the clean or KPI tables this area focuses on.</p>}
       </section>
+      {action && <div className="subject-details__actions">{action}</div>}
     </DetailsPanel>
   );
 }
@@ -478,12 +550,25 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
   };
   /** A Business or Subject Area was just added: open its own editable canvas. */
   const added = async (areaKey: string, subjectKey: string, copyFrom: string) => {
-    const copied = copyFrom ? canvasFor(copyFrom) : null;
+    const source = copyFrom ? canvasFor(copyFrom) : null;
+    const copied = source ? copyBlocksOnly(source) : null;
     await reloadCatalog();
     const starter = templates.find((t) => t.id === keyOf(areaKey, subjectKey));
     const graph = copied ?? (starter ? templateGraph(starter) : null);
     if (!graph) throw new Error("The new subject area's canvas could not be loaded");
     showCanvas(areaKey, subjectKey, graph);
+  };
+  const removeSubject = async (areaKey: string, subjectKey: string) => {
+    await flush();
+    await insightsApi.deleteSubject(areaKey, subjectKey);
+    await reloadCatalog();
+    if (spec.id) {
+      const next = await api<{ spec: Spec | null; version: number }>(`/studio/activity?useCase=${spec.id}`);
+      flow.open(next.spec?.graph ?? { nodes: [], edges: [] });
+      loadSpec(next.spec, next.version, true);
+    }
+    setInspected(null);
+    setSubjectOpen(true);
   };
   const picking = !spec.subjectsPicked || !scope.subjects.length;
   const groups = scope.groups
@@ -556,16 +641,17 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
             <Button variant="primary" size="sm" className="details__button" iconRight={<Icon icon={ArrowRightIcon} />} onClick={() => onSpec((s) => ({ ...s, subjectsPicked: true }))}>
               Show its blocks
             </Button>
+            {chosen?.custom && <SubjectAreaActions areaKey={spec.area} area={chosen} onDelete={() => removeSubject(spec.area, chosen.id)} />}
             {chosen?.custom && (
               <Select
-                aria-label="Copy canvas from"
-                label="Copy canvas from"
+                aria-label="Copy blocks from"
+                label="Copy blocks from"
                 size="sm"
                 value=""
                 placeholder="Pick a subject area…"
                 onChange={(id) => {
                   const graph = canvasFor(id);
-                  if (graph && chosen) showCanvas(spec.area, chosen.id, graph);
+                  if (graph && chosen) showCanvas(spec.area, chosen.id, copyBlocksOnly(graph));
                 }}
                 options={businessAreas.flatMap((b) => b.subjectAreas.filter((s) => keyOf(b.id, s.id) !== keyOf(spec.area, chosen.id)).map((s) => ({ value: keyOf(b.id, s.id), label: `${b.name} / ${s.name}` })))}
               />
@@ -666,6 +752,7 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
             )}
             {tab === "blocks" && !picking && (
               <div className="palette">
+                {chosen?.custom && <SubjectAreaActions areaKey={spec.area} area={chosen} onDelete={() => removeSubject(spec.area, chosen.id)} />}
                 {groups.map((g) => (
                   <PaletteSection key={g.id} group={g} onAdd={onAdd} onInspect={setInspected} inspected={inspected} open={!!q} />
                 ))}
@@ -768,7 +855,7 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
         {details && <ResizableHandle aria-label="Resize the details" />}
         {details && (
           // While picking, the list is a few rows, so the subject's details open taller than a block's
-          <ResizablePanel key={picking ? "subject" : "block"} id={picking ? "details-subject" : "details"} defaultSize={picking ? 46 : 42} minSize={20} maxSize={75}>
+          <ResizablePanel key={picking ? "subject" : "block"} id={picking ? "details-subject" : "details"} defaultSize={picking ? 58 : 42} minSize={20} maxSize={75}>
             {details}
           </ResizablePanel>
         )}

@@ -44,6 +44,7 @@ type CatalogSubject = {
   blocks: { id: string; name: string; type: SubjectBlockType; description: string }[];
   /** Added by a person: it lists every block, and starts from just these steps (with `sg-` ids) */
   custom?: boolean;
+  description?: string;
   problem?: string;
   starter?: string[];
   needs: { id: string; name: string; type: SubjectBlockType; description: string }[];

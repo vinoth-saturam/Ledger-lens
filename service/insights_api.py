@@ -14,7 +14,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from contract.model import Message, ModelError
-from service import audit, catalog, insights, studio, studio_api
+from service import (
+    audit,
+    catalog,
+    insights,
+    readiness,
+    studio,
+    studio_api,
+    studio_state,
+)
 from service.api import Body, Cfg, Db, Me, require
 from service.graphstore import GraphStore
 from service.models import (
@@ -186,6 +194,55 @@ def new_subject_area(
         "name": row.name,
         "next": "Run 'Suggest KPIs' so the semantic layer checks what this area needs and proposes KPIs",
     }
+
+
+@router.patch("/areas/{key}/subjects/{subject_key}")
+def edit_subject_area(
+    key: str, subject_key: str, body: NewSubjectArea, request: Request,
+    db: Db, user: Me, useCase: int | None = None,
+) -> dict[str, Any]:
+    require(user, "admin", "analyst")
+    dataset = _dataset(db, useCase)
+    try:
+        row = insights.update_subject_area(
+            db, user, key, subject_key, body.name, body.description,
+            body.problem, body.tables, dataset.id if dataset else None,
+        )
+    except insights.InsightError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    graphs = _graphs(request)
+    if graphs.configured:
+        try:
+            graphs.sync_areas(insights.graph_areas(db))
+        except Exception:
+            logger.exception("Neo4j did not take the edited area")
+    return {"key": row.key, "name": row.name, "description": row.description,
+            "problem": row.problem, "tables": row.tables}
+
+
+@router.delete("/areas/{key}/subjects/{subject_key}")
+def remove_subject_area(
+    key: str, subject_key: str, request: Request, db: Db, user: Me
+) -> dict[str, Any]:
+    require(user, "admin", "analyst")
+    with request.app.state.run_lock:
+        if studio_api._busy(db):
+            raise HTTPException(409, "Wait for the current run to finish before deleting a Subject Area")
+        try:
+            changed = insights.delete_subject_area(db, user, key, subject_key)
+            studio_state.sync_live(db, readiness.app_config(db))
+        except insights.InsightError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    graphs = _graphs(request)
+    if graphs.configured:
+        try:
+            graphs.delete_subject_area(f"{key}/{subject_key}")
+            graphs.sync_areas(insights.graph_areas(db))
+            for dataset in db.scalars(select(Dataset)):
+                graphs.sync_kpis(slug(dataset.name), insights.graph_kpis(db, dataset))
+        except Exception:
+            logger.exception("Neo4j did not remove the deleted area")
+    return {"deleted": True, "useCasesUpdated": changed}
 
 
 # --- the semantic layer and the KPI suggestions ---------------------------------------
