@@ -1,0 +1,12 @@
+# Optional shared state. Create the container once, then copy this to backend.tf
+# and run: terraform init -migrate-state
+#
+#   az storage container create --account-name <storage> --name tfstate --auth-mode login
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "rg-hack-ledger-lens"
+    storage_account_name = "<storage account>"
+    container_name       = "tfstate"
+    key                  = "shelfguard.tfstate"
+  }
+}
