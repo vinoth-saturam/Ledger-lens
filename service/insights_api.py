@@ -93,7 +93,9 @@ def _graphs(request: Request) -> GraphStore:
 
 
 @router.get("/status")
-def status(request: Request, db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
+def status(
+    request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
     dataset = _dataset(db, useCase)
     warehouse = _warehouse(request).status()
     last = None
@@ -172,7 +174,12 @@ def new_business_area(body: NewBusinessArea, db: Db, user: Me) -> dict[str, Any]
 
 @router.post("/areas/{key}/subjects", status_code=201)
 def new_subject_area(
-    key: str, body: NewSubjectArea, request: Request, db: Db, user: Me, useCase: int | None = None
+    key: str,
+    body: NewSubjectArea,
+    request: Request,
+    db: Db,
+    user: Me,
+    useCase: int | None = None,
 ) -> dict[str, Any]:
     require(user, "admin", "analyst")
     dataset = _dataset(db, useCase)
@@ -198,15 +205,27 @@ def new_subject_area(
 
 @router.patch("/areas/{key}/subjects/{subject_key}")
 def edit_subject_area(
-    key: str, subject_key: str, body: NewSubjectArea, request: Request,
-    db: Db, user: Me, useCase: int | None = None,
+    key: str,
+    subject_key: str,
+    body: NewSubjectArea,
+    request: Request,
+    db: Db,
+    user: Me,
+    useCase: int | None = None,
 ) -> dict[str, Any]:
     require(user, "admin", "analyst")
     dataset = _dataset(db, useCase)
     try:
         row = insights.update_subject_area(
-            db, user, key, subject_key, body.name, body.description,
-            body.problem, body.tables, dataset.id if dataset else None,
+            db,
+            user,
+            key,
+            subject_key,
+            body.name,
+            body.description,
+            body.problem,
+            body.tables,
+            dataset.id if dataset else None,
         )
     except insights.InsightError as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -216,8 +235,13 @@ def edit_subject_area(
             graphs.sync_areas(insights.graph_areas(db))
         except Exception:
             logger.exception("Neo4j did not take the edited area")
-    return {"key": row.key, "name": row.name, "description": row.description,
-            "problem": row.problem, "tables": row.tables}
+    return {
+        "key": row.key,
+        "name": row.name,
+        "description": row.description,
+        "problem": row.problem,
+        "tables": row.tables,
+    }
 
 
 @router.delete("/areas/{key}/subjects/{subject_key}")
@@ -227,7 +251,9 @@ def remove_subject_area(
     require(user, "admin", "analyst")
     with request.app.state.run_lock:
         if studio_api._busy(db):
-            raise HTTPException(409, "Wait for the current run to finish before deleting a Subject Area")
+            raise HTTPException(
+                409, "Wait for the current run to finish before deleting a Subject Area"
+            )
         try:
             changed = insights.delete_subject_area(db, user, key, subject_key)
             studio_state.sync_live(db, readiness.app_config(db))
@@ -258,7 +284,9 @@ def semantic(db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
 
 
 @router.get("/kpis")
-def kpis(db: Db, user: Me, status: str = "", area: str = "", useCase: int | None = None) -> dict[str, Any]:
+def kpis(
+    db: Db, user: Me, status: str = "", area: str = "", useCase: int | None = None
+) -> dict[str, Any]:
     dataset = _dataset(db, useCase)
     if dataset is None:
         return {"kpis": []}
@@ -272,7 +300,9 @@ def kpis(db: Db, user: Me, status: str = "", area: str = "", useCase: int | None
 
 
 @router.get("/kpis/{kpi_id}")
-def kpi_detail(kpi_id: str, request: Request, db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
+def kpi_detail(
+    kpi_id: str, request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
     dataset = _need_dataset(db, useCase)
     row = _kpi(db, dataset, kpi_id)
     view = insights.kpi_view(row)
@@ -325,7 +355,12 @@ def kpi_detail(kpi_id: str, request: Request, db: Db, user: Me, useCase: int | N
 
 @router.post("/kpis/{kpi_id}/decision")
 def kpi_decision(
-    kpi_id: str, body: Decision, request: Request, db: Db, user: Me, useCase: int | None = None
+    kpi_id: str,
+    body: Decision,
+    request: Request,
+    db: Db,
+    user: Me,
+    useCase: int | None = None,
 ) -> dict[str, Any]:
     dataset = _need_dataset(db, useCase)
     row = _kpi(db, dataset, kpi_id)
@@ -364,7 +399,12 @@ def suggest(
         if studio_api._busy(db):
             raise HTTPException(409, "A run is already in progress")
         run_id = studio_api._new_run(
-            db, use_case, studio_api._canvas_dataset(db, graph).id, "step", user.id, "proposals"
+            db,
+            use_case,
+            studio_api._canvas_dataset(db, graph).id,
+            "step",
+            user.id,
+            "proposals",
         )
         audit.record(db, user.id, "kpi.suggest", "run", run_id)
     request.app.state.runner.submit(run_id, force_agent=True)
@@ -375,7 +415,9 @@ def suggest(
 
 
 @router.get("/warehouse/tables")
-def warehouse_tables(request: Request, db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
+def warehouse_tables(
+    request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
     dataset = studio.dataset_for_use_case(db, useCase)
     if dataset is None:
         raise HTTPException(400, "There is no dataset for this canvas")
@@ -396,7 +438,13 @@ def warehouse_tables(request: Request, db: Db, user: Me, useCase: int | None = N
 
 @router.get("/warehouse/preview")
 def warehouse_preview(
-    request: Request, db: Db, user: Me, table: str, limit: int = 20, offset: int = 0, useCase: int | None = None
+    request: Request,
+    db: Db,
+    user: Me,
+    table: str,
+    limit: int = 20,
+    offset: int = 0,
+    useCase: int | None = None,
 ) -> dict[str, Any]:
     dataset = studio.dataset_for_use_case(db, useCase)
     if dataset is None:
@@ -433,7 +481,9 @@ def warehouse_preview(
 
 
 @router.get("/graph")
-def graph(request: Request, db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
+def graph(
+    request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
     dataset = _need_dataset(db, useCase)
     graphs = _graphs(request)
     if not graphs.configured:
@@ -470,7 +520,9 @@ def graph_lineage(
 
 
 @router.get("/graph/node/{uid}")
-def graph_node(uid: str, request: Request, db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
+def graph_node(
+    uid: str, request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
     dataset = _need_dataset(db, useCase)
     graphs = _graphs(request)
     if not graphs.configured:

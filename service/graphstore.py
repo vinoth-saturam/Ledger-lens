@@ -172,7 +172,9 @@ class GraphStore:
     def delete_subject_area(self, key: str) -> None:
         """Remove a deleted Subject Area from the knowledge graph."""
         with self._need().session() as session:
-            session.run("MATCH (s:SubjectArea {key: $key}) DETACH DELETE s", key=key).consume()
+            session.run(
+                "MATCH (s:SubjectArea {key: $key}) DETACH DELETE s", key=key
+            ).consume()
 
     @staticmethod
     def _write_areas(tx: Any, areas: list[dict[str, Any]]) -> None:

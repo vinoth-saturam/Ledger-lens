@@ -336,24 +336,43 @@ def update_subject_area(
             select(SubjectArea).where(SubjectArea.business_area_id == ba.id)
         )
     ):
-        raise InsightError(f"'{ba.name}' already has a subject area called '{clean_name}'")
+        raise InsightError(
+            f"'{ba.name}' already has a subject area called '{clean_name}'"
+        )
     if len(problem.strip()) < 10:
-        raise InsightError("Say in a sentence what problem this subject area should solve")
+        raise InsightError(
+            "Say in a sentence what problem this subject area should solve"
+        )
     chosen = list(dict.fromkeys(t.strip().lower() for t in tables if t.strip()))
     known = known_tables(db, dataset_id)
     unknown = [t for t in chosen if not TABLE.match(t) or t not in known]
     if unknown:
-        raise InsightError(f"These tables do not exist in the data: {', '.join(unknown[:5])}")
+        raise InsightError(
+            f"These tables do not exist in the data: {', '.join(unknown[:5])}"
+        )
     if len(chosen) > MAX_TABLES:
         raise InsightError(f"At most {MAX_TABLES} tables")
     row.name = clean_name[:120]
     row.description = description.strip()[:1000]
     row.problem = problem.strip()[:2000]
     row.tables = chosen
-    for kpi in db.scalars(select(KpiProposalRow).where(KpiProposalRow.area_key == f"{business_key}/{subject_key}")):
+    for kpi in db.scalars(
+        select(KpiProposalRow).where(
+            KpiProposalRow.area_key == f"{business_key}/{subject_key}"
+        )
+    ):
         kpi.subject_area = row.name
     db.flush()
-    audit.record(db, user.id, "area.subject_updated", "subject_area", row.id, business=business_key, name=row.name, tables=chosen)
+    audit.record(
+        db,
+        user.id,
+        "area.subject_updated",
+        "subject_area",
+        row.id,
+        business=business_key,
+        name=row.name,
+        tables=chosen,
+    )
     return row
 
 
@@ -364,18 +383,23 @@ def delete_subject_area(
     ba = db.scalar(select(BusinessArea).where(BusinessArea.key == business_key))
     if ba is None:
         raise InsightError("There is no such business area")
-    row = db.scalar(select(SubjectArea).where(
-        SubjectArea.business_area_id == ba.id, SubjectArea.key == subject_key
-    ))
+    row = db.scalar(
+        select(SubjectArea).where(
+            SubjectArea.business_area_id == ba.id, SubjectArea.key == subject_key
+        )
+    )
     if row is None:
         raise InsightError("There is no such subject area")
     if row.builtin:
         raise InsightError("Built-in subject areas cannot be deleted")
     uses = [
-        use_case for use_case in db.scalars(select(UseCase))
-        if use_case.spec.get("area") == business_key and (
+        use_case
+        for use_case in db.scalars(select(UseCase))
+        if use_case.spec.get("area") == business_key
+        and (
             subject_key in (use_case.spec.get("subjects") or [])
-            or f"{business_key}:{subject_key}" in (use_case.spec.get("subjectGraphs") or {})
+            or f"{business_key}:{subject_key}"
+            in (use_case.spec.get("subjectGraphs") or {})
         )
     ]
     changed = []
@@ -385,13 +409,19 @@ def delete_subject_area(
         saved = dict(spec.get("subjectGraphs") or {})
         saved.pop(key, None)
         spec["subjectGraphs"] = saved
-        subjects = [item for item in (spec.get("subjects") or []) if item != subject_key]
+        subjects = [
+            item for item in (spec.get("subjects") or []) if item != subject_key
+        ]
         if subject_key in (spec.get("subjects") or []):
             if use_case.live_enabled:
-                studio_state.log(spec, f"Switched off: Subject Area {row.name} was deleted")
+                studio_state.log(
+                    spec, f"Switched off: Subject Area {row.name} was deleted"
+                )
             spec["subjects"] = subjects
             spec["subjectsPicked"] = bool(subjects)
-            spec["graph"] = saved.get(f"{business_key}:{subjects[0]}") if subjects else None
+            spec["graph"] = (
+                saved.get(f"{business_key}:{subjects[0]}") if subjects else None
+            )
             spec["stage"] = "draft"
             spec["paused"] = False
             use_case.settings = {}
@@ -399,11 +429,23 @@ def delete_subject_area(
         use_case.spec = spec
         use_case.version += 1
         changed.append(use_case.id)
-    db.execute(delete(KpiProposalRow).where(KpiProposalRow.area_key == f"{business_key}/{subject_key}"))
+    db.execute(
+        delete(KpiProposalRow).where(
+            KpiProposalRow.area_key == f"{business_key}/{subject_key}"
+        )
+    )
     db.delete(row)
     db.flush()
-    audit.record(db, user.id, "area.subject_deleted", "subject_area", row.id,
-                 business=business_key, name=row.name, usecases=changed)
+    audit.record(
+        db,
+        user.id,
+        "area.subject_deleted",
+        "subject_area",
+        row.id,
+        business=business_key,
+        name=row.name,
+        usecases=changed,
+    )
     return changed
 
 

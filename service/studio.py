@@ -562,7 +562,9 @@ def made_areas(db: Session) -> list[dict[str, Any]]:
     return rows
 
 
-def studio_catalog(db: Session, config: Config, use_case_id: int | None = None) -> dict[str, Any]:
+def studio_catalog(
+    db: Session, config: Config, use_case_id: int | None = None
+) -> dict[str, Any]:
     flow = catalog.flow(db, config)
     spec = catalog.usecase(config)
     block_types: dict[str, dict[str, Any]] = {
@@ -721,7 +723,9 @@ def studio_catalog(db: Session, config: Config, use_case_id: int | None = None) 
         for area in areas:
             for subject_area in area["subjects"]:
                 if subject_area.get("custom"):
-                    subject_area["kpis"] = by_area.get(f"{area['id']}/{subject_area['id']}", [])
+                    subject_area["kpis"] = by_area.get(
+                        f"{area['id']}/{subject_area['id']}", []
+                    )
     limit = dataset.filing_limit if dataset else None
     limit_text = f"INR {limit:,.0f}" if limit is not None else "the limit in meta.json"
     return {
@@ -1195,13 +1199,22 @@ def canvas_signature(graph: dict[str, Any] | None) -> str:
     graph = graph or {}
     shape = {
         "nodes": sorted(
-            ({"id": n.get("id"), "type": n.get("type"), "off": bool(n.get("off")),
-              "config": n.get("config") or {}} for n in graph.get("nodes", [])),
+            (
+                {
+                    "id": n.get("id"),
+                    "type": n.get("type"),
+                    "off": bool(n.get("off")),
+                    "config": n.get("config") or {},
+                }
+                for n in graph.get("nodes", [])
+            ),
             key=lambda n: str(n["id"]),
         ),
         "edges": sorted(
-            ({"from": e.get("from"), "to": e.get("to"), "port": e.get("port", "out")}
-             for e in graph.get("edges", [])),
+            (
+                {"from": e.get("from"), "to": e.get("to"), "port": e.get("port", "out")}
+                for e in graph.get("edges", [])
+            ),
             key=lambda e: (str(e["from"]), str(e["to"]), str(e["port"])),
         ),
     }
@@ -1227,15 +1240,22 @@ def latest_good_run(
     if not subject:
         return None
     own = db.scalar(
-        select(SubjectArea).join(BusinessArea).where(
-            BusinessArea.key == area, SubjectArea.key == subject,
+        select(SubjectArea)
+        .join(BusinessArea)
+        .where(
+            BusinessArea.key == area,
+            SubjectArea.key == subject,
             SubjectArea.builtin.is_(False),
         )
     )
     graph = spec.get("graph") or {}
     signature = canvas_signature(graph)
     nodes = {str(n.get("id")): n for n in graph.get("nodes", []) if not n.get("off")}
-    edges = [e for e in graph.get("edges", []) if e.get("from") in nodes and e.get("to") in nodes]
+    edges = [
+        e
+        for e in graph.get("edges", [])
+        if e.get("from") in nodes and e.get("to") in nodes
+    ]
     reached = {ident for ident, node in nodes.items() if node.get("type") == "trigger"}
     changed = True
     while changed:
@@ -1243,20 +1263,27 @@ def latest_good_run(
         reached.update(e["to"] for e in edges if e["from"] in reached)
         changed = len(reached) != before
     expected = {
-        str(node["type"])[len(PREFIX):]
+        str(node["type"])[len(PREFIX) :]
         for ident, node in nodes.items()
-        if ident in reached and str(node.get("type", "")).startswith(PREFIX)
+        if ident in reached
+        and str(node.get("type", "")).startswith(PREFIX)
         and node["type"] != QUEUE
     }
     for run in db.scalars(good.order_by(Run.id.desc()).limit(100)):
         saved = run.progress or {}
         if "subject" in saved:
-            if (saved.get("subject") == subject and saved.get("area") == area
-                    and saved.get("canvasSignature") == signature):
+            if (
+                saved.get("subject") == subject
+                and saved.get("area") == area
+                and saved.get("canvasSignature") == signature
+            ):
                 return run
-        elif own is None and saved.get("plan") and expected == {
-            step for step in saved["plan"] if not step.startswith(CORE)
-        }:
+        elif (
+            own is None
+            and saved.get("plan")
+            and expected
+            == {step for step in saved["plan"] if not step.startswith(CORE)}
+        ):
             # Old runs have no Subject Area snapshot. Only a built-in area's
             # matching pipeline can safely reuse one.
             return run
@@ -1380,7 +1407,11 @@ def dataset_for_use_case(db: Session, use_case_id: int | None) -> Dataset | None
     dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
     use_case = db.get(UseCase, use_case_id) if use_case_id else None
     try:
-        attached = canvas_flow.upload_dataset_id(use_case.spec.get("graph")) if use_case else None
+        attached = (
+            canvas_flow.upload_dataset_id(use_case.spec.get("graph"))
+            if use_case
+            else None
+        )
     except ValueError:
         # A connected Upload file card awaiting files must not silently show local data.
         return None

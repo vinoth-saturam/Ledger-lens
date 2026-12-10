@@ -845,7 +845,9 @@ NO_FORECAST = (
 
 
 def forecast(ctx: Context) -> Row:
-    if ctx.run is not None and "forecast" not in (ctx.run.progress or {}).get("plan", []):
+    if ctx.run is not None and "forecast" not in (ctx.run.progress or {}).get(
+        "plan", []
+    ):
         return _run_report(ctx, empty=NO_FORECAST)
     held = list(ctx.run.forecast or []) if ctx.run else []
     held.sort(key=lambda fc: -float(fc["expected_amount"]))
@@ -931,12 +933,18 @@ def forecast(ctx: Context) -> Row:
         if rows
         else [],
         note="A forecast, not a finding: a person decides every one of these cases.",
-        empty="" if rows else NO_RUN if ctx.run is None else "The latest forecast found no held cases.",
+        empty=""
+        if rows
+        else NO_RUN
+        if ctx.run is None
+        else "The latest forecast found no held cases.",
     )
 
 
 def forecast_detail(ctx: Context, key: str) -> Row | None:
-    if ctx.run is not None and "forecast" not in (ctx.run.progress or {}).get("plan", []):
+    if ctx.run is not None and "forecast" not in (ctx.run.progress or {}).get(
+        "plan", []
+    ):
         return None
     for fc in ctx.run.forecast if ctx.run else []:
         if fc["deduction_id"] == key:

@@ -96,7 +96,9 @@ def discard_upload(upload_id: str, config: Cfg, user: Me) -> dict[str, bool]:
 
 
 @router.post("/upload/{upload_id}/finish")
-def finish_upload(upload_id: str, request: Request, user: Me, config: Cfg) -> dict[str, Any]:
+def finish_upload(
+    upload_id: str, request: Request, user: Me, config: Cfg
+) -> dict[str, Any]:
     require(user, "admin")
     try:
         draft = upload_data.draft_dir(config, upload_id)
@@ -112,9 +114,18 @@ def finish_upload(upload_id: str, request: Request, user: Me, config: Cfg) -> di
     with request.app.state.run_lock, request.app.state.sessions.begin() as db:
         draft.rename(target)
         try:
-            dataset = next(d for d in catalog.sync_datasets(db, config) if d.name == target.name)
+            dataset = next(
+                d for d in catalog.sync_datasets(db, config) if d.name == target.name
+            )
             audit.record(db, user.id, "dataset.uploaded", "dataset", target.name)
-            return {"dataset": {"id": dataset.id, "name": dataset.name, "rows": dataset.row_counts}, **checked}
+            return {
+                "dataset": {
+                    "id": dataset.id,
+                    "name": dataset.name,
+                    "rows": dataset.row_counts,
+                },
+                **checked,
+            }
         except Exception:
             target.rename(draft)
             raise
@@ -123,11 +134,21 @@ def finish_upload(upload_id: str, request: Request, user: Me, config: Cfg) -> di
 @router.get("/upload/datasets/{dataset_id}")
 def uploaded_dataset(dataset_id: int, db: Db, user: Me, config: Cfg) -> dict[str, Any]:
     dataset = db.get(Dataset, dataset_id)
-    if dataset is None or not dataset.available or not dataset.name.startswith("import_"):
+    if (
+        dataset is None
+        or not dataset.available
+        or not dataset.name.startswith("import_")
+    ):
         raise HTTPException(404, "No such uploaded dataset")
     files = list((catalog.dataset_dir(config, dataset) / "agreements").glob("*.md"))
     originals = sum(1 for path in files if re.fullmatch(r"A\d{3}\.md", path.name))
-    return {"dataset": {"id": dataset.id, "name": dataset.name, "rows": dataset.row_counts}, "asOf": dataset.as_of_date, "agreements": len(files), "originals": originals, "amendments": len(files) - originals}
+    return {
+        "dataset": {"id": dataset.id, "name": dataset.name, "rows": dataset.row_counts},
+        "asOf": dataset.as_of_date,
+        "agreements": len(files),
+        "originals": originals,
+        "amendments": len(files) - originals,
+    }
 
 
 class SaveSpec(Body):
@@ -293,8 +314,11 @@ def available_reports(
     spec = use_case.spec if use_case else {}
     subject = (spec.get("subjects") or [None])[0]
     custom = db.scalar(
-        select(SubjectArea.id).join(BusinessArea).where(
-            BusinessArea.key == spec.get("area"), SubjectArea.key == subject,
+        select(SubjectArea.id)
+        .join(BusinessArea)
+        .where(
+            BusinessArea.key == spec.get("area"),
+            SubjectArea.key == subject,
             SubjectArea.builtin.is_(False),
         )
     )
@@ -305,9 +329,13 @@ def available_reports(
     if run is None:
         return {"reports": []}
     required = {
-        "retailers": "match", "queue": "route", "ledger": "file",
-        "compliance": "kpis", "agreements": "agreements",
-        "sales": "kpis", "forecast": "forecast",
+        "retailers": "match",
+        "queue": "route",
+        "ledger": "file",
+        "compliance": "kpis",
+        "agreements": "agreements",
+        "sales": "kpis",
+        "forecast": "forecast",
     }
     plan = set((run.progress or {}).get("plan", []))
     available = []
@@ -476,8 +504,14 @@ def _canvas_dataset(db: Session, graph: dict[str, Any] | None) -> Dataset:
     if dataset_id is None:
         return _active(db)
     dataset = db.get(Dataset, dataset_id)
-    if dataset is None or not dataset.available or not dataset.name.startswith("import_"):
-        raise HTTPException(409, "The connected Upload file dataset is unavailable. Upload it again")
+    if (
+        dataset is None
+        or not dataset.available
+        or not dataset.name.startswith("import_")
+    ):
+        raise HTTPException(
+            409, "The connected Upload file dataset is unavailable. Upload it again"
+        )
     return dataset
 
 
@@ -519,7 +553,9 @@ def test_run(
         if _busy(db):
             raise HTTPException(409, "A run is already in progress")
         mode = "step" if until else "test"
-        run_id = _new_run(db, use_case, _canvas_dataset(db, graph).id, mode, user.id, until)
+        run_id = _new_run(
+            db, use_case, _canvas_dataset(db, graph).id, mode, user.id, until
+        )
     request.app.state.runner.submit(run_id)
     return {"runId": run_id}
 
@@ -672,7 +708,11 @@ def _move(
             datasets = (
                 [_canvas_dataset(db, spec.get("graph"))]
                 if attached is not None
-                else [d for d in db.scalars(select(Dataset).order_by(Dataset.name)) if d.available][:MAX_SANDBOX]
+                else [
+                    d
+                    for d in db.scalars(select(Dataset).order_by(Dataset.name))
+                    if d.available
+                ][:MAX_SANDBOX]
             )
             spec.update(stage="sandbox", sandboxAt=now, paused=False)
             log(

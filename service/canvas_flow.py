@@ -52,28 +52,42 @@ def upload_dataset_id(graph: dict[str, Any] | None) -> int | None:
     if not graph:
         return None
     nodes = {str(n.get("id")): n for n in graph.get("nodes", []) if not n.get("off")}
-    edges = [e for e in graph.get("edges", []) if e.get("from") in nodes and e.get("to") in nodes]
+    edges = [
+        e
+        for e in graph.get("edges", [])
+        if e.get("from") in nodes and e.get("to") in nodes
+    ]
     reached = {ident for ident, node in nodes.items() if node.get("type") == "trigger"}
     changed = True
     while changed:
         before = len(reached)
         reached.update(e["to"] for e in edges if e["from"] in reached)
         changed = len(reached) != before
-    load = {ident for ident, node in nodes.items() if node.get("type") == "sg-load" and ident in reached}
+    load = {
+        ident
+        for ident, node in nodes.items()
+        if node.get("type") == "sg-load" and ident in reached
+    }
     upstream = set(load)
     changed = True
     while changed:
         before = len(upstream)
-        upstream.update(e["from"] for e in edges if e["to"] in upstream and e["from"] in reached)
+        upstream.update(
+            e["from"] for e in edges if e["to"] in upstream and e["from"] in reached
+        )
         changed = len(upstream) != before
-    uploads = [nodes[ident] for ident in upstream if nodes[ident].get("type") == "upload"]
+    uploads = [
+        nodes[ident] for ident in upstream if nodes[ident].get("type") == "upload"
+    ]
     if not uploads:
         return None
     if len(uploads) != 1:
         raise ValueError("Connect only one Upload file card before Load the data")
     value = (uploads[0].get("config") or {}).get("datasetId")
     if type(value) is not int or value <= 0:
-        raise ValueError("Upload file is connected to Load the data but has no uploaded dataset")
+        raise ValueError(
+            "Upload file is connected to Load the data but has no uploaded dataset"
+        )
     return value
 
 

@@ -39,7 +39,8 @@ def _last_test(
         .where(
             Run.mode == "test",
             Run.status == "ok",
-            Run.dataset_id == (dataset_id if dataset_id is not None else config.active_dataset_id),
+            Run.dataset_id
+            == (dataset_id if dataset_id is not None else config.active_dataset_id),
             *([Run.use_case_id == use_case_id] if use_case_id else []),
         )
         .order_by(Run.id.desc())
