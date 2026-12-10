@@ -17,6 +17,11 @@ resource "azurerm_container_app" "web" {
   revision_mode                = "Single"
   tags                         = var.tags
 
+  # Azure adds a default "Consumption" workload profile after create; ignore it.
+  lifecycle {
+    ignore_changes = [workload_profile_name]
+  }
+
   registry {
     server               = var.registry.server
     username             = var.registry.username

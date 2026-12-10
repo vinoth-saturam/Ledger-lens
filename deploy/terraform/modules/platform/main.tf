@@ -4,6 +4,11 @@ resource "azurerm_container_app_environment" "this" {
   location                   = var.location
   log_analytics_workspace_id = var.log_analytics_workspace_id
   tags                       = var.tags
+
+  # Azure adds a default "Consumption" workload profile after create; ignore it.
+  lifecycle {
+    ignore_changes = [workload_profile]
+  }
 }
 
 # Each Azure Files share becomes a named storage the apps can mount.

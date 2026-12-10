@@ -7,6 +7,11 @@ resource "azurerm_container_app" "neo4j" {
   revision_mode                = "Single"
   tags                         = var.tags
 
+  # Azure adds a default "Consumption" workload profile after create; ignore it.
+  lifecycle {
+    ignore_changes = [workload_profile_name]
+  }
+
   secret {
     name  = "neo4j-auth"
     value = "neo4j/${var.password}"

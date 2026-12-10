@@ -20,7 +20,7 @@ Container Registry holds the image; Log Analytics (existing) holds the logs.
 |---|---|---|
 | `modules/registry` | Container Registry (Basic, admin login) | Holds the image. Admin login because Contributor cannot grant AcrPull |
 | `modules/storage` | Storage account + Azure Files shares `outbox`, `runs` (`neo4j` if persistent) | Dispute packs and run records outlive the container |
-| `modules/database` | PostgreSQL 16 (eastus2: eastus has no capacity for this subscription) Flexible Server, two databases, firewall | App and warehouse stores |
+| `modules/database` | PostgreSQL 16 (in centralus: eastus and eastus2 reject the server size for this subscription) Flexible Server, two databases, firewall | App and warehouse stores |
 | `modules/platform` | Container Apps environment, linked to Log Analytics, shares attached | Where the apps run |
 | `modules/graph` | Neo4j 5 container app, TCP ingress, internal only | Knowledge graph (optional, `enable_neo4j`) |
 | `modules/web_app` | The web container app, HTTPS ingress, secrets, probes | The application |
