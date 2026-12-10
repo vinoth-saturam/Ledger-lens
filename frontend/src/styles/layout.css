@@ -194,6 +194,23 @@ h1, h2, h3, h4 { margin: 0; }
 /* The scroll area is gray, so the space under the last section reads as part of the well; the form's sections are white */
 .props-notice-wrap { padding: 12px 14px 0; }
 .panel--props .conn-row { background: var(--page-surface); box-shadow: inset 0 0 0 1px var(--page-line); }
+/* File pickers stay readable in the narrow properties panel and retain keyboard focus. */
+.upload-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 8px; min-width: 0; cursor: pointer; }
+.upload-pick + .upload-pick { margin-top: 14px; }
+.upload-pick__label { grid-column: 1 / -1; font-size: 12px; font-weight: 600; line-height: 18px; }
+.upload-pick__button { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; min-width: 0; padding: 5px 10px; border: 1px solid var(--page-line); border-radius: 8px; background: var(--page-surface); font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; }
+.upload-pick:hover .upload-pick__button { background: var(--page-bg); }
+.upload-pick:has(input:focus-visible) .upload-pick__button { outline: 2px solid var(--aui-focus, currentColor); outline-offset: 2px; }
+.upload-pick:has(input:disabled) { cursor: not-allowed; opacity: .6; }
+.upload-pick__count { min-width: 0; color: var(--page-muted); font-size: 11px; line-height: 15px; text-align: right; overflow-wrap: anywhere; }
+.upload-pick input[type="file"] { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.upload-pick__submit { width: 100%; min-height: 36px; white-space: normal; text-align: center; }
+.upload-required__list { gap: 0; }
+.upload-required__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 8px; min-width: 0; padding: 6px 0; border-bottom: 1px solid var(--page-line); }
+.upload-required__row:last-child { border-bottom: 0; }
+.upload-required__row > span { min-width: 0; overflow-wrap: anywhere; }
+.upload-required__status { text-align: right; white-space: nowrap; }
+.upload-required__row--agreements .upload-required__status { grid-column: 1 / -1; white-space: normal; }
 .props-notice {
   display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 10px;
   border: 1px solid var(--alert-warn-line); border-radius: 8px; background: var(--alert-warn-bg); font-size: 13px; line-height: 18px; color: var(--page-ink);

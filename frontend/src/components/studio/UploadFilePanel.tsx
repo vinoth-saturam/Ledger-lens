@@ -56,6 +56,7 @@ export function UploadFilePanel({ node, flow, onClose, onTest }: { node: FlowNod
   };
 
   const csv = requirements?.csv ?? [];
+  const dataFileCount = [...csv, "meta.json"].filter((path) => chosen[path]).length;
   const docs = Object.keys(chosen).filter((p) => p.startsWith("agreements/"));
   const originalCount = docs.filter((p) => /^agreements\/A\d{3}\.md$/.test(p)).length;
   const ready = !!requirements && csv.every((p) => chosen[p]) && !!chosen["meta.json"] && originalCount >= 120;
@@ -93,25 +94,34 @@ export function UploadFilePanel({ node, flow, onClose, onTest }: { node: FlowNod
       <div className="panel__body" style={{ overflowY: "auto" }}>
         <PanelSection title="Required files">
           <p className="small">“Load the data” reads these six CSV files. The agreement steps also read the agreement and amendment Markdown files. Include <code>meta.json</code> so the run has its date and filing limit.</p>
-          <ul className="details__list">
-            {csv.map((name) => <li key={name} className="details__row"><span className="mono small">{name}</span><span className="muted small">{chosen[name] ? "Selected" : done ? `Attached · ${(done.dataset.rows[name.replace(".csv", "")] ?? 0).toLocaleString()} rows` : "Needed"}</span></li>)}
-            <li className="details__row"><span className="mono small">meta.json</span><span className="muted small">{chosen["meta.json"] ? "Selected" : done ? "Attached" : "Needed"}</span></li>
-            <li className="details__row"><span className="mono small">agreements/*.md</span><span className="muted small">{docs.length ? originalCount : done?.originals ?? 0} of 120 originals · {docs.length ? docs.length - originalCount : done?.amendments ?? 0} amendments</span></li>
+          <ul className="details__list upload-required__list">
+            {csv.map((name) => <li key={name} className="upload-required__row"><span className="mono small">{name}</span><span className="muted small upload-required__status">{chosen[name] ? "Selected" : done ? `Attached · ${(done.dataset.rows[name.replace(".csv", "")] ?? 0).toLocaleString()} rows` : "Needed"}</span></li>)}
+            <li className="upload-required__row"><span className="mono small">meta.json</span><span className="muted small upload-required__status">{chosen["meta.json"] ? "Selected" : done ? "Attached" : "Needed"}</span></li>
+            <li className="upload-required__row upload-required__row--agreements"><span className="mono small">agreements/*.md</span><span className="muted small upload-required__status">{docs.length ? originalCount : done?.originals ?? 0} of 120 originals · {docs.length ? docs.length - originalCount : done?.amendments ?? 0} amendments</span></li>
           </ul>
           {docs.length > 0 && <p className="muted small">Selected: {docs.slice(0, 8).map((p) => p.split("/").at(-1)).join(", ")}{docs.length > 8 ? `, and ${docs.length - 8} more` : ""}</p>}
         </PanelSection>
         <PanelSection title="Choose files">
-          <label className="small" style={{ display: "grid", gap: 5 }}>CSV files and meta.json
-            <input type="file" multiple accept=".csv,.json" disabled={busy} onChange={(e) => collect(e.target.files, "csv")} />
+          <label className="upload-pick">
+            <span className="upload-pick__label">CSV files and meta.json</span>
+            <span className="upload-pick__button">Choose data files</span>
+            <span className="upload-pick__count">{dataFileCount} of {csv.length + 1} selected</span>
+            <input type="file" multiple accept=".csv,.json" disabled={busy} onChange={(e) => { collect(e.target.files, "csv"); e.target.value = ""; }} />
           </label>
-          <label className="small" style={{ display: "grid", gap: 5, marginTop: 12 }}>Agreement and amendment files
-            <input type="file" multiple accept=".md" disabled={busy} onChange={(e) => collect(e.target.files, "agreements")} />
+          <label className="upload-pick">
+            <span className="upload-pick__label">Agreement and amendment files</span>
+            <span className="upload-pick__button">Choose agreement files</span>
+            <span className="upload-pick__count">{docs.length} selected</span>
+            <input type="file" multiple accept=".md" disabled={busy} onChange={(e) => { collect(e.target.files, "agreements"); e.target.value = ""; }} />
           </label>
-          <label className="small" style={{ display: "grid", gap: 5, marginTop: 12 }}>Or choose the complete dataset folder
-            <input type="file" multiple disabled={busy} ref={(el) => el?.setAttribute("webkitdirectory", "")} onChange={(e) => collect(e.target.files, "folder")} />
+          <label className="upload-pick">
+            <span className="upload-pick__label">Complete dataset folder</span>
+            <span className="upload-pick__button">Choose folder</span>
+            <span className="upload-pick__count">Replaces the current selection</span>
+            <input type="file" multiple disabled={busy} ref={(el) => el?.setAttribute("webkitdirectory", "")} onChange={(e) => { collect(e.target.files, "folder"); e.target.value = ""; }} />
           </label>
           <p className="muted small">The answer key in <code>_key/</code> is ignored. Choose all original and amendment files from <code>agreements/</code>.</p>
-          <Button size="sm" disabled={!ready || busy} onClick={() => void upload()}>{busy ? "Uploading…" : "Upload and attach to this block"}</Button>
+          <Button className="upload-pick__submit" size="sm" disabled={!ready || busy} loading={busy} onClick={() => void upload()}>{busy ? "Uploading…" : "Upload and attach to this block"}</Button>
           {progress && <p className="small" role="status">{progress}</p>}
           {error && <p className="small runs__err" role="alert">{error}</p>}
           {done && <p className="small" role="status">Attached {done.dataset.name}, as of {done.asOf}. {done.agreements} agreement files and {Object.entries(done.dataset.rows).filter(([name]) => name !== "agreements").map(([name, rows]) => `${name}: ${rows.toLocaleString()} rows`).join(" · ")}.</p>}
