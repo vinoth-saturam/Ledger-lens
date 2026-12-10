@@ -7,8 +7,8 @@
  * does and how it runs, in the details at the bottom of the panel (add it from there, or double-click); drag it onto
  * the canvas to place it.
  */
-import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, DatabaseIcon, ArrowRightIcon, GripIcon, PlusIcon, SearchIcon, TableIcon, XIcon } from "@/lib/icons";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ArrowRightIcon, GripIcon, PlusIcon, SearchIcon, TableIcon, XIcon } from "@/lib/icons";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,9 +28,10 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { blockTypes, paletteDescription, type PaletteGroup } from "@/data/studio-mock";
 import { AddSubjectArea } from "./InsightSections";
 import { insightsApi } from "@/lib/insights";
+import { reloadCatalog } from "@/lib/workspace";
 import { businessAreas, templates, type SubjectArea } from "@/data/taxonomy";
 import { blockInfo } from "@/lib/blockInfo";
-import { DRAG_MIME, isStep, kindLabel, needsOf, runOrder } from "@/lib/flow";
+import { DRAG_MIME, isStep, kindLabel, needsOf, runOrder, type Graph } from "@/lib/flow";
 import { countStates, covers, groupFields, kpisOf, statusOf, templateGraph, useScope, valueOf, type ScopeGroup } from "@/lib/intake";
 import type { Spec } from "@/lib/spec";
 import type { Flow } from "@/lib/useFlow";
@@ -275,6 +276,13 @@ export function SubjectDetails({ area, areaName, covered, action, onClose }: {
       }
       action={action}
     >
+      {area.problem && (
+        <section className="details__group" aria-label="Problem">
+          <h4 className="details__label">Problem it solves</h4>
+          <p className="small">{area.problem}</p>
+          {area.custom && <p className="muted small">This Subject Area has its own editable canvas. Use the blocks on the left or start from another area’s canvas.</p>}
+        </section>
+      )}
       <section className="details__group" aria-label="KPIs">
         <h4 className="details__label">KPIs</h4>
         <ul className="details__list">
@@ -385,7 +393,7 @@ function SubjectRow({ area, selected, onPick, onOpen, suggested }: { area: Subje
         </span>
         <span className="subject__text">
           <span className="subject__name">{area.name}</span>
-          {suggested && <span className="subject__hint small">Suggested</span>}
+          {area.custom ? <span className="subject__hint small">Created by you</span> : suggested && <span className="subject__hint small">Suggested</span>}
         </span>
       </button>
       <Tooltip content="Show its blocks" side="right" delay={400}>
@@ -404,7 +412,8 @@ function TableItem({ table }: { table: string }) {
   const [preview, setPreview] = useState<string | null>(null);
   const toggle = () => {
     if (preview !== null) return setPreview(null);
-    api<{ rows: unknown[]; total: number }>(`/studio/tables/${name}`).then(
+    const layered = /^(clean|kpi)\./.test(name);
+    (layered ? insightsApi.tablePage(name, 0, 5) : api<{ rows: unknown[]; total: number }>(`/studio/tables/${name}`)).then(
       (r) => setPreview(JSON.stringify(r.rows, null, 2)),
       (e: unknown) => setPreview(e instanceof Error ? e.message : String(e)),
     );
@@ -447,14 +456,35 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
   const [subjectOpen, setSubjectOpen] = useState(true);
   const panelRef = useRef<HTMLDivElement>(null);
   const q = query.trim().toLowerCase();
-  const [made, setMade] = useState<{ key: string; name: string; problem: string }[]>([]);
-  const loadMade = useCallback(() => {
-    insightsApi.areas().then(
-      (r) => setMade(r.areas.filter((a) => a.key === scope.area?.id).flatMap((a) => a.subjects.filter((s) => !s.builtin).map((s) => ({ key: s.key, name: s.name, problem: s.problem })))),
-      () => setMade([]),
-    );
-  }, [scope.area?.id]);
-  useEffect(loadMade, [loadMade]);
+  const keyOf = (area: string, subject: string) => `${area}:${subject}`;
+  const canvasFor = (key: string): Graph | null => {
+    if (key === keyOf(spec.area, spec.subjects[0] ?? "")) return structuredClone(flow.graph);
+    const saved = spec.subjectGraphs?.[key];
+    if (saved) return structuredClone(saved);
+    const source = templates.find((t) => t.id === key);
+    return source ? templateGraph(source) : null;
+  };
+  const showCanvas = (area: string, subject: string, graph: Graph, picked = true) => {
+    const oldKey = spec.subjects[0] ? keyOf(spec.area, spec.subjects[0]) : null;
+    const newKey = keyOf(area, subject);
+    if (oldKey === newKey) flow.replace(graph);
+    else flow.open(graph);
+    onSpec((s) => ({
+      ...s, area, subjects: [subject], subjectsPicked: picked, graph,
+      subjectGraphs: { ...s.subjectGraphs, ...(oldKey ? { [oldKey]: flow.graph } : {}), [newKey]: graph },
+    }));
+    setSubjectOpen(true);
+    setInspected(null);
+  };
+  /** A Business or Subject Area was just added: open its own editable canvas. */
+  const added = async (areaKey: string, subjectKey: string, copyFrom: string) => {
+    const copied = copyFrom ? canvasFor(copyFrom) : null;
+    await reloadCatalog();
+    const starter = templates.find((t) => t.id === keyOf(areaKey, subjectKey));
+    const graph = copied ?? (starter ? templateGraph(starter) : null);
+    if (!graph) throw new Error("The new subject area's canvas could not be loaded");
+    showCanvas(areaKey, subjectKey, graph);
+  };
   const picking = !spec.subjectsPicked || !scope.subjects.length;
   const groups = scope.groups
     .map((g) => ({
@@ -473,8 +503,11 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
 
   /** One subject area at a time */
   const pickSubject = (id: string) => {
-    onSpec((s) => ({ ...s, subjects: [id] }));
-    setSubjectOpen(true);
+    if (id === spec.subjects[0]) return setSubjectOpen(true);
+    const key = keyOf(spec.area, id);
+    const graph = canvasFor(key);
+    if (graph) showCanvas(spec.area, id, graph, false);
+    else onSpec((s) => ({ ...s, subjects: [id], subjectsPicked: false }));
   };
   const changeSubject = () => {
     onSpec((s) => ({ ...s, subjectsPicked: false }));
@@ -483,7 +516,8 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
   const setArea = (id: string) => {
     if (id === spec.area) return;
     // A new business area has its own subject areas: pick again
-    onSpec((s) => ({ ...s, area: id, subjects: [], subjectsPicked: false }));
+    const oldKey = spec.subjects[0] ? keyOf(spec.area, spec.subjects[0]) : null;
+    onSpec((s) => ({ ...s, area: id, subjects: [], subjectsPicked: false, subjectGraphs: oldKey ? { ...s.subjectGraphs, [oldKey]: flow.graph } : s.subjectGraphs }));
     setInspected(null);
   };
 
@@ -522,14 +556,27 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
             <Button variant="primary" size="sm" className="details__button" iconRight={<Icon icon={ArrowRightIcon} />} onClick={() => onSpec((s) => ({ ...s, subjectsPicked: true }))}>
               Show its blocks
             </Button>
+            {chosen?.custom && (
+              <Select
+                aria-label="Copy canvas from"
+                label="Copy canvas from"
+                size="sm"
+                value=""
+                placeholder="Pick a subject area…"
+                onChange={(id) => {
+                  const graph = canvasFor(id);
+                  if (graph && chosen) showCanvas(spec.area, chosen.id, graph);
+                }}
+                options={businessAreas.flatMap((b) => b.subjectAreas.filter((s) => keyOf(b.id, s.id) !== keyOf(spec.area, chosen.id)).map((s) => ({ value: keyOf(b.id, s.id), label: `${b.name} / ${s.name}` })))}
+              />
+            )}
             {starter && (
               <Button
                 variant="secondary"
                 size="sm"
                 className="details__button"
                 onClick={() => {
-                  flow.replace(templateGraph(starter));
-                  onSpec((s) => ({ ...s, subjectsPicked: true }));
+                  if (chosen) showCanvas(spec.area, chosen.id, templateGraph(starter));
                 }}
               >
                 Start its flow on the canvas
@@ -606,23 +653,15 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
                       area={a}
                       selected={chosen?.id === a.id}
                       onPick={() => pickSubject(a.id)}
-                      onOpen={() => onSpec((s) => ({ ...s, subjects: [a.id], subjectsPicked: true }))}
+                      onOpen={() => {
+                        const graph = canvasFor(keyOf(spec.area, a.id));
+                        if (graph) showCanvas(spec.area, a.id, graph);
+                      }}
                       suggested={covers(a, askedKpis).length > 0}
                     />
                   ))}
-                  {made.map((m) => (
-                    <div key={m.key} className="subject" title={m.problem}>
-                      <span className="subject__main">
-                        <span className="subject__tile"><Icon icon={DatabaseIcon} size={16} /></span>
-                        <span className="subject__text">
-                          <span className="subject__name">{m.name}</span>
-                          <span className="subject__hint small">Created by you · report in Report</span>
-                        </span>
-                      </span>
-                    </div>
-                  ))}
                 </div>
-                <AddSubjectArea areaKey={scope.area?.id ?? ""} onDone={loadMade} />
+                <AddSubjectArea areaKey={scope.area?.id ?? ""} onDone={added} />
               </div>
             )}
             {tab === "blocks" && !picking && (

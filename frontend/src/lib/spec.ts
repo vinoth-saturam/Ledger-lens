@@ -42,6 +42,8 @@ export type Spec = {
   owner: string;
   /** The canvas, as last left */
   graph: Graph | null;
+  /** Each subject area's canvas, keyed by business area and subject area. */
+  subjectGraphs?: Record<string, Graph>;
   /** Where it is in its life (src/lib/lifecycle.ts); a draft until promoted */
   stage?: Stage;
   /** When it went to the sandbox, and live */

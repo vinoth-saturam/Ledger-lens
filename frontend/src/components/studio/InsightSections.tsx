@@ -13,7 +13,7 @@ import { CodeBlock } from "@/components/ui/code-block";
 import { TextArea } from "@/components/ui/text-area";
 import { TextField } from "@/components/ui/text-field";
 import { ApiError, activity, onActivity } from "@/lib/backend";
-import { allSubjectAreas, areaOf } from "@/data/taxonomy";
+import { allSubjectAreas, areaOf, businessAreas } from "@/data/taxonomy";
 import { insightsApi, type AreaCoverage, type Why, type AreaTree, type InsightStatus, type Kpi, type KpiDetail, type StepExplanation } from "@/lib/insights";
 import { useUseCase } from "@/lib/spec";
 import { Icon } from "./Icon";
@@ -22,7 +22,7 @@ import { GraphLineage } from "./GraphLineage";
 import { PanelSection } from "./PropertiesPanel";
 
 const tone: Record<Kpi["status"], BadgeTone> = { proposed: "info", approved: "success", rejected: "neutral" };
-const say = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong");
+const say = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 
 /** Why each block of this canvas is used for its Business Area / Subject Area: one answer for the whole canvas */
 function useWhy(): { why: Why | null; error: string } {
@@ -193,7 +193,7 @@ function KpiCard({ kpi, onChanged }: { kpi: Kpi; onChanged: () => void }) {
 }
 
 /** The "+" after the last Subject Area in the library: adds a Subject Area under a Business Area (or a new one) */
-export function AddSubjectArea({ areaKey, onDone }: { areaKey: string; onDone: () => void }) {
+export function AddSubjectArea({ areaKey, onDone }: { areaKey: string; onDone: (area: string, subject: string, copyFrom: string) => void | Promise<void> }) {
   const NEW = "__new__";
   const [open, setOpen] = useState(false);
   const [areas, setAreas] = useState<AreaTree>([]);
@@ -201,6 +201,8 @@ export function AddSubjectArea({ areaKey, onDone }: { areaKey: string; onDone: (
   const [newArea, setNewArea] = useState("");
   const [name, setName] = useState("");
   const [problem, setProblem] = useState("");
+  const [copy, setCopy] = useState("");
+  const [created, setCreated] = useState<{ area: string; subject: string; copy: string } | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -214,15 +216,31 @@ export function AddSubjectArea({ areaKey, onDone }: { areaKey: string; onDone: (
     setBusy(true);
     setMessage("");
     try {
-      let key = area;
-      if (area === NEW) key = (await insightsApi.newArea(newArea.trim(), "")).key;
-      if (!key) throw new ApiError(0, "Pick a Business Area");
-      await insightsApi.newSubject(key, name.trim(), "", problem.trim(), []);
+      let done = created;
+      if (!done) {
+        let key = area;
+        if (area === NEW) {
+          const madeArea = await insightsApi.newArea(newArea.trim(), "");
+          key = madeArea.key;
+          setArea(key);
+          setAreas((current) => [...current, { key, name: newArea.trim(), user: false, subjects: [] }]);
+        }
+        if (!key) throw new ApiError(0, "Pick a Business Area");
+        const [sourceArea, sourceSubject] = copy.split(":");
+        const source = areas.find((b) => b.key === sourceArea)?.subjects.find((s) => s.key === sourceSubject);
+        const fallback = businessAreas.find((b) => b.id === sourceArea)?.subjectAreas.find((s) => s.id === sourceSubject);
+        const tables = source?.tables ?? fallback?.goldTables.filter((t) => /^(clean|kpi)\./.test(t)) ?? [];
+        const made = await insightsApi.newSubject(key, name.trim(), "", problem.trim(), tables);
+        done = { area: key, subject: made.key, copy };
+        setCreated(done);
+      }
+      await onDone(done.area, done.subject, done.copy);
       setName("");
       setProblem("");
       setNewArea("");
-      setArea(key);
-      onDone();
+      setCopy("");
+      setArea(done.area);
+      setCreated(null);
       close();
     } catch (e) {
       setMessage(say(e));
@@ -230,7 +248,7 @@ export function AddSubjectArea({ areaKey, onDone }: { areaKey: string; onDone: (
       setBusy(false);
     }
   };
-  const ready = name.trim().length >= 3 && problem.trim().length >= 10 && (area !== NEW || newArea.trim().length >= 3);
+  const ready = !!created || (name.trim().length >= 3 && problem.trim().length >= 10 && (area !== NEW || newArea.trim().length >= 3));
   return (
     <div className="subject-add" style={{ marginTop: 4 }}>
       {!open ? (
@@ -250,15 +268,28 @@ export function AddSubjectArea({ areaKey, onDone }: { areaKey: string; onDone: (
             label="Business Area"
             value={area}
             onChange={setArea}
+            disabled={!!created}
             options={[...areas.map((a) => ({ value: a.key, label: a.name })), { value: NEW, label: "New Business Area…" }]}
           />
-          {area === NEW && <TextField size="sm" label="New Business Area name" value={newArea} onChange={(e) => setNewArea(e.target.value)} />}
-          <TextField size="sm" label="Subject Area name" value={name} onChange={(e) => setName(e.target.value)} />
-          <TextArea label="Problem it should help solve" value={problem} onChange={(e) => setProblem(e.target.value)} minRows={3} maxRows={6} hint="One or two sentences: the KPI suggestions follow it." />
+          {area === NEW && <TextField size="sm" label="New Business Area name" value={newArea} onChange={(e) => setNewArea(e.target.value)} disabled={!!created} />}
+          <TextField size="sm" label="Subject Area name" value={name} onChange={(e) => setName(e.target.value)} disabled={!!created} />
+          <TextArea label="Problem it should help solve" value={problem} onChange={(e) => setProblem(e.target.value)} minRows={3} maxRows={6} hint="One or two sentences: the KPI suggestions follow it." disabled={!!created} />
+          <Select
+            size="sm"
+            label="Start from another Subject Area (optional)"
+            value={copy}
+            onChange={setCopy}
+            disabled={!!created}
+            options={[
+              { value: "", label: "New subject starter canvas" },
+              ...businessAreas.flatMap((b) => b.subjectAreas.map((s) => ({ value: `${b.id}:${s.id}`, label: `${b.name} / ${s.name}` }))),
+            ]}
+          />
+          <p className="muted small">Your new Subject Area opens with a starter canvas or a copy of the one you choose. Its blocks and connections can be edited independently.</p>
           {message && <p className="small" role="alert">{message}</p>}
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <Button type="button" size="sm" variant="ghost" onClick={close}>Cancel</Button>
-            <Button type="submit" size="sm" disabled={!ready || busy}>Add</Button>
+            <Button type="submit" size="sm" disabled={!ready || busy}>{created ? "Open created area" : "Create and open canvas"}</Button>
           </div>
         </form>
       )}

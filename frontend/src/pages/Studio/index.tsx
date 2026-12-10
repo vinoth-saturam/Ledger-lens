@@ -131,7 +131,10 @@ function Studio({ spec }: { spec: Spec }) {
   const propertiesSize = useRef(sizes.properties);
   const flow = useFlow(spec.graph);
   // The spec follows every change: the flow, the name, the goal and the owner, kept as a draft in this browser
-  useEffect(() => setSpec((s) => ({ ...s, graph: flow.graph })), [flow.graph]);
+  useEffect(() => setSpec((s) => {
+    const key = s.subjects[0] ? `${s.area}:${s.subjects[0]}` : null;
+    return { ...s, graph: flow.graph, subjectGraphs: key ? { ...s.subjectGraphs, [key]: flow.graph } : s.subjectGraphs };
+  }), [flow.graph]);
   useEffect(() => setSpec((s) => ({ ...s, title: useCase.title, owner: useCase.owner, values: { ...s.values, goal: useCase.goal } })), [useCase]);
   const scope = scopeOf(spec);
   const stage = stageOf(spec);
@@ -156,8 +159,17 @@ function Studio({ spec }: { spec: Spec }) {
   };
   /** A template fills the canvas; its main subject area becomes the use case's when it's for the same business area */
   const loadTemplate = (t: Template) => {
-    flow.replace(templateGraph(t));
-    if (t.area === spec.area) setSpec((s) => ({ ...s, subjects: t.subjectAreas.slice(0, 1), subjectsPicked: true }));
+    const graph = templateGraph(t);
+    const nextSubject = t.area === spec.area && !scope.subjects[0]?.custom ? t.subjectAreas[0] : spec.subjects[0];
+    const oldKey = spec.subjects[0] ? `${spec.area}:${spec.subjects[0]}` : null;
+    const nextKey = nextSubject ? `${spec.area}:${nextSubject}` : null;
+    flow.replace(graph);
+    setSpec((s) => ({
+      ...s, graph,
+      subjects: nextSubject ? [nextSubject] : s.subjects,
+      subjectsPicked: true,
+      subjectGraphs: { ...s.subjectGraphs, ...(oldKey ? { [oldKey]: flow.graph } : {}), ...(nextKey ? { [nextKey]: graph } : {}) },
+    }));
   };
   const tests = useTestRuns(flow.graph);
   const runState: Record<string, RunState> = {};

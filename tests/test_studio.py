@@ -1256,3 +1256,57 @@ def test_the_forecast_report_reads_the_newest_run_that_took_the_forecast_step(
     assert "forecast" not in activity(admin)["testRuns"][0]["plan"]
     again = ok(admin.get("/api/studio/reports/forecast"))
     assert again["empty"] == "" and again["sections"] == first["sections"]
+
+
+def test_areas_a_person_added_are_offered_with_every_block_and_a_small_template() -> None:
+    blocks = [
+        {"id": f"sg-{s}", "name": s, "type": "read", "description": ""}
+        for s in ("load", "notes", "kpis", "match")
+    ]
+    needs = {"kpis": ["notes", "load"]}
+    made = [
+        {"area": "retail-ops", "area_name": "Retail ops", "user": "Store lead",
+         "key": "shelf-audit", "name": "Shelf audit", "tables": ["clean.visits"],
+         "problem": "Which stores miss the agreed shelf share"},
+        {"area": "commercial-finance", "area_name": "Commercial finance", "user": "",
+         "key": "retailer-risk", "name": "Retailer risk", "tables": [],
+         "problem": "Which retailers short-pay most often"},
+        {"area": "empty-one", "area_name": "Empty one", "user": "",
+         "key": "", "name": "", "tables": [], "problem": ""},
+    ]  # fmt: skip
+    areas = {a["id"]: a for a in studio.business_areas(blocks, needs, made)}
+    # a new Business Area appears (even with no Subject Area yet); an existing one gains the subject
+    assert set(areas) >= {"retail-ops", "empty-one", "commercial-finance"}
+    assert areas["empty-one"]["subjects"] == []
+    assert areas["retail-ops"]["approverRole"] == "Store lead"
+    assert areas["commercial-finance"]["subjects"][-1]["id"] == "retailer-risk"
+    audit = areas["retail-ops"]["subjects"][0]
+    # every block is offered to drag on; the template is only load, its prerequisites and the KPI step
+    assert [b["id"] for b in audit["blocks"]] == [b["id"] for b in blocks]
+    assert audit["starter"] == ["sg-notes", "sg-load", "sg-kpis"]
+    assert audit["custom"] and audit["goldTables"] == ["clean.visits"]
+
+
+def test_a_created_subject_is_available_in_the_studio_with_its_source_tables(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    made = ok(
+        admin.post(
+            "/api/insights/areas/commercial-finance/subjects",
+            json={
+                "name": "Retailer signals",
+                "description": "",
+                "problem": "Find the retailers whose deductions need attention",
+                "tables": ["clean.deductions", "clean.retailers"],
+            },
+        ),
+        201,
+    )
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    subject = next(s for s in area["subjects"] if s["id"] == made["key"])
+    assert subject["custom"] is True
+    assert subject["goldTables"] == ["clean.deductions", "clean.retailers"]
+    assert subject["starter"]
+    assert {b["id"] for b in subject["blocks"]} <= set(catalog["blockTypes"])

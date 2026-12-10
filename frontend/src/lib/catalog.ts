@@ -42,6 +42,10 @@ type CatalogSubject = {
   goldTables: string[];
   kpis: string[];
   blocks: { id: string; name: string; type: SubjectBlockType; description: string }[];
+  /** Added by a person: it lists every block, and starts from just these steps (with `sg-` ids) */
+  custom?: boolean;
+  problem?: string;
+  starter?: string[];
   needs: { id: string; name: string; type: SubjectBlockType; description: string }[];
   reports: { id: string; title: string }[];
 };
@@ -163,7 +167,7 @@ export function applyCatalog(c: Catalog) {
   // order, wired as the pipeline is, with an Email notify on completion (no recipients: it writes nothing until you add some)
   const insightIds = new Set((c.insightTypes ?? []).map((t) => t.replace(/^sg-/, "")));
   const forSubject = (areaId: string, s: CatalogSubject) => {
-    const want = new Set([...s.needs, ...s.blocks].map((b) => b.id));
+    const want = new Set(s.starter ?? [...s.needs, ...s.blocks].map((b) => b.id));
     const ids = order.filter((id) => want.has(`sg-${id}`) && !insightIds.has(id));
     // The semantic layer, the KPI proposals and the approved KPIs branch off the KPI step: any flow that has it carries them
     const insight = ids.includes("kpis") ? order.filter((id) => insightIds.has(id)) : [];

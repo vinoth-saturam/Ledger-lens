@@ -24,6 +24,7 @@ from service import canvas_flow, catalog, notify
 from service.config import LOCKED_SETTINGS, ROOT, Config
 from service.models import (
     AuditEntry,
+    BusinessArea,
     Case,
     Dataset,
     Dispute,
@@ -31,6 +32,7 @@ from service.models import (
     Run,
     RunFinding,
     RunStep,
+    SubjectArea,
     UseCase,
     User,
 )
@@ -38,6 +40,9 @@ from service.readiness import app_config
 from usecase.run import load_block
 
 PREFIX = "sg-"
+# The steps a Subject Area that a person added starts from: load the data and build the KPI layer. The
+# steps that must run before them come with them; every other block is in the library to drag on.
+MADE_STARTER = ("load", "kpis")
 # When a connection fires, as in Azure Data Factory's activity dependencies: out = on success
 # (the default), fail = on failure, done = on completion (either way). Same list as
 # frontend/src/lib/conditions.ts.
@@ -405,14 +410,19 @@ def upstream(spec: Any) -> dict[str, list[str]]:
 
 
 def business_areas(
-    blocks: list[dict[str, str]], needs: dict[str, list[str]] | None = None
+    blocks: list[dict[str, str]],
+    needs: dict[str, list[str]] | None = None,
+    made: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """The statement's two users, and the data each looks at. One use case and one
     pipeline: a subject area is a view of it, with its tables, steps and reports. The
     first subject area is the whole pipeline.
 
     A subject area lists the steps that make its figures (`blocks`) and, apart, the steps
-    that must run before them (`needs`), worked out from how the steps are wired."""
+    that must run before them (`needs`), worked out from how the steps are wired.
+
+    `made`: the Business and Subject Areas a person added (see `made_areas`). Their subject
+    areas list every block, to drag onto the canvas, and start from a small template."""
     names = {k["id"]: k["name"] for k in kpi_definitions()["areas"]}
     needs = needs or {}
 
@@ -437,7 +447,7 @@ def business_areas(
             "reports": [{"id": r, "title": REPORT_TITLES[r]} for r in reports],
         }
 
-    return [
+    areas: list[dict[str, Any]] = [
         {
             "id": AREA_ID,
             "name": "Commercial finance",
@@ -495,6 +505,57 @@ def business_areas(
             ],
         },
     ]  # fmt: skip
+    for item in made or []:
+        found = next((a for a in areas if a["id"] == item["area"]), None)
+        if found is None:
+            found = {
+                "id": item["area"], "name": item["area_name"],
+                "approverRole": item["user"] or "Analyst", "breakdowns": [],
+                "subjects": [], "custom": True,
+            }  # fmt: skip
+            areas.append(found)
+        if not item["key"]:  # a Business Area with no Subject Area yet
+            continue
+        one = subject(item["key"], item["name"], (), (), (), ())
+        before = {s for step in MADE_STARTER for s in (needs or {}).get(step, [])}
+        one.update(
+            goldTables=list(item["tables"]),
+            custom=True,
+            problem=item["problem"],
+            starter=[
+                PREFIX + s
+                for s in dict.fromkeys(
+                    (*sorted(before - set(MADE_STARTER)), *MADE_STARTER)
+                )
+            ],
+        )
+        found["subjects"].append(one)
+    return areas
+
+
+def made_areas(db: Session) -> list[dict[str, Any]]:
+    """What people added under 'Add a Subject Area': new Business Areas, and Subject Areas of
+    any Business Area. The statement's own areas are not listed here."""
+    rows: list[dict[str, Any]] = []
+    for area in db.scalars(select(BusinessArea).order_by(BusinessArea.id)):
+        base = {"area": area.key, "area_name": area.name, "user": area.user_label}
+        subjects = [
+            sa
+            for sa in db.scalars(
+                select(SubjectArea)
+                .where(SubjectArea.business_area_id == area.id)
+                .order_by(SubjectArea.id)
+            )
+            if not sa.builtin
+        ]
+        if not area.builtin and not subjects:
+            rows.append({**base, "key": "", "name": "", "tables": [], "problem": ""})
+        rows.extend(
+            {**base, "key": sa.key, "name": sa.name, "tables": list(sa.tables or []),
+             "problem": sa.problem}
+            for sa in subjects
+        )  # fmt: skip
+    return rows
 
 
 def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
@@ -645,7 +706,7 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
     limit_text = f"INR {limit:,.0f}" if limit is not None else "the limit in meta.json"
     return {
         "industry": "CPG",
-        "areas": business_areas(subject_blocks, upstream(spec)),
+        "areas": business_areas(subject_blocks, upstream(spec), made_areas(db)),
         "blockTypes": block_types,
         "queueType": QUEUE,
         "coreTypes": core_types,
@@ -1116,7 +1177,9 @@ def latest_good_run(
     )
     # A use case has several canvases; a subject area's starter flow stops early and keeps no findings.
     # The reports read the newest run that did judge the deductions, else the newest of any kind.
-    judged = good.where(select(RunFinding.id).where(RunFinding.run_id == Run.id).exists())
+    judged = good.where(
+        select(RunFinding.id).where(RunFinding.run_id == Run.id).exists()
+    )
     return (
         db.scalars(judged.order_by(Run.id.desc()).limit(1)).first()
         or db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
