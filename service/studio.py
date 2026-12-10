@@ -1116,7 +1116,9 @@ def latest_good_run(
     )
     # A use case has several canvases; a subject area's starter flow stops early and keeps no findings.
     # The reports read the newest run that did judge the deductions, else the newest of any kind.
-    judged = good.where(select(RunFinding.id).where(RunFinding.run_id == Run.id).exists())
+    judged = good.where(
+        select(RunFinding.id).where(RunFinding.run_id == Run.id).exists()
+    )
     return (
         db.scalars(judged.order_by(Run.id.desc()).limit(1)).first()
         or db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
