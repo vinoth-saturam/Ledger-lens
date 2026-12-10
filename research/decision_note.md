@@ -76,6 +76,8 @@ Seed 42 with typing errors put into the agreement id or code of 241 of 600 refer
 | Filings whose evidence supports the finding | 70/80 | 75/84 | 91/99 |
 | Model calls and cost | 0 | 111, $1.15 | 273, $2.22 |
 
+**A second run on the current `main`** (the pipeline is now 20 steps: `self_check_findings` and `forecast_recovery` were added; defaults 200 and 40; same messy copy, `gpt-6.2-sol`): right agreements 94.9% (555/585), planted right finding and amount 84.2% (101/120), planted filed automatically and right 78.3% (94/120), valid filed 1 (D0568), filings with supporting evidence 92 of 100, 276 model calls, $2.24. That is within a point of the first run on every line, so two runs agree (95.0 / 84.2 / 77.5 before). The new self-check re-derived 108 fileable findings and none disagreed, so it did not catch D0568: the terms it re-derives from are consistent with the damaged text.
+
 The caps limit how many unclear cases reach the model. At 20 each, 20 of 136 unclear references went to the model (18 settled); the agent took 20 of the 118 left and settled 15; the other 98 were over its cap and went to a person with no model look. At 200 all 136 went to the model, which settled 106; the agent took the other 30 and settled 14; 16 went to a person.
 
 Defaults: the reference step (`max_cases`) is 200, one short call a case. The agent (`max_agent_cases`) is 40: the handbook puts an agent case at 25 to 60 seconds, so 40 cases is 17 to 40 minutes at worst; we measured about 10 seconds a case on `gpt-6.2-sol`.
@@ -119,7 +121,7 @@ The live-model row means the real model did not obey any of the 14 reference-tex
 - Do the numbers hold on another team's data? Fresh seeds 7, 11 and 99 pass offline (they plant the same counts, so the numbers match). With a live model on those seeds the agent was never wrong, but the reference step made 2 wrong picks across 60 forced cases, which we have not investigated.
 - Why did one noisy run of the model alone fail? Likely failed calls; not confirmed.
 - The injection attacks aimed at rep notes, agreement files and the agent have not been run on a live model. The 14 reference-text attacks have: 0 succeed with or without the guardrails.
-- The messy-data run is one live run per setting, so there is no spread yet. At 84.2% the planted-finding line is 0.8 points under its 85% need.
+- The messy-data live run has been done twice with the final settings and agrees within a point, which is a spread of two. At 84.2% in both, the planted-finding line is 0.8 points under its 85% need.
 - Does the hybrid's advantage grow as the typing-error rate rises, and where does exact-keys-only stop being enough?
 - Real cost per run once `MODEL_PRICE_PER_MTOK` is set.
 
