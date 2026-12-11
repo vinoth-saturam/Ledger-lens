@@ -73,7 +73,8 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 | Rail: Deployments | Every use case; open one or start another |
 | Rail: Monitor | Runs of every use case, notifications, and the audit trail (admins) |
 | Rail: Playground | Ask anything about the whole application, narrowed to a use case, Business Area, Subject Area or chosen KPIs (see "The Playground") |
-| Rail: KPIs, Configure | The measures from the latest run with their definitions (from `graph/ontology.yaml`); datasets (an admin picks the active one), model, email set-up and users |
+| Rail: KPIs | The measures from the latest run with their definitions (from `graph/ontology.yaml`) |
+| Rail: Configure | A grid of boxes with their state: Datasets (an admin picks the active one), Data source, Graphs, Model, Email, Users (admins). The boxes fill the page. Pressing one opens its details in a resizable panel on the right (Esc or the close button shuts it); a banner on top opens the setup checklist (dataset, model, warehouse, knowledge graph, email) with the fix for each. Settings from `.env` are shown, never edited; keys and passwords never |
 
 Automation studio on the rail is not built.
 
