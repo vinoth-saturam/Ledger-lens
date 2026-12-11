@@ -4,6 +4,7 @@ import { useSession } from "@/lib/session";
 import LoginPage from "@/pages/Login";
 import OnboardingPage from "@/pages/Onboarding";
 import StudioPage from "@/pages/Studio";
+import { Splash } from "@/components/studio/Loading";
 import { useUseCase } from "@/lib/spec";
 import { useWorkspace } from "@/lib/workspace";
 
@@ -38,9 +39,9 @@ export default function App() {
         <ComponentsPage />
       </Suspense>
     );
-  if (session === undefined) return null;
+  if (session === undefined) return <Splash label="Loading ROIzor Studio…" />;
   if (!session) return <LoginPage />;
-  if (!ready) return error ? <p role="alert" className="muted" style={{ padding: 24 }}>{error}</p> : null;
+  if (!ready) return error ? <p role="alert" className="muted" style={{ padding: 24 }}>{error}</p> : <Splash label="Opening ROIzor Studio…" />;
   if (path === "/login" || to) return null;
   return path === "/new" ? <OnboardingPage /> : <StudioPage />;
 }

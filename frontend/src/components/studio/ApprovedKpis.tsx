@@ -75,6 +75,8 @@ export function ApprovedKpis({ areaKey, name }: { areaKey: string; name: string 
   const { kpis, error, retry } = useKpis(areaKey);
   const approved = (kpis ?? []).filter((k) => k.status === "approved");
   const runId = activity().report.source?.runId;
+  // While a run is going its KPIs are not there yet: say so instead of "not computed"
+  const running = /queued|running/i.test(activity().latest?.state ?? "");
   return (
     <section className="report__section" aria-label={`Approved KPIs of ${name}`}>
       <h2 className="report__subhead">Approved KPIs</h2>
@@ -86,7 +88,7 @@ export function ApprovedKpis({ areaKey, name }: { areaKey: string; name: string 
             <Card key={k.id} className="report__stat">
               <CardContent className="report__stat-body">
                 <span className="muted small" title={k.definition}>{k.name}</span>
-                <span className="report__stat-value">{!runId || k.computedRunId !== runId ? "Not computed in this run" : k.rows > 1 ? `${k.rows.toLocaleString()} groups` : withUnit(k.value, k.unit)}</span>
+                <span className="report__stat-value" data-computing={(!runId || k.computedRunId !== runId) && running || undefined}>{!runId || k.computedRunId !== runId ? (running ? "Computing…" : "Not computed in this run") : k.rows > 1 ? `${k.rows.toLocaleString()} groups` : withUnit(k.value, k.unit)}</span>
                 {runId === k.computedRunId && <Rows kpi={k} />}
               </CardContent>
             </Card>

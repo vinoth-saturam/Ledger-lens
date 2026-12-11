@@ -31,6 +31,7 @@ import { StageToast, watchFor, type Watch } from "@/components/studio/StageToast
 import { api } from "@/lib/backend";
 import { clearProgress, useProgress } from "@/lib/progress";
 import { takePlace } from "@/lib/place";
+import { PageLoading } from "@/components/studio/Loading";
 import { showReport } from "@/lib/reportSection";
 import { openUseCase, refresh } from "@/lib/workspace";
 import { blockersOf, stageOf } from "@/lib/lifecycle";
@@ -94,6 +95,8 @@ function Studio({ spec }: { spec: Spec }) {
   });
   /** The rail's place: the Studio's own modes show under "optimization" */
   const [place, setPlace] = useState<RailId>(takePlace);
+  /** A use case is being opened from the Overview: say so until its screen replaces this one */
+  const [opening, setOpening] = useState(false);
   /** The Optimization studio opens on its Overview: the use cases to switch between and their reports */
   const [overview, setOverview] = useState(() => sessionStorage.getItem("roizor-studio-overview") === "1");
   const showOverview = (on: boolean) => {
@@ -458,6 +461,8 @@ function Studio({ spec }: { spec: Spec }) {
         page(<KpisView onReport={() => { showReport(spec.subjects[0] ?? "overview", `${spec.id ?? "new"}:${spec.area}:${spec.subjects[0] ?? "none"}`); setMode("report"); }} />)
       ) : place === "configure" ? (
         page(<ConfigureView />)
+      ) : opening ? (
+        page(<PageLoading label="Opening the use case…" />)
       ) : overview ? (
         page(
           <OverviewView
@@ -467,8 +472,12 @@ function Studio({ spec }: { spec: Spec }) {
               if (id === spec.id) setMode(to);
               else {
                 sessionStorage.setItem(`roizor-studio-mode-${id}`, to);
+                setOpening(true);
                 showOverview(false);
-                void openUseCase(id);
+                void openUseCase(id).catch(() => {
+                  setOpening(false);
+                  showOverview(true);
+                });
               }
             }}
           />,

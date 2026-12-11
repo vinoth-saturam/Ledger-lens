@@ -978,14 +978,25 @@ h1, h2, h3, h4 { margin: 0; }
 
 .report__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .kpi-loading__card { display: grid; gap: 12px; align-content: start; min-height: 114px; padding: 16px; border: 1px solid var(--page-line); border-radius: var(--aui-radius, 12px); background: var(--page-surface); }
-.kpi-loading__line { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--page-bg), var(--page-line), var(--page-bg)); background-size: 200% 100%; animation: kpi-loading 1.4s ease-in-out infinite; }
+.kpi-loading__line { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--page-line) 25%, color-mix(in srgb, var(--page-line) 55%, var(--page-muted) 45%) 50%, var(--page-line) 75%); background-size: 200% 100%; animation: kpi-loading 1.4s ease-in-out infinite; }
 .kpi-loading__line--label { width: 55%; }
 .kpi-loading__line--value { width: 72%; height: 28px; }
 .kpi-loading__line--detail { width: 88%; }
 .kpi-loading__error { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
 .kpi-suggestion-loading { display: grid; min-width: 0; }
+.splash { min-height: 100vh; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 15px; color: var(--page-muted); }
+.pageload { display: grid; align-content: start; gap: 18px; padding: 28px 24px; max-width: 1100px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.pageload[data-fill] { min-height: 60vh; }
+.pageload__label { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; color: var(--page-muted); }
+.pageload__body, .skel-report > div { display: grid; gap: 18px; }
+.skel-report { display: grid; gap: 14px; }
+.skel-table { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--page-line); border-radius: var(--aui-radius, 12px); background: var(--page-surface); }
+.skel-table .kpi-loading__line { height: 14px; width: 100%; }
+.skel-table .kpi-loading__line:nth-child(odd) { width: 92%; }
+.report__stat-value[data-computing] { color: var(--page-muted); animation: kpi-pulse 1.4s ease-in-out infinite; }
+@keyframes kpi-pulse { 50% { opacity: 0.45; } }
 @keyframes kpi-loading { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .kpi-loading__line { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .kpi-loading__line, .report__stat-value[data-computing] { animation: none; } }
 .report__stat-body { display: grid; gap: 6px; min-width: 0; }
 /* The card's surface fills its tray, so a short card in the row doesn't show the tray under it */
 .report__stat > .ui-crd__card { flex: 1 1 auto; }

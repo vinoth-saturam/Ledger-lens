@@ -168,3 +168,7 @@ src/
 | No backend: clearing site data loses the draft and the sign-in | `src/lib/spec.ts`, `src/lib/session.ts` |
 | **Share** and **Go live** aren't connected to anything | `TopBar`, `src/lib/lifecycle.ts` |
 | The build warns that one bundle is over 500 kB (there's no code splitting yet) | `vite.config.ts` |
+
+## Loading states
+
+No screen is blank while it waits for the service. `components/studio/Loading.tsx` holds the pieces: `Splash` (the whole window, before sign-in and the workspace are known), `PageLoading` (opening a use case from the Overview), `ReportLoading` and `TableSkeleton` (a report, and the run's findings, while they load). KPI cards use `KpiSkeleton`, and a KPI whose run is still going reads "Computing…" rather than "Not computed in this run". All use the same shimmer and respect reduced motion.
