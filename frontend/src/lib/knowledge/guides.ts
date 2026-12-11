@@ -148,7 +148,7 @@ export const GUIDES: Doc[] = [
     title: "Monitor page",
     pages: ["monitor"],
     tags: "monitor audit notifications emails failed runs",
-    text: "Monitor shows the last 30 runs of every use case, the last 20 notifications (emails written to the outbox or sent) and, for admins, the last 40 audit entries.",
+    text: "Monitor shows three boxes at the top: Runs (the last 30 runs of every use case), Notifications (the last 20 emails written to the outbox or sent) and, for admins, the Audit trail (the last 40 actions). Runs is selected first; press another box to see its table below.",
     follow: ["Did any run fail?", "Where are the emails written?"],
   }),
   g({
