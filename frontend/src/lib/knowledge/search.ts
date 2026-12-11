@@ -8,7 +8,7 @@
  */
 
 /** Where the person is. The first four are the Studio's modes; the rest are the rail's places and the start screen */
-export type PageId = "design" | "report" | "runs" | "manage" | "overview" | "deployments" | "monitor" | "kpis" | "configure" | "onboarding";
+export type PageId = "design" | "report" | "runs" | "manage" | "overview" | "deployments" | "monitor" | "kpis" | "configure" | "playground" | "onboarding";
 
 /** "docs" is a passage of the project documentation, found by the service; "flow" is the rules' reading of the canvas */
 export type DocKind = "guide" | "kpi" | "report" | "run" | "data" | "area" | "usecase" | "docs" | "flow";

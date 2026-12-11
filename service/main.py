@@ -13,7 +13,15 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from contract.model import make_model
-from service import catalog, insights, insights_api, readiness, security, studio_api
+from service import (
+    catalog,
+    insights,
+    insights_api,
+    playground_api,
+    readiness,
+    security,
+    studio_api,
+)
 from service.api import router
 from service.config import Config, from_env
 from service.db import make_engine, make_sessions
@@ -24,6 +32,7 @@ from service.warehouse import Warehouse
 DRAFTS_PER_WINDOW = 20
 MAILS_PER_WINDOW = 5
 ASKS_PER_WINDOW = 40
+PLAYGROUND_ASKS_PER_WINDOW = 30
 CLIENT_HEADER = "x-requested-with"
 CLIENT_VALUE = "shelfguard"
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
@@ -81,6 +90,9 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.make_model = make_model  # tests hand in a fake
     app.state.drafts = security.Throttle(DRAFTS_PER_WINDOW, config.login_window_s)
     app.state.assistant = security.Throttle(ASKS_PER_WINDOW, config.login_window_s)
+    app.state.playground = security.Throttle(
+        PLAYGROUND_ASKS_PER_WINDOW, config.login_window_s
+    )
     app.state.mails = security.Throttle(MAILS_PER_WINDOW, config.login_window_s)
     app.state.throttle = security.Throttle(config.login_attempts, config.login_window_s)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(config.allowed_hosts))
@@ -111,6 +123,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(studio_api.router)
     app.include_router(insights_api.router)
+    app.include_router(playground_api.router)
     _serve_front_end(app, config)
     return app
 

@@ -72,9 +72,11 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 | Library, Blocks, Data and Subject Areas | The business areas and their subject areas (below), including ones people added ("Add a Subject Area", with edit and delete for those); the active dataset's tables with row counts and their first rows; buttons to the area's reports |
 | Rail: Deployments | Every use case; open one or start another |
 | Rail: Monitor | Runs of every use case, notifications, and the audit trail (admins) |
-| Rail: KPIs, Configure | The measures from the latest run with their definitions (from `graph/ontology.yaml`); datasets (an admin picks the active one), model, email set-up and users |
+| Rail: Playground | Ask anything about the whole application, narrowed to a use case, Business Area, Subject Area or chosen KPIs (see "The Playground") |
+| Rail: KPIs | The measures from the latest run with their definitions (from `graph/ontology.yaml`) |
+| Rail: Configure | A grid of boxes with their state: Datasets (an admin picks the active one), Data source, Graphs, Model, Email, Users (admins). The boxes fill the page. Pressing one opens its details in a resizable panel on the right (Esc or the close button shuts it); a banner on top opens the setup checklist (dataset, model, warehouse, knowledge graph, email) with the fix for each. Settings from `.env` are shown, never edited; keys and passwords never |
 
-Playground and Automation studio on the rail are not built.
+Automation studio on the rail is not built.
 
 ## Business areas and reports
 
@@ -137,6 +139,23 @@ The sparkle button on every Studio page opens the Assistant. The browser answers
 | With no model, an error or the throttle the reply is `{"source": "none", "reason": …}` and the browser keeps its own answer | same |
 
 The documents are read once when the first question arrives. Restart the service after changing them.
+
+## The Playground
+
+The Playground (rail, top) answers questions about the whole installation, not one page: use cases, Business and Subject Areas, KPIs and their values, datasets and tables, runs, reports, the analyst queue and dispute ledger, and how the model, the warehouse and the graph are connected. The person can narrow a question to a use case, a Business Area, a Subject Area or ticked KPIs. `GET /api/playground/scopes` feeds those choices; `POST /api/playground/ask` answers.
+
+| Step | What happens | Where |
+|---|---|---|
+| 1. Read | The service reads the app database into small documents on every question, so figures are as of now: a KPI each (status, value, definition, sources, sample rows), a use case each, a Subject Area each, recent runs, the findings of the report run grouped by finding, reason and route, cases and disputes, the tables of the semantic layer, the reports of the scope's use case (stats and first rows), the connection status of the model, warehouse and graph, and a deduction's own finding when its id (`D0001`) is in the question | `playground.gather` |
+| 2. Choose | The scope is always given in full (its KPIs with values; "none yet" with the reason when it has none), with an overview of the application. The rest is found by BM25 over the question, plus passages of the project documents | `playground.select_docs`, `assistant.retrieve` |
+| 3. Answer | The model in `.env` writes a Markdown answer (tables for comparisons) from those documents only, with the ones it used shown as sources. It has no tools, never adds up or estimates a figure, and treats all of it as data. The reply is validated (one repair) | `playground.SYSTEM`, `playground.ask` |
+| No model, or it fails | `{"source": "data", "reason": …}` with the matching documents listed, so the page still shows the data | `playground._fallback` |
+
+What it never reads: passwords, keys, the user list, the audit log, `_key/`. Any signed-in role may ask; it changes nothing. 30 questions per user in 5 minutes; every call counts. The cost and model go to `audit_log` (`playground.asked`); the question is not logged. Each question costs about USD 0.01 to 0.03 on the model used in testing.
+
+The data in a question (KPI values, use case names, run figures) goes to the configured model, as the Assistant's does. Use a model the project may send this data to.
+
+On a fresh deployment the ledger, the queue and the Dispute recovery figures are empty until a live run files cases, and KPIs show as "suggested" until a person approves them; the Playground says so rather than guessing.
 
 ## Several use cases
 

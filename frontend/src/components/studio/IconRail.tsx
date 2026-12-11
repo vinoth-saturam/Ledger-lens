@@ -1,8 +1,8 @@
 /*
  * The vertical rail on the far left: ROIzor's own navigation, in its three groups – Set up, Build, Run & prove –
  * with the Optimization studio (this app) pressed. The toggle at its top opens it (each place with its name under its
- * group) or closes it (icons only); src/lib/rail.ts keeps the choice. Configure, KPIs, Deployments and Monitor open their own pages here;
- * Playground and Automation studio aren't built yet. Alerts (the bell), light/dark
+ * group) or closes it (icons only); src/lib/rail.ts keeps the choice. Playground, Configure, KPIs, Deployments and Monitor open their own pages here;
+ * Automation studio isn't built yet. Alerts (the bell), light/dark
  * and the account sit at the bottom (Settings is in the account menu).
  */
 import { useState } from "react";
@@ -43,7 +43,7 @@ type RailItem = { id: RailId; icon: IconData; label: string; group: string; inSt
 
 /** ROIzor's navigation, grouped as the app groups it. `inStudio`: it opens something in this prototype */
 export const railItems: RailItem[] = [
-  { id: "playground", icon: MessageIcon, label: "Playground", group: "" },
+  { id: "playground", icon: MessageIcon, label: "Playground", group: "", inStudio: true },
   { id: "configure", icon: DatabaseIcon, label: "Configure", group: "Set up", inStudio: true },
   { id: "kpis", icon: GaugeIcon, label: "KPIs", group: "Set up", inStudio: true },
   { id: "optimization", icon: BriefcaseIcon, label: "Optimization studio", group: "Build", inStudio: true },
