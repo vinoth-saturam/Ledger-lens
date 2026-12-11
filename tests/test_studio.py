@@ -1314,9 +1314,14 @@ def test_the_forecast_report_does_not_reuse_an_older_subject_areas_run(
     next(n for n in tweaked["graph"]["nodes"] if n["type"] == "trigger")["config"][
         "when"
     ] = "Every Monday, 07:00"
+    before = activity(admin)["report"]["source"]
+    assert before["current"] is True
     version = ok(admin.get("/api/studio/activity"))["version"]
     ok(admin.put("/api/studio/spec", json={"spec": tweaked, "version": version}))
-    assert activity(admin)["report"]["source"] is None
+    # A changed canvas keeps its Subject Area's last figures, marked as not current
+    after = activity(admin)["report"]["source"]
+    assert after["runId"] == before["runId"] and after["current"] is False
+    assert "changed since" in ok(admin.get("/api/studio/reports/retailers"))["source"]
     made = ok(
         admin.post(
             "/api/insights/areas/commercial-finance/subjects",
@@ -1834,3 +1839,37 @@ def test_the_assistant_is_throttled(world: dict[str, Any]) -> None:
     assert ok(ask(world))["reason"] == "no model is configured"
     assert ok(ask(world))["reason"] == "no model is configured"
     assert ok(ask(world))["reason"] == "too many questions in a few minutes"
+
+
+def test_a_subject_areas_report_comes_back_when_you_switch_back_to_it(
+    world: dict[str, Any],
+) -> None:
+    """Switching to another Subject Area and back shows the first one's figures again,
+    without a new run; the other Subject Area never shows them."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "Switching", "owner": "", "graph": catalog["graph"], "createdAt": 12,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    first = activity(admin)["report"]["source"]
+    assert first is not None and first["current"] is True
+    shown = ok(admin.get("/api/studio/reports/available"))["reports"]
+    assert shown
+    other = {
+        **spec,
+        "subjects": ["dispute-recovery"],
+        "graph": _starter_flow(catalog, "commercial-finance", "dispute-recovery"),
+    }
+    version = activity(admin)["version"]
+    ok(admin.put("/api/studio/spec", json={"spec": other, "version": version}))
+    assert activity(admin)["report"]["source"] is None
+    assert ok(admin.get("/api/studio/reports/available"))["reports"] == []
+    version = activity(admin)["version"]
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": version}))
+    back = activity(admin)["report"]["source"]
+    assert back is not None and back["runId"] == first["runId"]
+    assert ok(admin.get("/api/studio/reports/available"))["reports"] == shown

@@ -66,7 +66,8 @@ export type ServerPeriod = {
 };
 
 export type ServerReport = {
-  source: { runId: number; mode: string; dataset: string; at: number } | null;
+  /** `current` false: the canvas changed since this run, so these are its last figures */
+  source: { runId: number; mode: string; dataset: string; at: number; current?: boolean } | null;
   periods: Partial<Record<"week" | "month" | "quarter", ServerPeriod>>;
   narrative: string[];
   decisions: ServerDecision[];

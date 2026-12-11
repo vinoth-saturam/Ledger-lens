@@ -1153,12 +1153,21 @@ def _periods(
     return out
 
 
+_RETAILER_NAMES: dict[tuple[str, float], dict[str, str]] = {}
+
+
 def _retailers(config: Config, dataset: Dataset) -> dict[str, str]:
+    """Retailer names of a data folder, read once per version of the file."""
     path = catalog.dataset_dir(config, dataset) / "retailers.csv"
     if not path.is_file():
         return {}
-    with path.open(encoding="utf-8", newline="") as handle:
-        return {r["retailer_id"]: r["name"] for r in csv.DictReader(handle)}
+    key = (str(path), path.stat().st_mtime)
+    if key not in _RETAILER_NAMES:
+        with path.open(encoding="utf-8", newline="") as handle:
+            _RETAILER_NAMES[key] = {
+                r["retailer_id"]: r["name"] for r in csv.DictReader(handle)
+            }
+    return dict(_RETAILER_NAMES[key])
 
 
 HELD = {
@@ -1230,7 +1239,22 @@ def canvas_signature(graph: dict[str, Any] | None) -> str:
 def latest_good_run(
     db: Session, dataset_id: int, use_case_id: int | None
 ) -> Run | None:
-    """The newest completed run for the selected Subject Area and dataset."""
+    """The newest completed run for the selected Subject Area and dataset.
+
+    A run of exactly this canvas comes first. When the canvas changed since (a card moved
+    to a new setting, a card the service added on load, a restart that repaired it), the
+    newest run of the same Subject Area is used, so the report keeps its figures until the
+    next run; `good_run` also says which of the two it is. Another Subject Area's run
+    is never used.
+    """
+    run, _current = good_run(db, dataset_id, use_case_id)
+    return run
+
+
+def good_run(
+    db: Session, dataset_id: int, use_case_id: int | None
+) -> tuple[Run | None, bool]:
+    """The run the report reads, and whether it is of the canvas as it is now."""
     good = select(Run).where(
         Run.dataset_id == dataset_id,
         Run.status == "ok",
@@ -1238,13 +1262,13 @@ def latest_good_run(
         Run.mode != "step",
     )
     if use_case_id is None:
-        return db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
+        return db.scalars(good.order_by(Run.id.desc()).limit(1)).first(), True
     use_case = db.get(UseCase, use_case_id)
     spec = use_case.spec if use_case else {}
     subject = (spec.get("subjects") or [None])[0]
     area = spec.get("area")
     if not subject:
-        return None
+        return None, False
     own = db.scalar(
         select(SubjectArea)
         .join(BusinessArea)
@@ -1275,15 +1299,14 @@ def latest_good_run(
         and str(node.get("type", "")).startswith(PREFIX)
         and node["type"] != QUEUE
     }
+    earlier: Run | None = None
     for run in db.scalars(good.order_by(Run.id.desc()).limit(100)):
         saved = run.progress or {}
         if "subject" in saved:
-            if (
-                saved.get("subject") == subject
-                and saved.get("area") == area
-                and saved.get("canvasSignature") == signature
-            ):
-                return run
+            if saved.get("subject") == subject and saved.get("area") == area:
+                if saved.get("canvasSignature") == signature:
+                    return run, True
+                earlier = earlier or run
         elif (
             own is None
             and saved.get("plan")
@@ -1292,12 +1315,12 @@ def latest_good_run(
         ):
             # Old runs have no Subject Area snapshot. Only a built-in area's
             # matching pipeline can safely reuse one.
-            return run
+            return run, True
         elif own is None and not saved.get("plan") and expected:
             # Old installations did not store a plan. Keep their built-in
             # reports until a new run records the canvas signature.
-            return run
-    return None
+            return run, True
+    return earlier, False
 
 
 def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
@@ -1307,7 +1330,7 @@ def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, An
     }  # fmt: skip
     if dataset is None:
         return empty
-    run = latest_good_run(db, dataset.id, use_case_id)
+    run, current = good_run(db, dataset.id, use_case_id)
     if run is None:
         return empty
     findings = list(db.scalars(select(RunFinding).where(RunFinding.run_id == run.id)))
@@ -1356,6 +1379,8 @@ def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, An
             "mode": run.mode,
             "dataset": dataset.name,
             "at": millis(run.finished_at),
+            # False: the canvas changed since this run; the figures are the last ones
+            "current": current,
         },
         "periods": _periods(
             findings,
@@ -1371,10 +1396,15 @@ def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, An
 
 
 def notices(
-    db: Session, config: Config, use_case: UseCase | None
+    db: Session,
+    config: Config,
+    use_case: UseCase | None,
+    data: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
+    """`data`: the use case's report when the caller has it already (it is not cheap)."""
     use_case_id = use_case.id if use_case else None
-    data = report(db, config, use_case_id)
+    if data is None:
+        data = report(db, config, use_case_id)
     out = []
     if data["waiting"]:
         out.append(

@@ -88,8 +88,9 @@ export function ApprovedKpis({ areaKey, name }: { areaKey: string; name: string 
             <Card key={k.id} className="report__stat">
               <CardContent className="report__stat-body">
                 <span className="muted small" title={k.definition}>{k.name}</span>
-                <span className="report__stat-value" data-computing={(!runId || k.computedRunId !== runId) && running || undefined}>{!runId || k.computedRunId !== runId ? (running ? "Computing…" : "Not computed in this run") : k.rows > 1 ? `${k.rows.toLocaleString()} groups` : withUnit(k.value, k.unit)}</span>
-                {runId === k.computedRunId && <Rows kpi={k} />}
+                <span className="report__stat-value" data-computing={(!k.computed && running) || undefined}>{!k.computed ? (running ? "Computing…" : "Computed in the next run") : k.rows > 1 ? `${k.rows.toLocaleString()} groups` : withUnit(k.value, k.unit)}</span>
+                {k.computed && <Rows kpi={k} />}
+                {k.computed && runId && k.computedRunId !== runId && <span className="muted small">{`From run ${k.computedRunId}`}</span>}
               </CardContent>
             </Card>
           ))}
