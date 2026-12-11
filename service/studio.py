@@ -805,7 +805,13 @@ def graph_problems(
         return [str(exc)]
     if not full:
         return _smaller_flow_problems(config, graph, ran)
-    cut = [s for s in pipeline_steps(config) if s not in ran]
+    # An optional step that is not on the canvas is no mistake in the drawing (a canvas saved
+    # before the step existed has none). One that is drawn but not wired still is.
+    cut = [
+        s
+        for s in pipeline_steps(config)
+        if s not in ran and not (s in OPTIONAL_STEPS and PREFIX + s not in on)
+    ]
     if cut and full:
         titles = ", ".join(catalog.STEP_INFO.get(s, ("", s))[1] for s in cut[:3])
         more = f" and {len(cut) - 3} more" if len(cut) > 3 else ""

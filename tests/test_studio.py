@@ -1028,6 +1028,35 @@ def starter_graph(catalog: dict[str, Any], subject_id: str) -> dict[str, Any]:
     }
 
 
+def test_the_optional_forecast_step_never_blocks_going_live(
+    world: dict[str, Any],
+) -> None:
+    """A canvas saved before the forecast step existed has no card for it: not a drawing mistake."""
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    config = world["app"].state.config
+    graph = catalog["graph"]
+    assert studio.graph_problems(config, graph) == []
+
+    gone = {n["id"] for n in graph["nodes"] if n["type"] == "sg-forecast"}
+    assert gone, "the default canvas draws the forecast step"
+    without = {
+        "nodes": [n for n in graph["nodes"] if n["id"] not in gone],
+        "edges": [
+            e for e in graph["edges"] if e["from"] not in gone and e["to"] not in gone
+        ],
+    }
+    assert studio.graph_problems(config, without) == []
+
+    # Drawn but not wired in, it would never run: that is still refused
+    unwired = {
+        "nodes": graph["nodes"],
+        "edges": [
+            e for e in graph["edges"] if e["from"] not in gone and e["to"] not in gone
+        ],
+    }
+    assert "not connected" in studio.graph_problems(config, unwired)[0]
+
+
 def test_a_subject_areas_starter_flow_runs_but_cannot_go_live(
     world: dict[str, Any],
 ) -> None:
