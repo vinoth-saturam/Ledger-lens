@@ -17,6 +17,7 @@ export const PAGE_NAME: Record<PageId, string> = {
   monitor: "Monitor",
   kpis: "KPIs",
   configure: "Configure",
+  playground: "Playground",
   onboarding: "New use case",
 };
 
@@ -53,6 +54,10 @@ export const PAGE_INFO: Record<PageId, { purpose: string; starters: string[] }> 
   kpis: {
     purpose: "The KPIs people approved and the ones suggested, for every Business Area and Subject Area.",
     starters: ["Which KPIs are approved and what are their values?", "How do I approve a KPI?", "How are KPIs computed?"],
+  },
+  playground: {
+    purpose: "Ask anything about the whole application in your own words, optionally narrowed to a use case, Business Area, Subject Area or chosen KPIs.",
+    starters: ["What can I ask the Playground?", "How do I narrow it to one Subject Area?", "Where do the Playground's answers come from?"],
   },
   configure: {
     purpose: "How this installation is set up: datasets, model, email and users.",
@@ -162,6 +167,19 @@ export const GUIDES: Doc[] = [
     tags: "configure settings dataset model email users admin",
     text: "Configure shows how this installation is set up: the datasets (an admin picks the active one), the data source layers, the model, email set-up and the users.",
     follow: ["How do I change the dataset?", "How do I set up email?"],
+  }),
+  g({
+    id: "page-playground",
+    title: "Playground page",
+    pages: ["playground"],
+    tags: "playground ask question chat everything application data scope",
+    text: "The Playground answers questions about the whole application in your own words: use cases, Business Areas and Subject Areas, KPIs and their values, datasets and tables, runs, reports, the analyst queue and dispute ledger, and how the model, warehouse and graph are connected. It reads the live data each time.",
+    points: [
+      "Under the box, choose a scope: a use case, a Business Area, a Subject Area, or tick the KPIs you care about. What you choose is given to the model in full.",
+      "The answer is written by the model in .env from that data only, with the documents it used shown under it. With no model it lists the matching data instead.",
+      "Ask it for a table to compare KPIs, runs or use cases. It repeats figures as the app holds them and does not add them up.",
+    ],
+    follow: ["How do I narrow it to one Subject Area?", "Where do the Playground's answers come from?"],
   }),
 
   /* ---- How to ---- */

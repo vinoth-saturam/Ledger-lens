@@ -24,6 +24,7 @@ import { ReportHub } from "@/components/studio/ReportHub";
 import { ReportView } from "@/components/studio/ReportView";
 import { RunsView } from "@/components/studio/RunsView";
 import { ManageView } from "@/components/studio/ManageView";
+import { PlaygroundView } from "@/components/studio/PlaygroundView";
 import { ConfigureView, DeploymentsView, KpisView, MonitorView, OverviewView } from "@/components/studio/Places";
 import { StageToast, watchFor, type Watch } from "@/components/studio/StageToast";
 import { api } from "@/lib/backend";
@@ -316,7 +317,7 @@ function Studio({ spec }: { spec: Spec }) {
   // The Overview is a page of its own, with no canvas beside it: the Assistant docks like it does on Report
   const onCanvas = mode === "design" && place === "optimization" && !overview;
   /** The exact page the person is on: what the Assistant reads to give suggestions that fit it */
-  const where: PageId = place === "deployments" || place === "monitor" || place === "kpis" || place === "configure" ? place : overview ? "overview" : mode;
+  const where: PageId = place === "deployments" || place === "monitor" || place === "kpis" || place === "configure" || place === "playground" ? place : overview ? "overview" : mode;
   const subjectRef: SubjectRef | null = (() => {
     const business = businessAreas.find((a) => a.id === spec.area);
     const s = business?.subjectAreas.find((x) => x.id === spec.subjects[0]);
@@ -446,7 +447,9 @@ function Studio({ spec }: { spec: Spec }) {
         onAssistant={() => (onCanvas ? toggleAssistant() : assistantOpen ? setAssistantOpen(false) : (setAssistantOpen(true), setRightTab("assistant")))}
       />
       <div className="studio__frame">
-      {place === "deployments" ? (
+      {place === "playground" ? (
+        page(<PlaygroundView current={spec.id ?? null} />)
+      ) : place === "deployments" ? (
         page(<DeploymentsView current={spec.id ?? null} onOpen={() => setMode("design")} />)
       ) : place === "monitor" ? (
         page(<MonitorView />)

@@ -63,11 +63,11 @@ Handy keys:
 - **Go live**, sandbox, pause and switch off only change the stage stored in the browser.
 - **Share** copies a link that doesn't lead anywhere yet.
 - **The Assistant** answers from the guides and the live data in the browser, and the configured model writes the longer answers (see "The Assistant"). With no model it still answers.
-- **The left menu**: only **Optimization studio** opens. The other places belong to the wider ROIzor app.
+- **The left menu**: Playground, Configure, KPIs, Optimization studio, Deployments and Monitor open. Automation studio belongs to the wider ROIzor app.
 
 ## The Assistant
 
-The sparkle button in the top bar opens it on every page of the Studio (Design, Report, Runs, Manage, Overview, Deployments, Monitor, KPIs, Configure) and on the start screen. It knows which page you are on and which Subject Area is on screen, and suggests questions that fit.
+The sparkle button in the top bar opens it on every page of the Studio (Design, Report, Runs, Manage, Overview, Deployments, Monitor, KPIs, Configure, Playground) and on the start screen. It knows which page you are on and which Subject Area is on screen, and suggests questions that fit.
 
 **How a question is answered**
 
@@ -87,6 +87,15 @@ The sparkle button in the top bar opens it on every page of the Studio (Design, 
 Every answer shows "Based on: …"; a model's answer also says which model wrote it. The model has no tools and changes nothing: it is told to quote figures exactly as given, never to compute them, and to treat everything it reads as data.
 
 **Keeping it right:** when a screen or a rule changes, change its guide in `guides.ts` in the same pull request. `npm run assistant:eval` asks 20 real questions and fails if one finds the wrong guide or an off-topic one finds any. It needs no backend and no model.
+
+## The Playground
+
+The first item of the left menu is a full-page chat about the whole application (`src/components/studio/PlaygroundView.tsx`, `src/lib/playground.ts`). The Assistant explains the page you are on; the Playground answers across everything: use cases, Business and Subject Areas, KPIs and their values, reports, runs, tables, and how the model, warehouse and graph are connected.
+
+- **Scope bar** above the box: a use case, a Business Area, a Subject Area (after a Business Area) and a KPI picker (tick one or more). Choosing a use case fills in its area and Subject Area. What is chosen is given to the model in full; the starter questions and the box's placeholder follow it.
+- **Answers** are written by the configured model on the server (`POST /api/playground/ask`, see `service/README.md` "The Playground") and shown as Markdown with tables, the documents they came from, and the model's name. Follow-up questions appear under the answer. With no model, the matching data is listed and the page says so.
+- **The conversation** stays for the browser session (`sessionStorage`, last 30 turns); **New chat** clears it.
+- It needs the service: unlike the Assistant it has no offline answers, because the data lives in the database.
 
 ## Where things are
 

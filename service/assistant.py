@@ -169,6 +169,11 @@ def _chunk(title: str, text: str) -> Chunk:
     return Chunk(title, text.strip(), tf, sum(tf.values()))
 
 
+def chunk(title: str, text: str) -> Chunk:
+    """One searchable passage, for callers that build their own documents."""
+    return _chunk(title, text)
+
+
 def _paragraphs(text: str) -> list[str]:
     """Blank-line paragraphs; one longer than CHUNK (a big table) is cut at line ends."""
     out: list[str] = []
@@ -279,7 +284,12 @@ K1, B = 1.2, 0.75
 MIN_DOC_SCORE = 3.0
 
 
-def retrieve(question: str, chunks: list[Chunk], k: int = DOC_HITS) -> list[Chunk]:
+def retrieve(
+    question: str,
+    chunks: list[Chunk],
+    k: int = DOC_HITS,
+    min_score: float = MIN_DOC_SCORE,
+) -> list[Chunk]:
     """The passages that share the most meaningful words with the question (BM25). Empty if none do well."""
     q = list(dict.fromkeys(tokens(question)))
     if not q or not chunks:
@@ -300,7 +310,7 @@ def retrieve(question: str, chunks: list[Chunk], k: int = DOC_HITS) -> list[Chun
         score *= 0.5 + 0.5 * len(matched) / len(q)
         scored.append((score, c))
     scored.sort(key=lambda s: -s[0])
-    return [c for s, c in scored[:k] if s >= MIN_DOC_SCORE]
+    return [c for s, c in scored[:k] if s >= min_score]
 
 
 # --- asking the model -----------------------------------------------------------------
