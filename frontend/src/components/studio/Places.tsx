@@ -231,8 +231,16 @@ export function OverviewView({ current, onOpen }: { current: number | null; onOp
   );
 }
 
+const DEPLOYMENTS_WARMUP_MS = 3000;
+
 export function DeploymentsView({ current, onOpen }: { current: number | null; onOpen: () => void }) {
   const all = useSyncExternalStore(onActivity, () => activity().useCases);
+  // Opening Deployments shows the loading shimmer for a moment, as the Overview and Configure do
+  const [warming, setWarming] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWarming(false), DEPLOYMENTS_WARMUP_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
   const start = () => {
     void flush().then(() => {
       setIntake(() => emptyIntake());
@@ -251,7 +259,17 @@ export function DeploymentsView({ current, onOpen }: { current: number | null; o
       }
     >
       <Section icon={WorkflowIcon} title="Use cases" text="One of them can be live at a time on the same dataset; the analyst queue and the dispute ledger belong to the data.">
-        {all.length ? (
+        {warming ? (
+          <div className="overview__loading" role="status" aria-live="polite">
+            <span className="pageload__label">
+              <Spinner size={16} />
+              <span>Loading the deployments…</span>
+            </span>
+            <div aria-hidden>
+              <TableSkeleton rows={4} />
+            </div>
+          </div>
+        ) : all.length ? (
           <ul className="places">
             {all.map((u) => (
               <Row key={u.id}>

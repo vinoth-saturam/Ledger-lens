@@ -171,4 +171,4 @@ src/
 
 ## Loading states
 
-No screen is blank while it waits for the service. `components/studio/Loading.tsx` holds the pieces: `Splash` (the whole window, before sign-in and the workspace are known), `PageLoading` (opening a use case from the Overview), `ReportLoading` and `TableSkeleton` (a report, and the run's findings, while they load). KPI cards use `KpiSkeleton`, and a KPI whose run is still going reads "Computing…" rather than "Not computed in this run". All use the same shimmer and respect reduced motion.
+No screen is blank while it waits for the service. `components/studio/Loading.tsx` holds the pieces: `Splash` (the whole window, before sign-in and the workspace are known), `PageLoading` (opening a use case from the Overview), `ReportLoading` and `TableSkeleton` (a report, and the run's findings, while they load). KPI cards use `KpiSkeleton`, and a KPI whose run is still going reads "Computing…" rather than "Not computed in this run". All use the same shimmer and respect reduced motion. Opening Configure shows the shimmer for 3 s (`CONFIGURE_WARMUP_MS` in `ConfigureView.tsx`), then the boxes.

@@ -1453,13 +1453,16 @@ h1, h2, h3, h4 { margin: 0; }
 
 /* Configure, as a console: a header, a section list on the left with each section's state, and the section in the main area */
 .cfg { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; height: 100%; }
-.cfg__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 24px 12px; border-bottom: 1px solid var(--page-line); }
-.cfg__head h1 { margin: 0; font-size: 20px; line-height: 1.3; }
+/* The same centred column as the other pages (.view__inner: at most 1200px, 24px each side); with the details panel open the grid is narrower than that, so it keeps 24px */
+.cfg { --cfg-side: max(24px, calc((100% - 1152px) / 2)); }
+.cfg[data-open] { --cfg-side: 24px; }
+.cfg__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px var(--cfg-side) 4px; }
+.cfg__head h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
 .cfg__head p { margin: 3px 0 0; }
 .cfg__meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cfg__main { position: relative; min-height: 0; min-width: 0; display: grid; }
 .cfg__main > [data-panel-group], .cfg__main > div[id] { min-height: 0; }
-.cfg__grid { container-type: inline-size; display: grid; grid-template-rows: auto auto; align-content: start; gap: 16px; height: 100%; min-height: 0; min-width: 0; padding: 18px 24px 24px; box-sizing: border-box; overflow: auto; }
+.cfg__grid { container-type: inline-size; display: grid; grid-template-rows: auto auto; align-content: start; gap: 16px; height: 100%; min-height: 0; min-width: 0; padding: 16px var(--cfg-side) 32px; box-sizing: border-box; overflow: auto; }
 .cfg__grid > p { grid-row: 1; margin: 0; }
 .cfg__pane { display: grid; gap: 16px; min-width: 0; }
 .cfg__panehead { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
