@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { TextField } from "@/components/ui/text-field";
 import { allSubjectAreas, businessAreas } from "@/data/taxonomy";
 import { activity, api, onActivity, type RunLine } from "@/lib/backend";
 import { modeName, stateTone, when, words } from "@/lib/format";
@@ -71,6 +73,13 @@ export function OverviewView({ current, onOpen }: { current: number | null; onOp
   const areaName = (id: string) => businessAreas.find((a) => a.id === id)?.name ?? pretty(id);
   const subjectName = (id: string) => allSubjectAreas.find((s) => s.id === id)?.name ?? pretty(id.split("/").pop() ?? id);
   const count = (f: (u: (typeof all)[number]) => boolean) => all.filter(f).length;
+  const [query, setQuery] = useState("");
+  const [stage, setStage] = useState("all");
+  const q = query.trim().toLowerCase();
+  // The open use case first, then the newest
+  const shown = [...all]
+    .sort((x, y) => Number(y.id === current) - Number(x.id === current) || y.createdAt - x.createdAt)
+    .filter((u) => (stage === "all" || u.stage === stage) && (!q || [u.name, u.owner, areaName(u.area), ...u.subjects.map(subjectName)].join(" ").toLowerCase().includes(q)));
   const stats: { label: string; value: number; note: string; icon: IconData }[] = [
     { label: "Use cases", value: all.length, note: `${count((u) => u.stage === "live")} live · ${count((u) => u.stage === "sandbox")} sandbox · ${count((u) => u.stage === "draft")} draft`, icon: WorkflowIcon },
     { label: "Reports ready", value: count(reported), note: `${count((u) => !u.last)} not run yet`, icon: GaugeIcon },
@@ -102,40 +111,94 @@ export function OverviewView({ current, onOpen }: { current: number | null; onOp
         ))}
       </div>
       {all.length ? (
-        <div className="overview__cases">
-          {all.map((u) => (
-            <Card key={u.id} className="overview__case" data-current={u.id === current || undefined}>
-              <CardContent className="overview__case-body">
-                <span className="overview__case-head">
-                  <Badge tone={u.stage === "live" ? "success" : u.stage === "sandbox" ? "info" : "neutral"} dot>
-                    {`${u.stage === "live" ? "Live" : u.stage === "sandbox" ? "Sandbox" : "Draft"}${u.paused ? " · paused" : ""}`}
-                  </Badge>
-                  {u.id === current && <span className="muted small">Open now</span>}
-                </span>
-                <span className="overview__case-name">{u.name}</span>
-                <span className="muted small">
-                  {[words(u.kind).replace(/-/g, " "), u.owner || "no owner", u.schedule || "no schedule", u.last ? `last ${modeName[u.last.mode].toLowerCase()} ${when(u.last.at)}` : "never run"].join(" · ")}
-                </span>
-                {u.area && <span className="overview__area">{areaName(u.area)}</span>}
-                <span className="overview__subjects">
-                  {u.subjects.length ? (
-                    u.subjects.map((s) => (
-                      <button key={s} type="button" className="overview__subject" disabled={!reported(u)} title={reported(u) ? `Open the ${subjectName(s)} report` : "Run it first to get a report"} onClick={() => onOpen(u.id, "report", s)}>
-                        {subjectName(s)}
-                      </button>
-                    ))
-                  ) : (
-                    <span className="muted small">No Subject Area chosen</span>
+        <Card className="overview__list">
+          <CardHeader
+            icon={<TileIcon icon={WorkflowIcon} active />}
+            title="Use cases"
+            description="Every use case, its Subject Areas and its latest run. Open one to work on its canvas, or a Subject Area for its report."
+            titleAs="h2"
+            action={
+              <span className="overview__tools">
+                <TextField size="sm" aria-label="Search use cases" placeholder="Search name, owner or area" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <SegmentedControl size="sm" aria-label="Stage" value={stage} onChange={setStage} options={[{ value: "all", label: "All", count: all.length }, { value: "live", label: "Live" }, { value: "sandbox", label: "Sandbox" }, { value: "draft", label: "Draft" }]} />
+              </span>
+            }
+          />
+          <CardContent>
+            <div className="rtable overview__table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Use case</th>
+                    <th>Stage</th>
+                    <th>Business Area</th>
+                    <th>Subject Areas</th>
+                    <th>Owner</th>
+                    <th>Latest run</th>
+                    <th aria-label="Actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((u) => (
+                    <tr key={u.id} data-current={u.id === current || undefined}>
+                      <td data-long>
+                        <span className="overview__name">
+                          <strong>{u.name}</strong>
+                        </span>
+                        {u.id === current && <Badge size="sm" tone="info">Open now</Badge>}
+                        <span className="muted small">{`${words(u.kind).replace(/-/g, " ")} · created ${when(u.createdAt)}`}</span>
+                      </td>
+                      <td>
+                        <Badge tone={u.stage === "live" ? "success" : u.stage === "sandbox" ? "info" : "neutral"} dot>
+                          {`${u.stage === "live" ? "Live" : u.stage === "sandbox" ? "Sandbox" : "Draft"}${u.paused ? " · paused" : ""}`}
+                        </Badge>
+                      </td>
+                      <td>{u.area ? areaName(u.area) : <span className="muted">-</span>}</td>
+                      <td data-long>
+                        <span className="overview__subjects">
+                          {u.subjects.length ? (
+                            u.subjects.map((x) => (
+                              <button key={x} type="button" className="overview__subject" disabled={!reported(u)} title={reported(u) ? `Open the ${subjectName(x)} report` : "Run it first to get a report"} onClick={() => onOpen(u.id, "report", x)}>
+                                {subjectName(x)}
+                              </button>
+                            ))
+                          ) : (
+                            <span className="muted small">None chosen</span>
+                          )}
+                        </span>
+                      </td>
+                      <td>{u.owner || <span className="muted">No owner</span>}</td>
+                      <td>
+                        {u.last ? (
+                          <span className="overview__run">
+                            <Badge size="sm" tone={stateTone(u.last.state)} dot>
+                              {u.last.state === "ok" ? "Done" : words(u.last.state)}
+                            </Badge>
+                            <span className="muted small">{`${modeName[u.last.mode]} · ${when(u.last.at)}`}</span>
+                            {u.last.deductions > 0 && <span className="muted small">{`${u.last.deductions.toLocaleString("en-IN")} deductions · ${u.last.wouldFile.toLocaleString("en-IN")} to file`}</span>}
+                          </span>
+                        ) : (
+                          <span className="muted">Never run</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className="overview__row-actions">
+                          <Button variant="primary" size="sm" onClick={() => onOpen(u.id, "design")}>{u.id === current ? "Continue" : "Open"}</Button>
+                          <Button variant="secondary" size="sm" disabled={!reported(u)} onClick={() => onOpen(u.id, "report", u.subjects[0])}>Report</Button>
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                  {!shown.length && (
+                    <tr>
+                      <td colSpan={7} className="muted">Nothing matches. Clear the search or pick another stage.</td>
+                    </tr>
                   )}
-                </span>
-                <span className="overview__case-actions">
-                  <Button variant="primary" size="sm" onClick={() => onOpen(u.id, "design")}>{u.id === current ? "Continue" : "Open"}</Button>
-                  <Button variant="secondary" size="sm" disabled={!reported(u)} onClick={() => onOpen(u.id, "report", u.subjects[0])}>Report</Button>
-                </span>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
       ) : (
         <EmptyState bare icon={RocketIcon} title="No use case saved yet" text="Start one with New use case." />
       )}

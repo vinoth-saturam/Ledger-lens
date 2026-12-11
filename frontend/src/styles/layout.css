@@ -1348,19 +1348,22 @@ h1, h2, h3, h4 { margin: 0; }
 .overview__stat { display: grid; gap: 6px; }
 .overview__stat-head { display: flex; align-items: center; gap: 8px; }
 .overview__value { font-size: 30px; font-weight: 600; line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.overview__cases { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
-.overview__case { height: 100%; }
-.overview__case > .ui-crd__card { flex: 1 1 auto; }
-.overview__case[data-current] > .ui-crd__card { border-color: var(--brand-select); }
-.overview__case-body { display: grid; gap: 8px; align-content: start; height: 100%; }
-.overview__case-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.overview__case-name { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.overview__area { font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--page-muted); margin-top: 4px; }
+.overview__tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.overview__tools .ui-tf { min-width: 220px; }
+.overview__table td { vertical-align: middle; }
+.overview__table td[data-long] { min-width: 160px; }
+.overview__table td:first-child { min-width: 220px; }
+.overview__table td:first-child .ui-badge, .overview__table td:first-child > .ui-bdg { margin-top: 4px; }
+.overview__table tr[data-current] td { background: color-mix(in srgb, var(--brand-select) 6%, transparent); }
+.overview__table tr[data-current] td:first-child { box-shadow: inset 3px 0 0 var(--brand-select); }
+.overview__table td > .muted.small { display: block; margin-top: 2px; }
+.overview__name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.overview__run { display: grid; gap: 2px; justify-items: start; }
+.overview__row-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .overview__subjects { display: flex; flex-wrap: wrap; gap: 6px; }
-.overview__subject { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--page-line); background: var(--page-bg); color: var(--page-ink); font: inherit; font-size: 12px; cursor: pointer; }
+.overview__subject { white-space: nowrap; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--page-line); background: var(--page-bg); color: var(--page-ink); font: inherit; font-size: 12px; cursor: pointer; }
 .overview__subject:hover:not(:disabled) { border-color: var(--brand-select); color: var(--brand-select); }
 .overview__subject:disabled { cursor: default; color: var(--page-muted); }
-.overview__case-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 10px; }
 
 /* Configure → Data source and Graphs */
 .ds { display: grid; gap: 14px; }
