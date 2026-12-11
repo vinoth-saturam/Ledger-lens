@@ -18,13 +18,13 @@ import { TextField } from "@/components/ui/text-field";
 import { allSubjectAreas, businessAreas } from "@/data/taxonomy";
 import { activity, api, onActivity, type RunLine } from "@/lib/backend";
 import { modeName, stateTone, when, words } from "@/lib/format";
-import { ActivityIcon, BriefcaseIcon, GaugeIcon, HistoryIcon, MailIcon, PlusIcon, RocketIcon, SparklesIcon, UserCheckIcon, WorkflowIcon, type IconData } from "@/lib/icons";
+import { ActivityIcon, BriefcaseIcon, GaugeIcon, HistoryIcon, MailIcon, PlusIcon, RocketIcon, UserCheckIcon, WorkflowIcon, type IconData } from "@/lib/icons";
 import { navigate } from "@/lib/router";
 import { emptyIntake, flush, setIntake } from "@/lib/spec";
 import { fmtMs } from "@/lib/useTestRuns";
 import { openUseCase } from "@/lib/workspace";
 import { TableSkeleton } from "./Loading";
-import { ApprovedKpisByArea, KpiSkeleton, KpiSummary, SuggestedKpisByArea } from "./ApprovedKpis";
+import { KpiBoard, KpiSkeleton } from "./ApprovedKpis";
 import { TileIcon } from "./Dashboard";
 import { Icon } from "./Icon";
 
@@ -496,16 +496,10 @@ export function KpisView({ onReport }: { onReport: () => void }) {
     <Page
       icon={GaugeIcon}
       title="KPIs"
-      text="The KPIs people approved, and the ones suggested, for every Business Area and Subject Area."
+      text="Every KPI across Business and Subject Areas: approved ones with their latest value, and suggestions to approve or turn down. Pick a box to choose what shows below."
       action={<Button variant="secondary" size="sm" onClick={onReport}>Open the report</Button>}
     >
-      <KpiSummary />
-      <Section icon={GaugeIcon} title="Approved KPIs" text="Every KPI a person approved, one block each, by Business Area and Subject Area. Each is computed from the run after its approval.">
-        <ApprovedKpisByArea />
-      </Section>
-      <Section icon={SparklesIcon} title="Suggested KPIs" text="Suggestions waiting for a decision. Approve or turn them down on a canvas: select “Propose KPIs”.">
-        <SuggestedKpisByArea />
-      </Section>
+      <KpiBoard />
     </Page>
   );
 }

@@ -1343,6 +1343,19 @@ h1, h2, h3, h4 { margin: 0; }
 .kpi-suggest__definition { font-size: 12px; line-height: 1.5; color: var(--page-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .kpi-suggest__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
 
+.kpi-board { display: grid; gap: 16px; }
+.kpi-board__bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.kpi-board__bar .ui-tf { flex: 1 1 260px; max-width: 360px; }
+.kpi-board__empty { margin: 8px 0; }
+.kpi-tile__latest { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; margin-top: -4px; }
+.kpi-tile__change { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--page-muted); }
+.kpi-tile__change[data-good="true"] { color: #1e8a4f; }
+.kpi-tile__change[data-good="false"] { color: #c2410c; }
+.kpi-suggest__item[data-state="rejected"] { opacity: 0.85; border-style: solid; }
+.kpi-decide { display: grid; gap: 6px; width: 100%; }
+.kpi-decide__row { display: flex; gap: 6px; flex-wrap: wrap; }
+.kpi-decide__ask { display: grid; gap: 6px; }
+
 /* Optimization studio overview */
 .overview__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 20px; }
 .overview__stat { display: grid; gap: 6px; }

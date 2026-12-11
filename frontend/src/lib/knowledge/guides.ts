@@ -155,9 +155,9 @@ export const GUIDES: Doc[] = [
     id: "page-kpis",
     title: "KPIs page",
     pages: ["kpis"],
-    tags: "kpis approved suggested summary page screen",
-    text: "KPIs shows the measures people approved and the ones suggested, grouped by Business Area and Subject Area, each with its definition and latest value.",
-    points: ["Approved KPIs are computed on every run after their approval.", "Suggested KPIs wait for a decision on a canvas: select “Propose KPIs”."],
+    tags: "kpis approved suggested turned down reject reopen search summary page screen",
+    text: "KPIs has three boxes on top: Approved KPIs, Waiting for approval and Turned down. Press one to show those KPIs below, grouped by Business Area and Subject Area, with a search and a Business Area filter. An approved KPI shows its latest value; one split by month shows the latest month, its change from the month before, and the last few months as bars.",
+    points: ["Approved KPIs are computed on every run after their approval.", "Under Waiting for approval, an admin or a deductions analyst presses Approve, or Turn down with a short reason. Suggestions can also be decided on a canvas: select “Propose KPIs”.", "A turned-down KPI keeps its reason and can be reopened."],
     follow: ["How do I approve a KPI?", "How are KPIs computed?"],
   }),
   g({
