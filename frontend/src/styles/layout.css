@@ -1472,9 +1472,11 @@ h1, h2, h3, h4 { margin: 0; }
 .pg__meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pg__scroll { min-height: 0; }
 .pg__inner { display: grid; gap: 18px; max-width: 880px; margin: 0 auto; padding: 20px 24px 12px; box-sizing: border-box; min-width: 0; }
-.pg__welcome { display: grid; gap: 10px; justify-items: start; padding: 24px 0 6px; }
-.pg__welcome h2 { margin: 0; font-size: 20px; }
-.pg__welcome p { margin: 0; }
+.pg__welcome { display: grid; gap: 14px; justify-items: start; padding: 32px 0 8px; }
+.pg__welcome h2 { margin: 0; font-size: 28px; line-height: 1.25; }
+.pg__welcome p { margin: 0; font-size: 16px; line-height: 1.55; max-width: 60ch; }
+.pg__welcome p.small { font-size: 14px; }
+.pg__welcome .pg__starters { flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 6px; }
 .pg__starters { display: flex; flex-wrap: wrap; gap: 8px; }
 .pg__log { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .pg__turn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }

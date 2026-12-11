@@ -21,6 +21,7 @@ import { TextArea } from "@/components/ui/text-area";
 import { ThinkingLoader } from "@/components/ui/thinking-loader";
 import { ApiError } from "@/lib/backend";
 import { ChevronDownIcon, MessageIcon, PlusIcon, SendIcon, XIcon } from "@/lib/icons";
+import { useSession } from "@/lib/session";
 import {
   NO_OPTIONS,
   askPlayground,
@@ -38,6 +39,10 @@ import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
 
 const ALL = "__all";
+const hello = () => {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+};
 const PHASES = ["Reading the scope you chose", "Searching KPIs, runs, reports and data sources", "Writing the answer"];
 const money = (v: number | null, unit: string) => (v === null ? "no value yet" : `${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${unit ? ` ${unit}` : ""}`);
 
@@ -81,6 +86,7 @@ function KpiPicker({ options, scope, onChange }: { options: ScopeOptions["kpis"]
 }
 
 export function PlaygroundView({ current }: { current: number | null }) {
+  const session = useSession();
   const saved = useRef(load());
   const [turns, setTurns] = useState<Turn[]>(saved.current.turns);
   const [scope, setScope] = useState<Scope>(saved.current.scope);
@@ -104,7 +110,7 @@ export function PlaygroundView({ current }: { current: number | null }) {
     };
   }, [scope.useCase]);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    if (turns.length) end.current?.scrollIntoView({ block: "end" });
   }, [turns]);
 
   const area = options.areas.find((a) => a.key === scope.area);
@@ -139,7 +145,7 @@ export function PlaygroundView({ current }: { current: number | null }) {
           <h1>
             <Icon icon={MessageIcon} /> Playground
           </h1>
-          <p className="muted small">Ask anything about this application: use cases, KPIs and their values, reports, runs, data sources. Choose a scope below to narrow it.</p>
+          <p className="muted small">Ask anything about ROIzor Studio.</p>
         </div>
         <div className="pg__meta">
           <Badge tone={options.model ? "success" : "warning"} dot>
@@ -156,13 +162,16 @@ export function PlaygroundView({ current }: { current: number | null }) {
         <div className="pg__inner">
           {!turns.length && (
             <section className="pg__welcome" aria-label="Where to start">
-              <h2>What would you like to know?</h2>
+              <h2>{`${hello()}${session?.name ? `, ${session.name.split(" ")[0]}` : ""}. What would you like to know?`}</h2>
               <p className="muted">
-                {chosen ? `Asking about: ${scopeText(options, scope)}.` : "Asking about everything the application holds."} I read the live data each time, so figures are as of now.
+                Ask about anything in ROIzor Studio: use cases, Business and Subject Areas, KPIs and their values, reports, runs, the analyst queue and data sources. I read the live data each time, so figures are as of now.
+              </p>
+              <p className="muted small">
+                {chosen ? `Narrowed to ${scopeText(options, scope)}. Use "Clear scope" below to ask about all of ROIzor Studio.` : "Use the choices below the box to narrow a question to one use case, area or KPIs."}
               </p>
               <div className="pg__starters">
                 {starter.map((s) => (
-                  <Button key={s} variant="secondary" size="sm" disabled={busy} onClick={() => ask(s)}>
+                  <Button key={s} variant="secondary" size="md" disabled={busy} onClick={() => ask(s)}>
                     {s}
                   </Button>
                 ))}
