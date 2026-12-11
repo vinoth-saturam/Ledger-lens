@@ -1,5 +1,5 @@
 # The insight steps: the semantic layer, KPI proposals and the approved KPIs. They run after the
-# 18 evaluated steps and are NOT part of `make eval` / `make demo` (the scorecard describes the
+# 20 evaluated steps and are NOT part of `make eval` / `make demo` (the scorecard describes the
 # evaluated pipeline only). The web app appends them to its runs; the Studio shows them as cards
 # after "KPIs" (`sg-semantic`, `sg-proposals`, `sg-approved`).
 #

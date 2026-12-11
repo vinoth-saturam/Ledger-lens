@@ -765,13 +765,15 @@ def test_the_reports_agree_with_the_run_and_the_ledger(world: dict[str, Any]) ->
 
 
 def test_the_steps_listed_for_an_area_are_enough_to_build_its_figures(
-    tmp_path: Path,
+    tmp_path: Path, world: dict[str, Any]
 ) -> None:
     """Run only Store execution's steps and what it needs: the compliance table is built.
     Without the needed steps the same run fails, which is why they are listed."""
     spec = yaml.safe_load((ROOT / "usecase" / "usecase.yaml").read_text("utf-8"))
     spec.pop("results")
-    spec["data_dir"] = str(ROOT / "data" / "out")
+    spec["data_dir"] = str(
+        world["base"] / "data" / "out"
+    )  # made by the fixture, not by `make data`
     areas = studio.business_areas(
         [{"id": f"sg-{s['id']}"} for s in spec["steps"]],
         studio.upstream(catalog_usecase()),
