@@ -5,10 +5,27 @@ The use case as an application: `frontend/` (ROIzor Studio's screens) and `servi
 ```
 browser ──► service/ (FastAPI, 127.0.0.1) ──► usecase.run.run_usecase() ──► blocks (DuckDB in memory)
                       │                                                         │
-                      └──► PostgreSQL "shelfguard_app"                          └──► outbox/app/<dataset>/
+                      ├──► PostgreSQL "shelfguard_app"                          └──► outbox/app/<dataset>/
+                      ├──► Warehouse (2nd PostgreSQL): ds_<dataset>_{raw,clean,kpi,semantic}
+                      └──► Neo4j: ontology, area and KPI lineage, knowledge graph per dataset
 ```
 
-The pipeline never needs the database: `make check`, `data`, `eval` and `demo` work without it.
+The pipeline never needs the database, the warehouse or Neo4j: `make check`, `data`, `eval` and `demo` work without them. With the warehouse or Neo4j not configured, the runner says so in the run log and goes on.
+
+## How a run goes
+
+| Step | Where |
+|---|---|
+| A route makes the `Run` row: `/studio/test-run`, `/studio/live-run`, a Sandbox or Go-live move in `PUT /studio/spec`, or the schedule (`main._clock`) | `studio_api.py` |
+| One worker thread runs one run at a time | `runner.Runner` |
+| `usecase/usecase.yaml` (20 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast) gets the 3 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved). `make eval` and `make demo` never run those 3 | `runner._execute` |
+| The saved canvas then rewrites the step list: cards not reached from the trigger are dropped, connections become success, failure, completion or yes/no triggers | `canvas_flow.flow_steps` |
+| Settings are merged: the use case's overrides, then what the database gives the insight steps (areas, ontology, KPIs approved or rejected) | `insights.run_settings` |
+| `run_usecase()` runs; a live run is not a dry run and writes to `outbox/app/<dataset>/`, with the ledger staged as `dispute_history.csv` so nothing is filed twice | `runner._execute` |
+| After it: findings, steps, cases and disputes (`ingest`); the three KPI tables (`save_kpis`); the semantic layer, KPI proposals and computed KPIs (`insights.persist`); warehouse and Neo4j sync; notifications; audit entry | `runner.py` |
+| Go live runs a dry run first and refuses if a valid deduction would be filed or a filing is not cited | `Runner.submit_gated` |
+
+Routers: `/api` (auth, datasets, runs, findings, cases, disputes, users, audit), `/api/studio` (workspace and catalog, activity, spec, test and live runs, reports, upload, draft, monitor, configure), `/api/insights` (areas, KPIs and decisions, semantic layer, warehouse preview, graph and lineage, why and explain).
 
 ## First-time setup
 
@@ -42,16 +59,17 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 |---|---|
 | New use case, "Draft it" | The model in `.env` keeps the picked kind (or picks one) and writes its fields from the description (`draft.py`). It never writes the filing limit, guardrails or rollback. With no usable model, simple rules draft it and the screen says why. 20 drafts per user in 5 minutes; each call's cost is in `audit_log` |
 | New use case | CPG, Commercial finance; the Process Automation fields are proposed from the dataset (the filing limit comes from `meta.json`) |
-| Design | The 20 pipeline steps and the analyst queue. A step's properties are its block's settings; empty means the default. Connections are typed: a step connects after another only if the data it takes (its manifest's inputs) is produced there or earlier; other steps are greyed out with the reason. Each connection also fires on success (default), failure or completion, as in Azure Data Factory, or on yes / no after a block that answers a question (`check_condition`); the trigger's connections fire on success only. Blocks that work in any use case (`blocks/layers.yaml`, for example `notify_email`) are offered in the library. The saved canvas is what runs (`service/canvas_flow.py`): each card is a step, each connection says when a step follows another, and a card not reached from the trigger does not run. A smaller flow (a subject area's starter flow) can be tested, but only the full pipeline can go live; pipeline steps follow each other on success only, and an Email notify card replaces the Trigger's email setting. Only Process Automation is offered, as it is the only kind with blocks behind it |
+| Design | The 20 pipeline steps, the 3 insight cards after KPIs (semantic layer, KPI suggestions, approved KPIs) and the analyst queue. A step's properties are its block's settings; empty means the default. Connections are typed: a step connects after another only if the data it takes (its manifest's inputs) is produced there or earlier; other steps are greyed out with the reason. Each connection also fires on success (default), failure or completion, as in Azure Data Factory, or on yes / no after a block that answers a question (`check_condition`); the trigger's connections fire on success only. Blocks that work in any use case (`blocks/layers.yaml`, for example `notify_email`) are offered in the library. The saved canvas is what runs (`service/canvas_flow.py`): each card is a step, each connection says when a step follows another, and a card not reached from the trigger does not run. A smaller flow (a subject area's starter flow) can be tested, but only the full pipeline can go live; pipeline steps follow each other on success only, and an Email notify card replaces the Trigger's email setting. Only Process Automation is offered, as it is the only kind with blocks behind it |
+| Upload file card | Wired between the Trigger and Load the data, it makes the run read an uploaded Statement 3 dataset instead of the active one (`canvas_flow.upload_dataset_id`; only one such card may be connected). Admin only. Files go up with `POST /studio/upload`, `PUT /studio/upload/{id}/file`, `POST /studio/upload/{id}/finish`; `upload_data.check` requires every CSV of `load_tables` with its columns, `meta.json` (statement 3, seed, `as_of_date`, `params.auto_file_limit_inr`), and at least 120 agreement originals `A001…` with no gaps, plus amendments numbered from 1. The folder is registered as dataset `import_<id>` |
 | Test run | A dry run on the active dataset; each card shows its real time. Refused if a pipeline step is off or missing |
 | Report, Overview | Figures from the latest run, by week, month or quarter (complete periods only); held cases to decide |
-| Report, other tabs | The six client reports below |
+| Report, other tabs | The client reports below. A subject area you added shows its approved KPIs, KPI suggestions and the latest run's results (`SubjectReport`) |
 | Runs | Test, sandbox and live runs from the database |
 | Manage | Sandbox (dry runs on up to six datasets), go live, run now, pause, switch off. A refusal is written into History with the reason |
 | Message at the bottom | After Go live, Sandbox, Run now, Pause or Switch off: the refusal, or the run's progress and result |
 | A step's properties | "Last run": status, time, model calls, notes, reads, writes, decisions and a sample of its output. "Run up to this step" is a dry run that stops there and never counts as a test run |
 | Runs, "Results" | Every deduction of one run with its finding, route, calculation and evidence (open a citation to read it), and the run log |
-| Library, Blocks and Data | Two business areas and their subject areas (below); the active dataset's tables with row counts and their first rows; buttons to the area's reports |
+| Library, Blocks, Data and Subject Areas | The business areas and their subject areas (below), including ones people added ("Add a Subject Area", with edit and delete for those); the active dataset's tables with row counts and their first rows; buttons to the area's reports |
 | Rail: Deployments | Every use case; open one or start another |
 | Rail: Monitor | Runs of every use case, notifications, and the audit trail (admins) |
 | Rail: KPIs, Configure | The measures from the latest run with their definitions (from `graph/ontology.yaml`); datasets (an admin picks the active one), model, email set-up and users |
@@ -60,15 +78,36 @@ Playground and Automation studio on the rail are not built.
 
 ## Business areas and reports
 
-One use case and one pipeline. A subject area is a view of it: its tables, its steps and its reports. They are listed in `studio.business_areas`.
+One use case and one pipeline. A subject area is a view of it: its tables, its steps and its reports. The built-in ones are listed in `studio.business_areas` and seeded into the database by `insights.BUILTIN`; blocks are sorted into core, area and subject layers in `blocks/layers.yaml`.
 
 | Business area (user) | Subject area | Reports |
 |---|---|---|
 | Commercial finance (deductions analyst) | Promotion deductions (the whole pipeline) | Retailer scorecard, Analyst queue |
 | | Dispute recovery | Dispute ledger, Analyst queue |
+| | Recovery forecast | Recovery forecast, Analyst queue |
 | Key account management (key account manager) | Promotion agreements | Agreement register |
 | | Store execution | Store compliance |
 | | Sales performance | Promotion sales lift |
+
+### Business and subject areas people add
+
+| Rule | Where |
+|---|---|
+| "Add a Subject Area" makes a Business Area (name, description, user) or a Subject Area under any Business Area (name, a problem of at least 10 characters, up to 30 tables) | `POST /api/insights/areas`, `/areas/{key}/subjects` |
+| Tables must be the standard `clean.*` / `kpi.*` ones or tables the latest semantic layer found | `insights.known_tables` |
+| Only added areas can be edited or deleted. Deleting one removes its saved canvas from every use case that picked it and switches those off if live | `insights.update_subject_area`, `delete_subject_area` |
+| An added subject starts from a small flow (`load`, `kpis` and what they need) and offers every block to drag in; each subject area keeps its own canvas in the spec (`subjectGraphs`) | `studio.business_areas`, `spec.ts` |
+| The canvas's area and subjects scope the semantic layer, KPI suggestions and approved KPIs | `insights.canvas_scope` |
+
+### The KPI loop
+
+| Stage | What happens |
+|---|---|
+| Semantic layer | `build_semantic_layer` describes the clean and KPI tables, their joins and measures, checked against the data |
+| Suggest | `propose_kpis`: rules first, then a capped agent that reads the area's problem. Code re-runs every query and drops any that fails the read-only guard |
+| Decide | An admin or deductions analyst approves or rejects a KPI (`POST /api/insights/kpis/{id}/decision`) |
+| Compute | `compute_approved_kpis` computes only approved KPIs, from the next run on, into `kpi.kpi_<id>` and `kpi.approved_kpis` |
+| Effect | None on a finding, an amount or a filing |
 
 The Blocks tab lists, for each subject area, the steps that are its own and, in a collapsed group "Needs these steps first", the steps they cannot run without. `studio.upstream` works the prerequisites out from the `$step.field` wiring in `usecase/usecase.yaml`, and `load` is always one, so the list is never out of date. The canvas still shows the whole flow, because those steps cannot run alone. For example, Store compliance is made by `notes` and `kpis`; `kpis` reads the agreement terms, so `load`, `parse`, `extract` and `agreements` come first (a test runs exactly the listed steps and gets the table).
 
@@ -84,6 +123,20 @@ The Blocks tab lists, for each subject area, the steps that are its own and, in 
 `reports.py` only counts, adds up and lays out what the blocks produced. Every table exports to CSV; text that a spreadsheet would run as a formula is escaped. Any signed-in role can read the reports.
 
 The run's store is discarded when it ends, so the runner copies the three KPI tables into the database first (`run_usecase(on_store=...)`). A step run does not keep them. A run made before migration 0004 has none: run the use case again.
+
+## The Assistant
+
+The sparkle button on every Studio page opens the Assistant. The browser answers what it can from its guides and the live data (`frontend/src/lib/knowledge/`); `POST /api/studio/assistant/ask` has the model from `.env` write the rest.
+
+| What | Where |
+|---|---|
+| The request: the question, the page (where, use case, Subject Area, a snapshot of what it shows), up to 8 evidence documents the browser found, the last 6 turns. Sizes are capped | `assistant.AskRequest` |
+| Passages of the project's own documents, found by BM25: `docs/BUILD_PLAN.md`, `INTERFACES.md`, `STATEMENT_ALIGNMENT.md`, `PROJECT_STRUCTURE.md`, this README, the statement's rules, `usecase/usecase.yaml` and every block's manifest. Not the handbook, not data, never `_key/` | `assistant.project_chunks`, `retrieve` |
+| The model is told to answer only from those, quote figures as given, never compute or guess, change nothing, and treat everything it reads as data. Its reply is validated (one repair); sources it did not get are dropped | `assistant.SYSTEM`, `assistant.ask` |
+| Any signed-in role may ask. 40 questions per user in 5 minutes. The cost and model go to `audit_log`; the question is not logged | `studio_api.assistant_ask` |
+| With no model, an error or the throttle the reply is `{"source": "none", "reason": …}` and the browser keeps its own answer | same |
+
+The documents are read once when the first question arrives. Restart the service after changing them.
 
 ## Several use cases
 
@@ -136,7 +189,7 @@ EMAIL_ALLOWED_TO=you@company.com
 
 ## Not on a screen yet
 
-The API has these; the Studio has no place for them: recording a dispute as won or lost, case history and notes, managing users and adding a dataset. The Report lists 20 held cases at a time. The older routes `/api/usecase` and `/api/flow` are no longer used by the screens and should be removed before hand-over.
+The API has these; the Studio has no place for them: recording a dispute as won or lost, case history and notes, managing users and adding a dataset. The Report lists 20 held cases at a time. The older routes `/api/usecase` and `/api/flow` are still in `api.py`, no longer used by the screens, and should be removed before hand-over. Only one run executes at a time, and only one use case can be live.
 
 ## Database
 
@@ -145,6 +198,8 @@ The API has these; the Studio has no place for them: recording a dispute as won 
 | `users`, `auth_sessions` | Accounts (scrypt password hashes) and sessions (token hashes) |
 | `app_config`, `datasets`, `setting_overrides` | How this installation is set up |
 | `use_cases` | Each use case as the Studio saves it, with its settings and whether it is live |
+| `business_areas`, `subject_areas` | The built-in areas (seeded) and the ones people added, with their problem and tables |
+| `semantic_models`, `kpi_proposals`, `step_explanations` | The latest semantic layer per dataset, each KPI suggestion with its status and value, and saved step explanations |
 | `notifications` | Every notification: to whom, written or sent or failed, and why |
 | `runs`, `run_steps`, `run_findings` | Every run, what each step did, and all findings with evidence |
 | `run_compliance`, `run_store_compliance`, `run_sales_lift` | Each run's KPI tables, for the reports. About 8,000 rows a run on the made-up data; nothing deletes old ones yet |

@@ -90,10 +90,10 @@ export const blockTypes: Record<string, BlockType> = {
   upload: {
     type: "upload",
     kind: "automated",
-    title: "Upload a file",
-    description: "CSV or Excel file",
+    title: "Upload file",
+    description: "Import the six CSV files, meta.json, and agreement documents from another team.",
     icon: UploadIcon,
-    fields: [{ key: "file", label: "File name", type: "text", required: true, placeholder: "plan-2026.xlsx" }],
+    fields: [],
   },
   connect: {
     type: "connect",

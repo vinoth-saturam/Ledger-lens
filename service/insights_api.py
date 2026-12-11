@@ -14,7 +14,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from contract.model import Message, ModelError
-from service import audit, catalog, insights, readiness, studio, studio_api
+from service import (
+    audit,
+    catalog,
+    insights,
+    readiness,
+    studio,
+    studio_api,
+    studio_state,
+)
 from service.api import Body, Cfg, Db, Me, require
 from service.graphstore import GraphStore
 from service.models import (
@@ -49,13 +57,12 @@ class Decision(Body):
     note: str = Field(default="", max_length=1000)
 
 
-def _dataset(db: Session) -> Dataset | None:
-    app = readiness.app_config(db)
-    return db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+def _dataset(db: Session, use_case_id: int | None = None) -> Dataset | None:
+    return studio.dataset_for_use_case(db, use_case_id)
 
 
-def _need_dataset(db: Session) -> Dataset:
-    found = _dataset(db)
+def _need_dataset(db: Session, use_case_id: int | None = None) -> Dataset:
+    found = _dataset(db, use_case_id)
     if found is None:
         raise HTTPException(400, "There is no dataset. Run `make data`, then restart")
     return found
@@ -86,8 +93,10 @@ def _graphs(request: Request) -> GraphStore:
 
 
 @router.get("/status")
-def status(request: Request, db: Db, user: Me) -> dict[str, Any]:
-    dataset = _dataset(db)
+def status(
+    request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
+    dataset = _dataset(db, useCase)
     warehouse = _warehouse(request).status()
     last = None
     if dataset and warehouse["connected"]:
@@ -129,15 +138,15 @@ def status(request: Request, db: Db, user: Me) -> dict[str, Any]:
 
 
 @router.get("/areas")
-def areas(db: Db, user: Me) -> dict[str, Any]:
-    dataset = _dataset(db)
+def areas(db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
+    dataset = _dataset(db, useCase)
     return {"areas": insights.area_tree(db, dataset.id if dataset else None)}
 
 
 @router.get("/tables")
-def tables(db: Db, user: Me) -> dict[str, Any]:
+def tables(db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
     """The tables a subject area may use, with what the semantic layer says about them."""
-    dataset = _dataset(db)
+    dataset = _dataset(db, useCase)
     described: dict[str, dict[str, Any]] = {}
     if dataset:
         row = insights.latest_semantic(db, dataset.id)
@@ -165,10 +174,15 @@ def new_business_area(body: NewBusinessArea, db: Db, user: Me) -> dict[str, Any]
 
 @router.post("/areas/{key}/subjects", status_code=201)
 def new_subject_area(
-    key: str, body: NewSubjectArea, request: Request, db: Db, user: Me
+    key: str,
+    body: NewSubjectArea,
+    request: Request,
+    db: Db,
+    user: Me,
+    useCase: int | None = None,
 ) -> dict[str, Any]:
     require(user, "admin", "analyst")
-    dataset = _dataset(db)
+    dataset = _dataset(db, useCase)
     try:
         row = insights.create_subject_area(
             db, user, key, body.name, body.description, body.problem, body.tables,
@@ -189,12 +203,80 @@ def new_subject_area(
     }
 
 
+@router.patch("/areas/{key}/subjects/{subject_key}")
+def edit_subject_area(
+    key: str,
+    subject_key: str,
+    body: NewSubjectArea,
+    request: Request,
+    db: Db,
+    user: Me,
+    useCase: int | None = None,
+) -> dict[str, Any]:
+    require(user, "admin", "analyst")
+    dataset = _dataset(db, useCase)
+    try:
+        row = insights.update_subject_area(
+            db,
+            user,
+            key,
+            subject_key,
+            body.name,
+            body.description,
+            body.problem,
+            body.tables,
+            dataset.id if dataset else None,
+        )
+    except insights.InsightError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    graphs = _graphs(request)
+    if graphs.configured:
+        try:
+            graphs.sync_areas(insights.graph_areas(db))
+        except Exception:
+            logger.exception("Neo4j did not take the edited area")
+    return {
+        "key": row.key,
+        "name": row.name,
+        "description": row.description,
+        "problem": row.problem,
+        "tables": row.tables,
+    }
+
+
+@router.delete("/areas/{key}/subjects/{subject_key}")
+def remove_subject_area(
+    key: str, subject_key: str, request: Request, db: Db, user: Me
+) -> dict[str, Any]:
+    require(user, "admin", "analyst")
+    with request.app.state.run_lock:
+        if studio_api._busy(db):
+            raise HTTPException(
+                409, "Wait for the current run to finish before deleting a Subject Area"
+            )
+        try:
+            changed = insights.delete_subject_area(db, user, key, subject_key)
+            studio_state.sync_live(db, readiness.app_config(db))
+        except insights.InsightError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    graphs = _graphs(request)
+    if graphs.configured:
+        try:
+            graphs.delete_subject_area(f"{key}/{subject_key}")
+            graphs.sync_areas(insights.graph_areas(db))
+            for dataset in db.scalars(select(Dataset)):
+                graphs.sync_kpis(slug(dataset.name), insights.graph_kpis(db, dataset))
+        except Exception:
+            logger.exception("Neo4j did not remove the deleted area")
+    return {"deleted": True, "useCasesUpdated": changed}
+
+
 # --- the semantic layer and the KPI suggestions ---------------------------------------
 
 
 @router.get("/semantic")
-def semantic(db: Db, user: Me) -> dict[str, Any]:
-    dataset = _need_dataset(db)
+def semantic(db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
+    dataset = _need_dataset(db, useCase)
     row = insights.latest_semantic(db, dataset.id)
     if row is None:
         return {"model": None}
@@ -202,8 +284,10 @@ def semantic(db: Db, user: Me) -> dict[str, Any]:
 
 
 @router.get("/kpis")
-def kpis(db: Db, user: Me, status: str = "", area: str = "") -> dict[str, Any]:
-    dataset = _dataset(db)
+def kpis(
+    db: Db, user: Me, status: str = "", area: str = "", useCase: int | None = None
+) -> dict[str, Any]:
+    dataset = _dataset(db, useCase)
     if dataset is None:
         return {"kpis": []}
     query = select(KpiProposalRow).where(KpiProposalRow.dataset_id == dataset.id)
@@ -216,8 +300,10 @@ def kpis(db: Db, user: Me, status: str = "", area: str = "") -> dict[str, Any]:
 
 
 @router.get("/kpis/{kpi_id}")
-def kpi_detail(kpi_id: str, request: Request, db: Db, user: Me) -> dict[str, Any]:
-    dataset = _need_dataset(db)
+def kpi_detail(
+    kpi_id: str, request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
+    dataset = _need_dataset(db, useCase)
     row = _kpi(db, dataset, kpi_id)
     view = insights.kpi_view(row)
     sem = insights.latest_semantic(db, dataset.id)
@@ -269,9 +355,14 @@ def kpi_detail(kpi_id: str, request: Request, db: Db, user: Me) -> dict[str, Any
 
 @router.post("/kpis/{kpi_id}/decision")
 def kpi_decision(
-    kpi_id: str, body: Decision, request: Request, db: Db, user: Me
+    kpi_id: str,
+    body: Decision,
+    request: Request,
+    db: Db,
+    user: Me,
+    useCase: int | None = None,
 ) -> dict[str, Any]:
-    dataset = _need_dataset(db)
+    dataset = _need_dataset(db, useCase)
     row = _kpi(db, dataset, kpi_id)
     try:
         insights.decide(db, user, row, body.action, body.note)
@@ -308,7 +399,12 @@ def suggest(
         if studio_api._busy(db):
             raise HTTPException(409, "A run is already in progress")
         run_id = studio_api._new_run(
-            db, use_case, studio_api._active(db).id, "step", user.id, "proposals"
+            db,
+            use_case,
+            studio_api._canvas_dataset(db, graph).id,
+            "step",
+            user.id,
+            "proposals",
         )
         audit.record(db, user.id, "kpi.suggest", "run", run_id)
     request.app.state.runner.submit(run_id, force_agent=True)
@@ -319,8 +415,12 @@ def suggest(
 
 
 @router.get("/warehouse/tables")
-def warehouse_tables(request: Request, db: Db, user: Me) -> dict[str, Any]:
-    dataset = _need_dataset(db)
+def warehouse_tables(
+    request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
+    dataset = studio.dataset_for_use_case(db, useCase)
+    if dataset is None:
+        raise HTTPException(400, "There is no dataset for this canvas")
     warehouse = _warehouse(request)
     if not warehouse.configured:
         return {"connected": False, "tables": []}
@@ -338,9 +438,17 @@ def warehouse_tables(request: Request, db: Db, user: Me) -> dict[str, Any]:
 
 @router.get("/warehouse/preview")
 def warehouse_preview(
-    request: Request, db: Db, user: Me, table: str, limit: int = 20, offset: int = 0
+    request: Request,
+    db: Db,
+    user: Me,
+    table: str,
+    limit: int = 20,
+    offset: int = 0,
+    useCase: int | None = None,
 ) -> dict[str, Any]:
-    dataset = _need_dataset(db)
+    dataset = studio.dataset_for_use_case(db, useCase)
+    if dataset is None:
+        raise HTTPException(400, "There is no dataset for this canvas")
     layer, _, name = table.partition(".")
     if (
         layer not in ("raw", "clean", "kpi", "semantic")
@@ -373,8 +481,10 @@ def warehouse_preview(
 
 
 @router.get("/graph")
-def graph(request: Request, db: Db, user: Me) -> dict[str, Any]:
-    dataset = _need_dataset(db)
+def graph(
+    request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
+    dataset = _need_dataset(db, useCase)
     graphs = _graphs(request)
     if not graphs.configured:
         return {"connected": False}
@@ -391,7 +501,7 @@ def graph_lineage(
     request: Request, db: Db, user: Me, useCase: int | None = None
 ) -> dict[str, Any]:
     """The lineage of this canvas's Business Area and Subject Area(s), for the graph view."""
-    dataset = _need_dataset(db)
+    dataset = _need_dataset(db, useCase)
     graphs = _graphs(request)
     if not graphs.configured:
         return {"connected": False, "nodes": [], "edges": []}
@@ -410,8 +520,10 @@ def graph_lineage(
 
 
 @router.get("/graph/node/{uid}")
-def graph_node(uid: str, request: Request, db: Db, user: Me) -> dict[str, Any]:
-    dataset = _need_dataset(db)
+def graph_node(
+    uid: str, request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
+    dataset = _need_dataset(db, useCase)
     graphs = _graphs(request)
     if not graphs.configured:
         raise HTTPException(503, "Neo4j is not connected")

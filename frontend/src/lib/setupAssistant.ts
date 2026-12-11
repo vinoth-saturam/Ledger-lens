@@ -6,6 +6,7 @@
  * Like the flow's Assistant it runs in the browser with no model, and only proposes: the kind, the area, a field's
  * value, accepting the proposals, drafting from a description or moving on are buttons the person applies.
  */
+import { guideAnswer } from "@/lib/knowledge/answer";
 import { areaOf, businessAreas, kindAvailable, kindOf, kinds, type BusinessArea, type IntakeField, type IntakeValue, type Kind, type KindId } from "@/data/taxonomy";
 import type { Inspection, Reply } from "@/lib/assistant";
 import { countStates, draftFromText, groupFields, statusOf, valueOf } from "@/lib/intake";
@@ -36,6 +37,22 @@ type Setup = { intake: Intake; kind: Kind | null; area: BusinessArea | null };
 const setupOf = (intake: Intake): Setup => ({ intake, kind: intake.kind ? kindOf(intake.kind) : null, area: areaOf(intake.area) });
 
 const fieldsBy = (s: Setup, state: string) => (s.kind ? s.kind.fields.filter((f) => statusOf(f, s.intake.values, s.intake.touched, s.area) === state) : []);
+
+/** What the start screen shows now, as plain lines for the model: the step, the kind, the area and every field's state */
+export function setupSnapshot(intake: Intake): string {
+  const s = setupOf(intake);
+  const lines = [`Page: New use case, step ${intake.step} of 4 (1 pick a kind, 2 define it, 3 pick a Subject Area, 4 compose the flow).`];
+  lines.push(s.kind ? `Kind picked: ${s.kind.title}. ${s.kind.oneLiner}` : "No kind picked yet.");
+  lines.push(s.area ? `Business area: ${s.area.name}, approved by the ${s.area.approverRole}.` : "No business area chosen yet.");
+  if (intake.described) lines.push(`The person described it as: ${intake.described}`);
+  if (s.kind && intake.step === 2)
+    for (const f of s.kind.fields) {
+      const state = statusOf(f, intake.values, intake.touched, s.area);
+      const v = valueOf(f, intake.values, s.area);
+      lines.push(`Field ${f.label}: ${state}${state === "needed" || state === "empty" ? "" : ` = ${show(v)}`}`);
+    }
+  return lines.join("\n");
+}
 
 /* ---------- What it checked, shown as tool calls ---------- */
 
@@ -328,6 +345,10 @@ export function answerSetup(question: string, intake: Intake): Reply<SetupAction
 
   // Anything longer that isn't a question reads as a description of the use case
   if (words >= 5 && !asks) return fromDescription(raw, s);
+
+  // Not about the setup itself: the product guides may have it (how to add a Subject Area, upload data, go live…)
+  const guide = guideAnswer<SetupAction>(raw, "onboarding");
+  if (guide) return guide;
 
   return reply({
     intent: "unknown",

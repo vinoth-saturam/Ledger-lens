@@ -21,6 +21,7 @@ import { ANCHOR_Y, CARD_TOP, COL_W, NODE_W, defOf, isStep, needsOf, snap, stageI
 import { blockTypes } from "@/data/studio-mock";
 import { useScope } from "@/lib/intake";
 import { canConnect } from "@/lib/ports";
+import { flush, useSaveStatus } from "@/lib/spec";
 import { allowedConditions, conditionLabel, conditionTone, conditions } from "@/lib/conditions";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { areaOf, kindOf, templates, type Template } from "@/data/taxonomy";
@@ -162,6 +163,7 @@ export type CanvasProps = {
 /** The canvas: summary chips on top, the flow, the minimap and the toolbar floating over it */
 export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, onValidate, onSimulate, simulating, onTemplate }: CanvasProps) {
   const { graph, selected } = flow;
+  const save = useSaveStatus();
   const { stages: stageNames, needed: specNeeded, kind: scopeKind } = useScope();
   const kindChanges = scopeKind.changesSystem;
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -799,6 +801,17 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
               <Badge title={title}>Ready to test</Badge>
             );
           })()}
+          <span className="canvas-chips__sep" aria-hidden />
+          <Badge
+            tone={save.state === "error" ? "danger" : save.state === "saving" ? "info" : "success"}
+            dot
+            role="status"
+            aria-live="polite"
+            title={save.message || (save.state === "saved" ? "Latest changes saved to the service" : "Saving canvas changes")}
+          >
+            {save.state === "error" ? "Save failed" : save.state === "saving" ? "Saving…" : "Saved"}
+          </Badge>
+          {save.state === "error" && <Button size="sm" variant="ghost" onClick={() => void flush()}>Retry save</Button>}
         </div>
         {onTemplate && (
           <TemplatesMenu

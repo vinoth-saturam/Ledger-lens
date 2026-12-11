@@ -23,26 +23,35 @@ export type Decision = {
 
 export type DecisionInboxProps = {
   decisions: Decision[];
+  /** Full queue size when only the first page of decisions is supplied. */
+  total?: number;
   /** Called with the decision and the chosen answer */
-  onDecide?: (decision: Decision, answer: "primary" | "secondary") => void;
+  onDecide?: (decision: Decision, answer: "primary" | "secondary") => Promise<void>;
   className?: string;
 };
 
-type State = { open: boolean; answered?: string; gone?: boolean };
+type State = { open: boolean; answered?: string; pending?: boolean; gone?: boolean };
 
-export function DecisionInbox({ decisions, onDecide, className }: DecisionInboxProps) {
+export function DecisionInbox({ decisions, total, onDecide, className }: DecisionInboxProps) {
   const [state, setState] = useState<Record<string, State>>(() =>
     Object.fromEntries(decisions.map((d) => [d.id, { open: !d.collapsed }])),
   );
   const patch = (id: string, next: Partial<State>) => setState((s) => ({ ...s, [id]: { ...s[id], ...next } }));
 
-  const open = decisions.filter((d) => !state[d.id]?.answered).length;
+  const open = Math.max(0, (total ?? decisions.length) - decisions.filter((d) => state[d.id]?.answered).length);
   // 1284 → "1,284"
   const count = new Intl.NumberFormat("en").format(open);
 
-  const decide = (d: Decision, answer: "primary" | "secondary") => {
-    patch(d.id, { answered: answer === "primary" ? d.primary : d.secondary });
-    onDecide?.(d, answer);
+  const decide = async (d: Decision, answer: "primary" | "secondary") => {
+    if (state[d.id]?.pending || state[d.id]?.answered) return;
+    patch(d.id, { pending: true });
+    try {
+      await onDecide?.(d, answer);
+    } catch {
+      patch(d.id, { pending: false });
+      return;
+    }
+    patch(d.id, { pending: false, answered: answer === "primary" ? d.primary : d.secondary });
     // Show the confirmation for a moment, then fold the row away and open the next folded one
     window.setTimeout(() => {
       setState((s) => {
@@ -67,6 +76,7 @@ export function DecisionInbox({ decisions, onDecide, className }: DecisionInboxP
               <span>
                 {count} {open === 1 ? "needs" : "need"} your input
               </span>
+              {total != null && total > decisions.length && <span className="ui-di__shown">Showing {decisions.length}</span>}
             </>
           ) : (
             <>
@@ -100,10 +110,10 @@ export function DecisionInbox({ decisions, onDecide, className }: DecisionInboxP
                           </p>
                         )}
                         <div className="ui-di__actions">
-                          {s.answered ? (
+                          {s.answered || s.pending ? (
                             <span className="ui-di__done" role="status">
-                              <DoneIcon />
-                              <span dir="auto">{s.answered}</span>
+                              {s.answered && <DoneIcon />}
+                              <span dir="auto">{s.answered || "Working…"}</span>
                             </span>
                           ) : (
                             <>
@@ -189,6 +199,7 @@ const css = /* css */ `
   color: var(--ui-di-alert);
   transition: color 300ms ease;
 }
+.ui-di__shown { margin-left: auto; font-size: 11px; color: var(--ui-di-muted); }
 .ui-di[data-clear] .ui-di__head { color: var(--ui-di-ok); }
 
 .ui-di__card {

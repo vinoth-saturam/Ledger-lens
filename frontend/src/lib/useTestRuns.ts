@@ -6,6 +6,7 @@ import { useState, useSyncExternalStore } from "react";
 import { activity, api, onActivity, type ServerRun } from "@/lib/backend";
 import { pipelineSteps } from "@/lib/catalog";
 import { defOf, runOrder, type FlowNode, type Graph, type StepKind } from "@/lib/flow";
+import { ancestorsOf } from "@/lib/ports";
 import { flush, useCaseId } from "@/lib/spec";
 import { refresh } from "@/lib/workspace";
 
@@ -41,12 +42,20 @@ export const fmtMs = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toF
 export const stepIdOf = (node: FlowNode) => (node.type.startsWith("sg-") ? node.type.slice(3) : node.type.startsWith("core-") ? node.id : null);
 
 /** One card's state in a run: waiting (queued) until its turn, running, then done (or skipped, with the reason) */
-function stepOf(node: FlowNode, run: ServerRun, order: string[]): Omit<StepRun, "id" | "title" | "kind"> {
+function stepOf(node: FlowNode, run: ServerRun, order: string[], graph: Graph): Omit<StepRun, "id" | "title" | "kind"> {
   const kind = defOf(node).kind;
   const running = run.state === "queued" || run.state === "running";
   if (node.off) return { status: "skipped", reason: "Switched off" };
   if (kind === "trigger") return { status: "done", ms: 0 };
   if (kind === "approval") return { status: "skipped", reason: "A person's step: the queue fills in live runs" };
+  if (node.type === "upload") {
+    const load = graph.nodes.find((n) => n.type === "sg-load" && !n.off);
+    const connected = load && ancestorsOf(graph, load.id).has(node.id) && [...ancestorsOf(graph, node.id)].some((id) => graph.nodes.some((n) => n.id === id && n.type === "trigger" && !n.off));
+    if (!connected || run.datasetId !== node.config.datasetId || !run.plan?.includes("load")) return { status: "skipped", reason: "Not a source for this run" };
+    if (run.ended?.load === "ok") return { status: "done", ms: 0, reason: "Uploaded files supplied to Load the data" };
+    if (run.state === "queued" || run.state === "running") return { status: "queued" };
+    return { status: "skipped", reason: "Load the data did not read these files" };
+  }
   const id = stepIdOf(node);
   // Before the service has said what the run takes, every step of the flow waits
   const plan = run.plan?.length ? run.plan : running ? null : order;
@@ -68,7 +77,7 @@ function testRunOf(run: ServerRun, graph: Graph): TestRun {
   const order = pipelineSteps();
   let clock = 0;
   const steps = runOrder(graph).map((node) => {
-    const s = stepOf(node, run, order);
+    const s = stepOf(node, run, order, graph);
     const at = s.status === "queued" ? undefined : clock;
     clock += s.ms ?? 0;
     return { id: node.id, title: node.title, kind: defOf(node).kind, at, ...s };

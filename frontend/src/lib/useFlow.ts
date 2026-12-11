@@ -14,6 +14,7 @@ type State = { graph: Graph; past: Graph[]; future: Graph[]; selected: string | 
 
 type Action =
   | { t: "commit"; graph: Graph; select?: string | null; key?: string }
+  | { t: "open"; graph: Graph }
   /** Live changes while dragging – not an undo step on their own */
   | { t: "move"; id: string; x: number; y: number }
   /** Saves the graph from before a live gesture as one undo step */
@@ -26,6 +27,8 @@ const LIMIT = 100;
 
 function reducer(s: State, a: Action): State {
   switch (a.t) {
+    case "open":
+      return { graph: a.graph, past: [], future: [], selected: null };
     case "commit":
       if (a.key && a.key === s.lastKey) return { ...s, graph: a.graph, future: [] };
       return {
@@ -108,6 +111,11 @@ export function useFlow(start?: Graph | null) {
       /** Puts a whole flow on the canvas (a template), as one step ⌘Z undoes */
       replace(next: Graph) {
         commit(next, null);
+      },
+
+      /** Opens another subject area's canvas with its own undo history. */
+      open(next: Graph) {
+        dispatch({ t: "open", graph: next });
       },
 
       moveLive(id: string, x: number, y: number) {

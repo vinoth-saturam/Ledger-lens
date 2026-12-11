@@ -4,8 +4,10 @@
  */
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChartColumnIcon } from "@/lib/icons";
+import { activity } from "@/lib/backend";
 import { ApprovedKpis } from "./ApprovedKpis";
 import { ClientReport } from "./ClientReport";
+import { RunResults } from "./RunResults";
 import { TileIcon } from "./Dashboard";
 
 /** What a report needs of a Subject Area: a built-in one has client reports, one you created has a problem and tables */
@@ -21,6 +23,7 @@ export type ReportSubject = {
 };
 
 export function SubjectReport({ subject, useCase }: { subject: ReportSubject; useCase: number | undefined }) {
+  const source = activity().report.source;
   return (
     <ScrollArea className="view" fade>
       <div className="view__inner report">
@@ -35,10 +38,16 @@ export function SubjectReport({ subject, useCase }: { subject: ReportSubject; us
         </header>
         {subject.own && (
           <div className="view__note" role="note">
-            <span className="small">{subject.problem}{subject.tables?.length ? ` Tables: ${subject.tables.join(", ")}.` : ""}</span>
+            <span className="small">{subject.problem}{subject.tables?.length ? ` Tables: ${subject.tables.join(", ")}.` : ""} {source ? `Latest ${source.mode} run on “${source.dataset}”.` : "Run this canvas to fill its report."}</span>
           </div>
         )}
         <ApprovedKpis areaKey={subject.areaKey} name={subject.name} />
+        {subject.own && source && (
+          <RunResults
+            key={source.runId}
+            options={[{ value: String(source.runId), label: `Latest ${source.mode} run (run ${source.runId})` }]}
+          />
+        )}
         {(subject.reports ?? []).map((r) => (
           <ClientReport key={r.id} id={r.id} title={r.title} useCase={useCase} bare />
         ))}

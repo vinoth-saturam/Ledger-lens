@@ -10,6 +10,9 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import re
+import shutil
+import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -19,23 +22,133 @@ from sqlalchemy.orm import Session
 
 from contract.model import ModelError
 from service import (
+    assistant,
     audit,
     canvas_flow,
+    catalog,
     draft,
     notify,
     readiness,
     reports,
     studio,
     studio_state,
+    upload_data,
 )
 from service.api import Body, Cfg, Db, Me, _user, require
 from service.config import Config
-from service.models import Dataset, Run, UseCase, User
+from service.models import BusinessArea, Dataset, Run, SubjectArea, UseCase, User
 
 router = APIRouter(prefix="/api/studio")
 logger = logging.getLogger("shelfguard.studio")
 MAX_SPEC_BYTES = 400_000
 MAX_SANDBOX = 6
+
+
+@router.get("/upload/requirements")
+def upload_requirements(user: Me) -> dict[str, Any]:
+    return upload_data.requirements()
+
+
+@router.post("/upload", status_code=201)
+def start_upload(config: Cfg, user: Me) -> dict[str, str]:
+    require(user, "admin")
+    upload_id = uuid.uuid4().hex
+    upload_data.draft_dir(config, upload_id).mkdir(parents=True)
+    return {"id": upload_id}
+
+
+@router.put("/upload/{upload_id}/file")
+async def upload_file(
+    upload_id: str, path: str, request: Request, config: Cfg, user: Me
+) -> dict[str, Any]:
+    require(user, "admin")
+    try:
+        target = upload_data.file_path(config, upload_id, path)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not upload_data.draft_dir(config, upload_id).is_dir():
+        raise HTTPException(404, "No such upload")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    size = 0
+    try:
+        with target.open("wb") as handle:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > upload_data.MAX_FILE:
+                    raise HTTPException(413, f"{path} is too large")
+                handle.write(chunk)
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    return {"path": path, "bytes": size}
+
+
+@router.delete("/upload/{upload_id}")
+def discard_upload(upload_id: str, config: Cfg, user: Me) -> dict[str, bool]:
+    require(user, "admin")
+    try:
+        folder = upload_data.draft_dir(config, upload_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if folder.is_dir():
+        shutil.rmtree(folder)
+    return {"ok": True}
+
+
+@router.post("/upload/{upload_id}/finish")
+def finish_upload(
+    upload_id: str, request: Request, user: Me, config: Cfg
+) -> dict[str, Any]:
+    require(user, "admin")
+    try:
+        draft = upload_data.draft_dir(config, upload_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not draft.is_dir():
+        raise HTTPException(404, "No such upload")
+    try:
+        checked = upload_data.check(draft)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    target = config.data_root / f"import_{upload_id}"
+    with request.app.state.run_lock, request.app.state.sessions.begin() as db:
+        draft.rename(target)
+        try:
+            dataset = next(
+                d for d in catalog.sync_datasets(db, config) if d.name == target.name
+            )
+            audit.record(db, user.id, "dataset.uploaded", "dataset", target.name)
+            return {
+                "dataset": {
+                    "id": dataset.id,
+                    "name": dataset.name,
+                    "rows": dataset.row_counts,
+                },
+                **checked,
+            }
+        except Exception:
+            target.rename(draft)
+            raise
+
+
+@router.get("/upload/datasets/{dataset_id}")
+def uploaded_dataset(dataset_id: int, db: Db, user: Me, config: Cfg) -> dict[str, Any]:
+    dataset = db.get(Dataset, dataset_id)
+    if (
+        dataset is None
+        or not dataset.available
+        or not dataset.name.startswith("import_")
+    ):
+        raise HTTPException(404, "No such uploaded dataset")
+    files = list((catalog.dataset_dir(config, dataset) / "agreements").glob("*.md"))
+    originals = sum(1 for path in files if re.fullmatch(r"A\d{3}\.md", path.name))
+    return {
+        "dataset": {"id": dataset.id, "name": dataset.name, "rows": dataset.row_counts},
+        "asOf": dataset.as_of_date,
+        "agreements": len(files),
+        "originals": originals,
+        "amendments": len(files) - originals,
+    }
 
 
 class SaveSpec(Body):
@@ -73,6 +186,33 @@ def draft_use_case(body: DraftRequest, request: Request, user: Me) -> dict[str, 
         audit.record(
             db, user.id, "usecase.drafted", "usecase", 1,
             model=result.pop("model"), cost_usd=result.pop("cost_usd"),
+        )  # fmt: skip
+    return {"source": "model", **result}
+
+
+@router.post("/assistant/ask")
+def assistant_ask(
+    body: assistant.AskRequest, request: Request, user: Me
+) -> dict[str, Any]:
+    """The Assistant's answer, written by the model from the page and the documents it is given.
+    With no usable model the reply says why, and the screen answers from its own guides instead.
+    Any signed-in role may ask: it reads and explains, and changes nothing."""
+    throttle = request.app.state.assistant
+    if throttle.blocked(str(user.id)):
+        return {"source": "none", "reason": "too many questions in a few minutes"}
+    throttle.failed(str(user.id))  # every call counts, to bound the spend
+    try:
+        model = request.app.state.make_model()
+        if model is None:
+            return {"source": "none", "reason": "no model is configured"}
+        result = assistant.ask(model, body)
+    except ModelError as exc:
+        logger.warning("assistant failed: %s", exc)
+        return {"source": "none", "reason": "the model could not be reached"}
+    with request.app.state.sessions.begin() as db:
+        audit.record(
+            db, user.id, "assistant.asked", "assistant", 1,
+            model=result["model"], cost_usd=result["cost_usd"], page=body.page.where,
         )  # fmt: skip
     return {"source": "model", **result}
 
@@ -122,7 +262,7 @@ def _activity(db: Session, config: Config, use_case: UseCase | None) -> dict[str
         "notices": studio.notices(db, config, use_case),
         "latest": studio.latest_run(db, ident),
         "useCases": studio.use_case_list(db),
-        "dataset": studio.dataset_info(db),
+        "dataset": studio.dataset_info(db, ident),
     }
 
 
@@ -130,10 +270,11 @@ def _activity(db: Session, config: Config, use_case: UseCase | None) -> dict[str
 def workspace(
     db: Db, user: Me, config: Cfg, useCase: int | None = None
 ) -> dict[str, Any]:
+    use_case = _find(db, useCase)
     return {
         "user": _user(user),
-        "catalog": studio.studio_catalog(db, config),
-        **_activity(db, config, _find(db, useCase)),
+        "catalog": studio.studio_catalog(db, config, use_case.id if use_case else None),
+        **_activity(db, config, use_case),
     }
 
 
@@ -161,6 +302,50 @@ def _current(db: Session, use_case_id: int | None) -> int | None:
     """The use case asked for, or the one worked on last, as the other screens do."""
     found = _find(db, use_case_id)
     return found.id if found else None
+
+
+@router.get("/reports/available")
+def available_reports(
+    db: Db, user: Me, config: Cfg, useCase: int | None = None
+) -> dict[str, Any]:
+    """Reports with rows from this canvas's selected dataset and completed run."""
+    ident = _current(db, useCase)
+    use_case = db.get(UseCase, ident) if ident else None
+    spec = use_case.spec if use_case else {}
+    subject = (spec.get("subjects") or [None])[0]
+    custom = db.scalar(
+        select(SubjectArea.id)
+        .join(BusinessArea)
+        .where(
+            BusinessArea.key == spec.get("area"),
+            SubjectArea.key == subject,
+            SubjectArea.builtin.is_(False),
+        )
+    )
+    if custom is not None:
+        return {"reports": []}
+    dataset = studio.dataset_for_use_case(db, ident)
+    run = studio.latest_good_run(db, dataset.id, ident) if dataset else None
+    if run is None:
+        return {"reports": []}
+    required = {
+        "retailers": "match",
+        "queue": "route",
+        "ledger": "file",
+        "compliance": "kpis",
+        "agreements": "agreements",
+        "sales": "kpis",
+        "forecast": "forecast",
+    }
+    plan = set((run.progress or {}).get("plan", []))
+    available = []
+    for name in reports.REPORTS:
+        if required.get(name) not in plan:
+            continue
+        found = reports.build(db, config, name, ident)
+        if found and any(section.get("rows") for section in found["sections"]):
+            available.append({"id": name, "title": found["title"]})
+    return {"reports": available}
 
 
 @router.get("/reports/{name}.csv")
@@ -288,6 +473,11 @@ def _new_run(
         mode=mode,
         requested_by=user_id,
         until_step=until,
+        progress={
+            "area": use_case.spec.get("area"),
+            "subject": (use_case.spec.get("subjects") or [None])[0],
+            "canvasSignature": studio.canvas_signature(use_case.spec.get("graph")),
+        },
     )
     db.add(run)
     db.flush()
@@ -302,6 +492,26 @@ def _active(db: Session) -> Dataset:
     dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
     if dataset is None or not dataset.available:
         raise HTTPException(400, "There is no dataset. Run `make data`, then restart")
+    return dataset
+
+
+def _canvas_dataset(db: Session, graph: dict[str, Any] | None) -> Dataset:
+    """A connected Upload file card chooses this canvas's data; otherwise use local active data."""
+    try:
+        dataset_id = canvas_flow.upload_dataset_id(graph)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if dataset_id is None:
+        return _active(db)
+    dataset = db.get(Dataset, dataset_id)
+    if (
+        dataset is None
+        or not dataset.available
+        or not dataset.name.startswith("import_")
+    ):
+        raise HTTPException(
+            409, "The connected Upload file dataset is unavailable. Upload it again"
+        )
     return dataset
 
 
@@ -343,7 +553,9 @@ def test_run(
         if _busy(db):
             raise HTTPException(409, "A run is already in progress")
         mode = "step" if until else "test"
-        run_id = _new_run(db, use_case, _active(db).id, mode, user.id, until)
+        run_id = _new_run(
+            db, use_case, _canvas_dataset(db, graph).id, mode, user.id, until
+        )
     request.app.state.runner.submit(run_id)
     return {"runId": run_id}
 
@@ -352,9 +564,9 @@ def _live_jobs(
     db: Session, use_case: UseCase, user_id: int | None
 ) -> tuple[int | None, int]:
     """A live run, with a dry run first unless today's set-up already passed one."""
-    dataset = _active(db)
+    dataset = _canvas_dataset(db, use_case.spec.get("graph"))
     app = readiness.app_config(db)
-    passed = readiness._last_test(db, app, use_case.settings, use_case.id)
+    passed = readiness._last_test(db, app, use_case.settings, use_case.id, dataset.id)
     check = None if passed else _new_run(db, use_case, dataset.id, "test", user_id)
     return check, _new_run(db, use_case, dataset.id, "live", user_id)
 
@@ -492,11 +704,16 @@ def _move(
             log(spec, f"{label} refused: {problems[0]}")
             return [], None
         if want == "sandbox":
-            datasets = [
-                d
-                for d in db.scalars(select(Dataset).order_by(Dataset.name))
-                if d.available
-            ][:MAX_SANDBOX]
+            attached = canvas_flow.upload_dataset_id(spec.get("graph"))
+            datasets = (
+                [_canvas_dataset(db, spec.get("graph"))]
+                if attached is not None
+                else [
+                    d
+                    for d in db.scalars(select(Dataset).order_by(Dataset.name))
+                    if d.available
+                ][:MAX_SANDBOX]
+            )
             spec.update(stage="sandbox", sandboxAt=now, paused=False)
             log(
                 spec, f"Promoted to the sandbox: dry runs on {len(datasets)} dataset(s)"

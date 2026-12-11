@@ -62,8 +62,31 @@ Handy keys:
 - **Validate** and **Test run** run on the flow in the browser. The Report and Runs pages show sample figures.
 - **Go live**, sandbox, pause and switch off only change the stage stored in the browser.
 - **Share** copies a link that doesn't lead anywhere yet.
-- **The Assistant** works by matching keywords in your question, in the browser. There's no AI model and no network call (`src/lib/assistant.ts`, `src/lib/setupAssistant.ts`).
+- **The Assistant** answers from the guides and the live data in the browser, and the configured model writes the longer answers (see "The Assistant"). With no model it still answers.
 - **The left menu**: only **Optimization studio** opens. The other places belong to the wider ROIzor app.
+
+## The Assistant
+
+The sparkle button in the top bar opens it on every page of the Studio (Design, Report, Runs, Manage, Overview, Deployments, Monitor, KPIs, Configure) and on the start screen. It knows which page you are on and which Subject Area is on screen, and suggests questions that fit.
+
+**How a question is answered**
+
+1. The rules and guides answer at once, in the browser (`src/lib/assistant.ts` for the canvas, `src/lib/knowledge/` for the product and the data). A change you can apply (set a value, connect two steps) always comes from here, never from the model.
+2. For everything else the **configured model** (`MODEL_PROVIDER` in `.env`) writes the answer. The browser sends it what the page shows now (`snapshot.ts`), the documents it found for the question (`search.ts`: KPIs and their values, reports, the latest run, guides) and the last few turns. The service adds passages of the project documentation (`docs/`, `service/README.md`, the statement's rules, every block's manifest) and the model answers only from those, with its sources.
+3. With no model, an error, a throttle or a slow reply, the answer from step 1 stays, and the panel says why under it.
+
+| File | What it does |
+|---|---|
+| `search.ts` | A small BM25 index with light stemming and synonyms. Documents written for the current page rank higher. A question that matches nothing well returns nothing |
+| `guides.ts` | What each page is for, how to do things and the rules. Written by hand |
+| `live.ts` | Documents made from the service while the Assistant is open: every KPI with status, definition and latest value, the Subject Area's reports, the latest run, held cases, datasets, use cases. Reloaded on page change and when a run ends |
+| `snapshot.ts` | What the page shows now, as plain lines for the model: the steps and the selected one, what blocks going live, the run, the KPIs |
+| `answer.ts` | The local answers: sorts a question, builds the answer, lists its sources |
+| `ask.ts` | Calls `POST /api/studio/assistant/ask` (`service/assistant.py`) and turns its reply into an answer with sources |
+
+Every answer shows "Based on: …"; a model's answer also says which model wrote it. The model has no tools and changes nothing: it is told to quote figures exactly as given, never to compute them, and to treat everything it reads as data.
+
+**Keeping it right:** when a screen or a rule changes, change its guide in `guides.ts` in the same pull request. `npm run assistant:eval` asks 20 real questions and fails if one finds the wrong guide or an off-topic one finds any. It needs no backend and no model.
 
 ## Where things are
 
@@ -123,6 +146,7 @@ src/
 | `npm run preview` | Serves the production build |
 | `npm run typecheck` | Type-checks only |
 | `npm run ui:add` | Re-pulls the affectUI components listed in `scripts/affectui-components.txt` |
+| `npm run assistant:eval` | Checks that the Assistant finds the right guide for 20 real questions (no backend needed) |
 
 **Deploying:** `npm run build` makes a static site in `dist/`. The host must serve `index.html` for unknown paths, so that routes like `/components` load.
 

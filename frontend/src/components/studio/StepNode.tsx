@@ -88,8 +88,8 @@ export function StepNode({ type, title, description, summary, needs = [], unset,
               {title}
             </button>
           }
-          description={kindLabel[kind]}
-          action={<StepStatus needs={needs} unset={unset} off={off} kind={kind} run={run} />}
+          description={type === "upload" ? "Data source" : kindLabel[kind]}
+          action={type === "upload" ? <Badge>Choose files</Badge> : <StepStatus needs={needs} unset={unset} off={off} kind={kind} run={run} />}
           titleAs="h4"
         />
         {description && (

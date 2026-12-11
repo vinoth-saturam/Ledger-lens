@@ -26,7 +26,6 @@ from service.config import Config
 from service.models import (
     OPEN_CASE_STATUSES,
     Case,
-    Dataset,
     Dispute,
     Run,
     RunCompliance,
@@ -35,11 +34,11 @@ from service.models import (
     RunStoreCompliance,
     User,
 )
-from service.readiness import app_config
 from service.studio import (
     HELD,
     REPORT_TITLES,
     _retailers,
+    dataset_for_use_case,
     inr,
     latest_good_run,
     millis,
@@ -86,10 +85,7 @@ class Context:
     def __init__(self, db: Session, config: Config, use_case_id: int | None) -> None:
         self.db = db
         self.use_case_id = use_case_id
-        app = app_config(db)
-        self.dataset = (
-            db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
-        )
+        self.dataset = dataset_for_use_case(db, use_case_id)
         self.run: Run | None = None
         self.names: dict[str, str] = {}
         if self.dataset is not None:
@@ -848,29 +844,11 @@ NO_FORECAST = (
 )
 
 
-def _forecast_run(ctx: Context) -> Run | None:
-    """The newest good run that took the forecast step. A use case has several canvases, and the
-    newest run may be one of another subject area's that never reached it."""
-    if ctx.dataset is None:
-        return None
-    runs = ctx.db.scalars(
-        select(Run)
-        .where(
-            Run.dataset_id == ctx.dataset.id,
-            Run.use_case_id == ctx.use_case_id,
-            Run.status == "ok",
-            Run.mode != "step",
-        )
-        .order_by(Run.id.desc())
-        .limit(50)
-    )
-    return next(
-        (r for r in runs if "forecast" in (r.progress or {}).get("plan", [])), None
-    )
-
-
 def forecast(ctx: Context) -> Row:
-    ctx.run = _forecast_run(ctx) or ctx.run
+    if ctx.run is not None and "forecast" not in (ctx.run.progress or {}).get(
+        "plan", []
+    ):
+        return _run_report(ctx, empty=NO_FORECAST)
     held = list(ctx.run.forecast or []) if ctx.run else []
     held.sort(key=lambda fc: -float(fc["expected_amount"]))
     by_reason: dict[str, list[Row]] = defaultdict(list)
@@ -955,12 +933,19 @@ def forecast(ctx: Context) -> Row:
         if rows
         else [],
         note="A forecast, not a finding: a person decides every one of these cases.",
-        empty="" if rows or ctx.run is None else NO_FORECAST,
+        empty=""
+        if rows
+        else NO_RUN
+        if ctx.run is None
+        else "The latest forecast found no held cases.",
     )
 
 
 def forecast_detail(ctx: Context, key: str) -> Row | None:
-    ctx.run = _forecast_run(ctx) or ctx.run
+    if ctx.run is not None and "forecast" not in (ctx.run.progress or {}).get(
+        "plan", []
+    ):
+        return None
     for fc in ctx.run.forecast if ctx.run else []:
         if fc["deduction_id"] == key:
             return {

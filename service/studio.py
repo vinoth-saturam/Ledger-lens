@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import hashlib
+import json
 import os
 from collections.abc import Callable
 from decimal import Decimal
@@ -24,13 +26,16 @@ from service import canvas_flow, catalog, notify
 from service.config import LOCKED_SETTINGS, ROOT, Config
 from service.models import (
     AuditEntry,
+    BusinessArea,
     Case,
     Dataset,
     Dispute,
+    KpiProposalRow,
     Notification,
     Run,
     RunFinding,
     RunStep,
+    SubjectArea,
     UseCase,
     User,
 )
@@ -38,6 +43,9 @@ from service.readiness import app_config
 from usecase.run import load_block
 
 PREFIX = "sg-"
+# The steps a Subject Area that a person added starts from: load the data and build the KPI layer. The
+# steps that must run before them come with them; every other block is in the library to drag on.
+MADE_STARTER = ("load", "kpis")
 # When a connection fires, as in Azure Data Factory's activity dependencies: out = on success
 # (the default), fail = on failure, done = on completion (either way). Same list as
 # frontend/src/lib/conditions.ts.
@@ -405,14 +413,19 @@ def upstream(spec: Any) -> dict[str, list[str]]:
 
 
 def business_areas(
-    blocks: list[dict[str, str]], needs: dict[str, list[str]] | None = None
+    blocks: list[dict[str, str]],
+    needs: dict[str, list[str]] | None = None,
+    made: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """The statement's two users, and the data each looks at. One use case and one
     pipeline: a subject area is a view of it, with its tables, steps and reports. The
     first subject area is the whole pipeline.
 
     A subject area lists the steps that make its figures (`blocks`) and, apart, the steps
-    that must run before them (`needs`), worked out from how the steps are wired."""
+    that must run before them (`needs`), worked out from how the steps are wired.
+
+    `made`: the Business and Subject Areas a person added (see `made_areas`). Their subject
+    areas list every block, to drag onto the canvas, and start from a small template."""
     names = {k["id"]: k["name"] for k in kpi_definitions()["areas"]}
     needs = needs or {}
 
@@ -437,7 +450,7 @@ def business_areas(
             "reports": [{"id": r, "title": REPORT_TITLES[r]} for r in reports],
         }
 
-    return [
+    areas: list[dict[str, Any]] = [
         {
             "id": AREA_ID,
             "name": "Commercial finance",
@@ -495,9 +508,63 @@ def business_areas(
             ],
         },
     ]  # fmt: skip
+    for item in made or []:
+        found = next((a for a in areas if a["id"] == item["area"]), None)
+        if found is None:
+            found = {
+                "id": item["area"], "name": item["area_name"],
+                "approverRole": item["user"] or "Analyst", "breakdowns": [],
+                "subjects": [], "custom": True,
+            }  # fmt: skip
+            areas.append(found)
+        if not item["key"]:  # a Business Area with no Subject Area yet
+            continue
+        one = subject(item["key"], item["name"], (), (), (), ())
+        before = {s for step in MADE_STARTER for s in (needs or {}).get(step, [])}
+        one.update(
+            goldTables=list(item["tables"]),
+            custom=True,
+            description=item.get("description", ""),
+            problem=item["problem"],
+            starter=[
+                PREFIX + s
+                for s in dict.fromkeys(
+                    (*sorted(before - set(MADE_STARTER)), *MADE_STARTER)
+                )
+            ],
+        )
+        found["subjects"].append(one)
+    return areas
 
 
-def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
+def made_areas(db: Session) -> list[dict[str, Any]]:
+    """What people added under 'Add a Subject Area': new Business Areas, and Subject Areas of
+    any Business Area. The statement's own areas are not listed here."""
+    rows: list[dict[str, Any]] = []
+    for area in db.scalars(select(BusinessArea).order_by(BusinessArea.id)):
+        base = {"area": area.key, "area_name": area.name, "user": area.user_label}
+        subjects = [
+            sa
+            for sa in db.scalars(
+                select(SubjectArea)
+                .where(SubjectArea.business_area_id == area.id)
+                .order_by(SubjectArea.id)
+            )
+            if not sa.builtin
+        ]
+        if not area.builtin and not subjects:
+            rows.append({**base, "key": "", "name": "", "tables": [], "problem": ""})
+        rows.extend(
+            {**base, "key": sa.key, "name": sa.name, "description": sa.description,
+             "tables": list(sa.tables or []), "problem": sa.problem}
+            for sa in subjects
+        )  # fmt: skip
+    return rows
+
+
+def studio_catalog(
+    db: Session, config: Config, use_case_id: int | None = None
+) -> dict[str, Any]:
     flow = catalog.flow(db, config)
     spec = catalog.usecase(config)
     block_types: dict[str, dict[str, Any]] = {
@@ -639,13 +706,31 @@ def studio_catalog(db: Session, config: Config) -> dict[str, Any]:
         ],
     }
 
-    app = app_config(db)
-    dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    dataset = dataset_for_use_case(db, use_case_id)
+    areas = business_areas(subject_blocks, upstream(spec), made_areas(db))
+    if dataset is not None:
+        proposals = db.scalars(
+            select(KpiProposalRow).where(
+                KpiProposalRow.dataset_id == dataset.id,
+                KpiProposalRow.status != "rejected",
+            )
+        )
+        by_area: dict[str, list[str]] = {}
+        for proposal in proposals:
+            names = by_area.setdefault(proposal.area_key, [])
+            if proposal.name not in names:
+                names.append(proposal.name)
+        for area in areas:
+            for subject_area in area["subjects"]:
+                if subject_area.get("custom"):
+                    subject_area["kpis"] = by_area.get(
+                        f"{area['id']}/{subject_area['id']}", []
+                    )
     limit = dataset.filing_limit if dataset else None
     limit_text = f"INR {limit:,.0f}" if limit is not None else "the limit in meta.json"
     return {
         "industry": "CPG",
-        "areas": business_areas(subject_blocks, upstream(spec)),
+        "areas": areas,
         "blockTypes": block_types,
         "queueType": QUEUE,
         "coreTypes": core_types,
@@ -696,6 +781,10 @@ def graph_problems(
     """
     if not graph:
         return ["the flow is empty"]
+    try:
+        canvas_flow.upload_dataset_id(graph)
+    except ValueError as exc:
+        return [str(exc)]
     on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
     missing = [
         s
@@ -716,7 +805,13 @@ def graph_problems(
         return [str(exc)]
     if not full:
         return _smaller_flow_problems(config, graph, ran)
-    cut = [s for s in pipeline_steps(config) if s not in ran]
+    # An optional step that is not on the canvas is no mistake in the drawing (a canvas saved
+    # before the step existed has none). One that is drawn but not wired still is.
+    cut = [
+        s
+        for s in pipeline_steps(config)
+        if s not in ran and not (s in OPTIONAL_STEPS and PREFIX + s not in on)
+    ]
     if cut and full:
         titles = ", ".join(catalog.STEP_INFO.get(s, ("", s))[1] for s in cut[:3])
         more = f" and {len(cut) - 3} more" if len(cut) > 3 else ""
@@ -869,6 +964,7 @@ def test_run(db: Session, run: Run, number: int) -> dict[str, Any]:
     }
     return {
         "runId": run.id,
+        "datasetId": run.dataset_id,
         "n": number,
         "startedAt": millis(run.created_at),
         "state": run.status,
@@ -1104,30 +1200,108 @@ def _decision(case: Case, finding: RunFinding, retailer: str) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def canvas_signature(graph: dict[str, Any] | None) -> str:
+    """The execution relevant part of a saved canvas, excluding layout and labels."""
+    graph = graph or {}
+    shape = {
+        "nodes": sorted(
+            (
+                {
+                    "id": n.get("id"),
+                    "type": n.get("type"),
+                    "off": bool(n.get("off")),
+                    "config": n.get("config") or {},
+                }
+                for n in graph.get("nodes", [])
+            ),
+            key=lambda n: str(n["id"]),
+        ),
+        "edges": sorted(
+            (
+                {"from": e.get("from"), "to": e.get("to"), "port": e.get("port", "out")}
+                for e in graph.get("edges", [])
+            ),
+            key=lambda e: (str(e["from"]), str(e["to"]), str(e["port"])),
+        ),
+    }
+    return hashlib.sha256(json.dumps(shape, sort_keys=True).encode()).hexdigest()
+
+
 def latest_good_run(
     db: Session, dataset_id: int, use_case_id: int | None
 ) -> Run | None:
-    """The run the reports read: the newest finished one that went through every step."""
+    """The newest completed run for the selected Subject Area and dataset."""
     good = select(Run).where(
         Run.dataset_id == dataset_id,
         Run.status == "ok",
         Run.use_case_id == use_case_id,
         Run.mode != "step",
     )
-    # A use case has several canvases; a subject area's starter flow stops early and keeps no findings.
-    # The reports read the newest run that did judge the deductions, else the newest of any kind.
-    judged = good.where(
-        select(RunFinding.id).where(RunFinding.run_id == Run.id).exists()
+    if use_case_id is None:
+        return db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
+    use_case = db.get(UseCase, use_case_id)
+    spec = use_case.spec if use_case else {}
+    subject = (spec.get("subjects") or [None])[0]
+    area = spec.get("area")
+    if not subject:
+        return None
+    own = db.scalar(
+        select(SubjectArea)
+        .join(BusinessArea)
+        .where(
+            BusinessArea.key == area,
+            SubjectArea.key == subject,
+            SubjectArea.builtin.is_(False),
+        )
     )
-    return (
-        db.scalars(judged.order_by(Run.id.desc()).limit(1)).first()
-        or db.scalars(good.order_by(Run.id.desc()).limit(1)).first()
-    )
+    graph = spec.get("graph") or {}
+    signature = canvas_signature(graph)
+    nodes = {str(n.get("id")): n for n in graph.get("nodes", []) if not n.get("off")}
+    edges = [
+        e
+        for e in graph.get("edges", [])
+        if e.get("from") in nodes and e.get("to") in nodes
+    ]
+    reached = {ident for ident, node in nodes.items() if node.get("type") == "trigger"}
+    changed = True
+    while changed:
+        before = len(reached)
+        reached.update(e["to"] for e in edges if e["from"] in reached)
+        changed = len(reached) != before
+    expected = {
+        str(node["type"])[len(PREFIX) :]
+        for ident, node in nodes.items()
+        if ident in reached
+        and str(node.get("type", "")).startswith(PREFIX)
+        and node["type"] != QUEUE
+    }
+    for run in db.scalars(good.order_by(Run.id.desc()).limit(100)):
+        saved = run.progress or {}
+        if "subject" in saved:
+            if (
+                saved.get("subject") == subject
+                and saved.get("area") == area
+                and saved.get("canvasSignature") == signature
+            ):
+                return run
+        elif (
+            own is None
+            and saved.get("plan")
+            and expected
+            == {step for step in saved["plan"] if not step.startswith(CORE)}
+        ):
+            # Old runs have no Subject Area snapshot. Only a built-in area's
+            # matching pipeline can safely reuse one.
+            return run
+        elif own is None and not saved.get("plan") and expected:
+            # Old installations did not store a plan. Keep their built-in
+            # reports until a new run records the canvas signature.
+            return run
+    return None
 
 
 def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
-    app = app_config(db)
-    dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    dataset = dataset_for_use_case(db, use_case_id)
     empty: dict[str, Any] = {
         "source": None, "periods": {}, "narrative": [], "decisions": [], "waiting": 0,
     }  # fmt: skip
@@ -1178,6 +1352,7 @@ def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, An
         )
     return {
         "source": {
+            "runId": run.id,
             "mode": run.mode,
             "dataset": dataset.name,
             "at": millis(run.finished_at),
@@ -1232,9 +1407,28 @@ def notices(
 # --- the rail's pages -----------------------------------------------------------------
 
 
-def dataset_info(db: Session) -> dict[str, Any] | None:
+def dataset_for_use_case(db: Session, use_case_id: int | None) -> Dataset | None:
+    """Data shown and run for one canvas; the app's active local data is the fallback."""
     app = app_config(db)
     dataset = db.get(Dataset, app.active_dataset_id) if app.active_dataset_id else None
+    use_case = db.get(UseCase, use_case_id) if use_case_id else None
+    try:
+        attached = (
+            canvas_flow.upload_dataset_id(use_case.spec.get("graph"))
+            if use_case
+            else None
+        )
+    except ValueError:
+        # A connected Upload file card awaiting files must not silently show local data.
+        return None
+    if attached is not None:
+        uploaded = db.get(Dataset, attached)
+        return uploaded if uploaded and uploaded.available else None
+    return dataset
+
+
+def dataset_info(db: Session, use_case_id: int | None = None) -> dict[str, Any] | None:
+    dataset = dataset_for_use_case(db, use_case_id)
     if dataset is None:
         return None
     limit = dataset.filing_limit

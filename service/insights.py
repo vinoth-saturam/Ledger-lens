@@ -13,10 +13,10 @@ import json
 import re
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from service import audit, catalog
+from service import audit, catalog, studio_state
 from service.config import ROOT
 from service.models import (
     BusinessArea,
@@ -25,6 +25,7 @@ from service.models import (
     Run,
     SemanticModelRow,
     SubjectArea,
+    UseCase,
     User,
     utcnow,
 )
@@ -300,6 +301,152 @@ def create_subject_area(
         business=ba.name, name=name, tables=chosen,
     )  # fmt: skip
     return row
+
+
+def update_subject_area(
+    db: Session,
+    user: User,
+    business_key: str,
+    subject_key: str,
+    name: str,
+    description: str,
+    problem: str,
+    tables: list[str],
+    dataset_id: int | None,
+) -> SubjectArea:
+    """Edit a person-created subject while keeping its key and saved canvas references."""
+    ba = db.scalar(select(BusinessArea).where(BusinessArea.key == business_key))
+    if ba is None:
+        raise InsightError("There is no such business area")
+    row = db.scalar(
+        select(SubjectArea).where(
+            SubjectArea.business_area_id == ba.id, SubjectArea.key == subject_key
+        )
+    )
+    if row is None:
+        raise InsightError("There is no such subject area")
+    if row.builtin:
+        raise InsightError("Built-in subject areas cannot be edited")
+    clean_name = " ".join(name.split())
+    if len(clean_name) < 3:
+        raise InsightError("Give the subject area a name of at least three letters")
+    if any(
+        other.id != row.id and other.name.casefold() == clean_name.casefold()
+        for other in db.scalars(
+            select(SubjectArea).where(SubjectArea.business_area_id == ba.id)
+        )
+    ):
+        raise InsightError(
+            f"'{ba.name}' already has a subject area called '{clean_name}'"
+        )
+    if len(problem.strip()) < 10:
+        raise InsightError(
+            "Say in a sentence what problem this subject area should solve"
+        )
+    chosen = list(dict.fromkeys(t.strip().lower() for t in tables if t.strip()))
+    known = known_tables(db, dataset_id)
+    unknown = [t for t in chosen if not TABLE.match(t) or t not in known]
+    if unknown:
+        raise InsightError(
+            f"These tables do not exist in the data: {', '.join(unknown[:5])}"
+        )
+    if len(chosen) > MAX_TABLES:
+        raise InsightError(f"At most {MAX_TABLES} tables")
+    row.name = clean_name[:120]
+    row.description = description.strip()[:1000]
+    row.problem = problem.strip()[:2000]
+    row.tables = chosen
+    for kpi in db.scalars(
+        select(KpiProposalRow).where(
+            KpiProposalRow.area_key == f"{business_key}/{subject_key}"
+        )
+    ):
+        kpi.subject_area = row.name
+    db.flush()
+    audit.record(
+        db,
+        user.id,
+        "area.subject_updated",
+        "subject_area",
+        row.id,
+        business=business_key,
+        name=row.name,
+        tables=chosen,
+    )
+    return row
+
+
+def delete_subject_area(
+    db: Session, user: User, business_key: str, subject_key: str
+) -> list[int]:
+    """Remove a custom area and its saved canvases from use cases that selected it."""
+    ba = db.scalar(select(BusinessArea).where(BusinessArea.key == business_key))
+    if ba is None:
+        raise InsightError("There is no such business area")
+    row = db.scalar(
+        select(SubjectArea).where(
+            SubjectArea.business_area_id == ba.id, SubjectArea.key == subject_key
+        )
+    )
+    if row is None:
+        raise InsightError("There is no such subject area")
+    if row.builtin:
+        raise InsightError("Built-in subject areas cannot be deleted")
+    uses = [
+        use_case
+        for use_case in db.scalars(select(UseCase))
+        if use_case.spec.get("area") == business_key
+        and (
+            subject_key in (use_case.spec.get("subjects") or [])
+            or f"{business_key}:{subject_key}"
+            in (use_case.spec.get("subjectGraphs") or {})
+        )
+    ]
+    changed = []
+    key = f"{business_key}:{subject_key}"
+    for use_case in uses:
+        spec = dict(use_case.spec)
+        saved = dict(spec.get("subjectGraphs") or {})
+        saved.pop(key, None)
+        spec["subjectGraphs"] = saved
+        subjects = [
+            item for item in (spec.get("subjects") or []) if item != subject_key
+        ]
+        if subject_key in (spec.get("subjects") or []):
+            if use_case.live_enabled:
+                studio_state.log(
+                    spec, f"Switched off: Subject Area {row.name} was deleted"
+                )
+            spec["subjects"] = subjects
+            spec["subjectsPicked"] = bool(subjects)
+            spec["graph"] = (
+                saved.get(f"{business_key}:{subjects[0]}") if subjects else None
+            )
+            spec["stage"] = "draft"
+            spec["paused"] = False
+            use_case.settings = {}
+            use_case.live_enabled = False
+        use_case.spec = spec
+        use_case.version += 1
+        changed.append(use_case.id)
+    db.execute(
+        delete(KpiProposalRow).where(
+            KpiProposalRow.area_key == f"{business_key}/{subject_key}"
+        )
+    )
+    db.delete(row)
+    db.flush()
+    audit.record(
+        db,
+        user.id,
+        "area.subject_deleted",
+        "subject_area",
+        row.id,
+        business=business_key,
+        name=row.name,
+        usecases=changed,
+    )
+    return changed
 
 
 Scope = tuple[str, list[str]]
@@ -593,6 +740,8 @@ def kpi_view(row: KpiProposalRow) -> dict[str, Any]:
         "decidedAt": row.decided_at.isoformat() if row.decided_at else None,
         "decisionNote": row.decision_note,
         "computed": row.computed_run_id is not None,
+        "proposedRunId": row.proposed_run_id,
+        "computedRunId": row.computed_run_id,
     }
 
 

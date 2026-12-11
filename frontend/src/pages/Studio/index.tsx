@@ -36,10 +36,11 @@ import type { AssistantAction } from "@/lib/assistant";
 import type { RunState } from "@/components/studio/StepNode";
 import { needInputText, needsOf, runOrder } from "@/lib/flow";
 import { useFlow } from "@/lib/useFlow";
+import { useKnowledge, useKnowledgeLoader, type SubjectRef } from "@/lib/knowledge/live";
+import type { PageId } from "@/lib/knowledge/search";
 import { ScopeContext, kpisOf, scopeOf, templateGraph } from "@/lib/intake";
 import { flush, setSpec, useUseCase, type Spec } from "@/lib/spec";
-import { allSubjectAreas, type Template } from "@/data/taxonomy";
-import { ownArea, ownSubject } from "@/lib/catalog";
+import { businessAreas, type Template } from "@/data/taxonomy";
 import { useTestRuns } from "@/lib/useTestRuns";
 
 /** Panel widths in px (library includes its 48px rail), as % of the row the first time the screen opens.
@@ -131,7 +132,10 @@ function Studio({ spec }: { spec: Spec }) {
   const propertiesSize = useRef(sizes.properties);
   const flow = useFlow(spec.graph);
   // The spec follows every change: the flow, the name, the goal and the owner, kept as a draft in this browser
-  useEffect(() => setSpec((s) => ({ ...s, graph: flow.graph })), [flow.graph]);
+  useEffect(() => setSpec((s) => {
+    const key = s.subjects[0] ? `${s.area}:${s.subjects[0]}` : null;
+    return { ...s, graph: flow.graph, subjectGraphs: key ? { ...s.subjectGraphs, [key]: flow.graph } : s.subjectGraphs };
+  }), [flow.graph]);
   useEffect(() => setSpec((s) => ({ ...s, title: useCase.title, owner: useCase.owner, values: { ...s.values, goal: useCase.goal } })), [useCase]);
   const scope = scopeOf(spec);
   const stage = stageOf(spec);
@@ -156,8 +160,17 @@ function Studio({ spec }: { spec: Spec }) {
   };
   /** A template fills the canvas; its main subject area becomes the use case's when it's for the same business area */
   const loadTemplate = (t: Template) => {
-    flow.replace(templateGraph(t));
-    if (t.area === spec.area) setSpec((s) => ({ ...s, subjects: t.subjectAreas.slice(0, 1), subjectsPicked: true }));
+    const graph = templateGraph(t);
+    const nextSubject = t.area === spec.area && !scope.subjects[0]?.custom ? t.subjectAreas[0] : spec.subjects[0];
+    const oldKey = spec.subjects[0] ? `${spec.area}:${spec.subjects[0]}` : null;
+    const nextKey = nextSubject ? `${spec.area}:${nextSubject}` : null;
+    flow.replace(graph);
+    setSpec((s) => ({
+      ...s, graph,
+      subjects: nextSubject ? [nextSubject] : s.subjects,
+      subjectsPicked: true,
+      subjectGraphs: { ...s.subjectGraphs, ...(oldKey ? { [oldKey]: flow.graph } : {}), ...(nextKey ? { [nextKey]: graph } : {}) },
+    }));
   };
   const tests = useTestRuns(flow.graph);
   const runState: Record<string, RunState> = {};
@@ -291,10 +304,27 @@ function Studio({ spec }: { spec: Spec }) {
         if (blockersOf(flow.graph, useCase.owner, spec).length) return false;
         goLive();
         return true;
+      case "goto":
+        if (a.page === "design" || a.page === "report" || a.page === "runs" || a.page === "manage") setMode(a.page);
+        else if (a.page === "overview") onRail("optimization");
+        else if (a.page === "onboarding") return false;
+        else setPlace(a.page);
+        return true;
     }
   };
 
-  const onCanvas = mode === "design" && place === "optimization";
+  // The Overview is a page of its own, with no canvas beside it: the Assistant docks like it does on Report
+  const onCanvas = mode === "design" && place === "optimization" && !overview;
+  /** The exact page the person is on: what the Assistant reads to give suggestions that fit it */
+  const where: PageId = place === "deployments" || place === "monitor" || place === "kpis" || place === "configure" ? place : overview ? "overview" : mode;
+  const subjectRef: SubjectRef | null = (() => {
+    const business = businessAreas.find((a) => a.id === spec.area);
+    const s = business?.subjectAreas.find((x) => x.id === spec.subjects[0]);
+    return s ? { id: s.id, name: s.name, areaName: business?.name ?? "", areaKey: `${spec.area}/${s.id}`, custom: s.custom, problem: s.problem, tables: s.goldTables } : null;
+  })();
+  // What the Assistant has read stays current while it is open: the KPIs and their values, the reports, the runs
+  useKnowledgeLoader(assistantOpen, { where, useCase: spec.id ?? null, subject: subjectRef, spec, graph: flow.graph });
+  const knowledge = useKnowledge();
   /** The Assistant, on every page. One conversation: it keeps its answers as you move between Design, Report, Runs
    *  and Manage. On the canvas it reads the selected step too */
   const assistant = assistantOpen && (
@@ -304,7 +334,10 @@ function Studio({ spec }: { spec: Spec }) {
         title: useCase.title,
         owner: useCase.owner,
         selected: onCanvas ? selectedNode : null,
-        page: mode,
+        page: onCanvas || where === "report" || where === "runs" || where === "manage" ? mode : undefined,
+        where,
+        subject: subjectRef,
+        knowledge,
         live,
         blockers: blockersOf(flow.graph, useCase.owner, spec).map((b) => b.text.replace(/^Spec: /, "the spec: ")),
         writes: scope.kind.changesSystem,
@@ -345,7 +378,7 @@ function Studio({ spec }: { spec: Spec }) {
       )}
       {selectedNode && (
         <div className="dock__pane" hidden={right !== "step"}>
-          <PropertiesPanel key={selectedNode.id} flow={flow} node={selectedNode} onClose={() => flow.select(null)} />
+          <PropertiesPanel key={selectedNode.id} flow={flow} node={selectedNode} onClose={() => flow.select(null)} onTest={testRun} />
         </div>
       )}
       {assistantOpen && (
@@ -418,7 +451,7 @@ function Studio({ spec }: { spec: Spec }) {
       ) : place === "monitor" ? (
         page(<MonitorView />)
       ) : place === "kpis" ? (
-        page(<KpisView onReport={() => setMode("report")} />)
+        page(<KpisView onReport={() => { showReport(spec.subjects[0] ?? "overview", `${spec.id ?? "new"}:${spec.area}:${spec.subjects[0] ?? "none"}`); setMode("report"); }} />)
       ) : place === "configure" ? (
         page(<ConfigureView />)
       ) : overview ? (
@@ -437,7 +470,7 @@ function Studio({ spec }: { spec: Spec }) {
           />,
         )
       ) : mode === "report" ? (
-        page(<ReportHub useCase={spec.id} subjects={spec.subjects} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} approved={<ApprovedKpis areaKey={`${ownArea()}/${ownSubject()}`} name={allSubjectAreas.find((s) => s.id === ownSubject())?.name ?? "this Subject Area"} />} />} />)
+        page(<ReportHub useCase={spec.id} area={spec.area} subjects={spec.subjects} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} approved={spec.subjects[0] && <ApprovedKpis areaKey={`${spec.area}/${spec.subjects[0]}`} name={businessAreas.find((a) => a.id === spec.area)?.subjectAreas.find((s) => s.id === spec.subjects[0])?.name ?? "this Subject Area"} />} />} />)
       ) : mode === "runs" ? (
         page(
           <RunsView
@@ -447,7 +480,7 @@ function Studio({ spec }: { spec: Spec }) {
             running={tests.running}
             onStart={tests.start}
             onShowStep={showFix}
-            onReport={() => setMode("report")}
+            onReport={() => { showReport(spec.subjects[0] ?? "overview", `${spec.id ?? "new"}:${spec.area}:${spec.subjects[0] ?? "none"}`); setMode("report"); }}
             onManage={() => setMode("manage")}
           />,
         )
@@ -487,7 +520,12 @@ function Studio({ spec }: { spec: Spec }) {
             <IconRail active={railActive} onChange={onRail} expanded={railOpen} onToggle={toggleRail} />
             <LibraryPanel
               flow={flow}
-              onAdd={(type) => flow.addAfter(type, flow.selected)}
+              onAdd={(type) => {
+                if (type === "upload") {
+                  const load = flow.graph.nodes.find((n) => n.type === "sg-load");
+                  flow.addAt(type, load?.x ?? 376, (load?.y ?? 40) + 220);
+                } else flow.addAfter(type, flow.selected);
+              }}
               useCase={useCase}
               onUseCase={setUseCase}
               validated={validated}
@@ -496,7 +534,7 @@ function Studio({ spec }: { spec: Spec }) {
               spec={spec}
               onSpec={setSpec}
               onReport={(id) => {
-                showReport(id);
+                showReport(id, `${spec.id ?? "new"}:${spec.area}:${spec.subjects[0] ?? "none"}`);
                 setMode("report");
               }}
             />

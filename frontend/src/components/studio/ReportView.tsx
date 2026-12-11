@@ -314,16 +314,21 @@ export function ReportView({ spec, graph, live, onShowStep, approved }: { spec: 
             <SectionLabel id="report-approvals" aside={`${kind.title}: filings within the limit go out unattended. These were held for a person.`}>
               Waiting for approval
             </SectionLabel>
+            <p className="muted small">Approve files the dispute, writes its evidence pack to the local outbox, and adds it to the ledger. Reject accepts the deduction. Either action removes the case from this waiting queue.</p>
             {decisionError && <p role="alert" className="small">{decisionError}</p>}
             <DecisionInbox
               key={r.recommendations.map((x) => x.id).join()}
               decisions={r.recommendations.map((x) => ({ id: x.id, title: x.title, detail: `${x.detail} · ${x.impact}`, primary: x.primary, secondary: x.secondary }))}
-              onDecide={(d, answer) => {
+              total={r.waiting}
+              onDecide={async (d, answer) => {
                 setDecisionError(null);
-                decide(d.id, answer)
-                  .catch((e: Error) => setDecisionError(`${d.title}: ${e.message}`))
-                  // The row folds away first
-                  .finally(() => window.setTimeout(() => void refresh(), 1300));
+                try {
+                  await decide(d.id, answer);
+                  await refresh();
+                } catch (e) {
+                  setDecisionError(`${d.title}: ${e instanceof Error ? e.message : String(e)}`);
+                  throw e;
+                }
               }}
             />
             <span className="report__froms">

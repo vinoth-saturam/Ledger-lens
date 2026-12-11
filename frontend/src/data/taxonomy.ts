@@ -190,6 +190,10 @@ export type SubjectArea = {
   needs?: SubjectBlock[];
   /** The client reports that show this area's data */
   reports?: { id: string; title: string }[];
+  /** Added by a person: it lists every block to drag on, and starts from a small template */
+  custom?: boolean;
+  description?: string;
+  problem?: string;
 };
 
 export type BusinessArea = {

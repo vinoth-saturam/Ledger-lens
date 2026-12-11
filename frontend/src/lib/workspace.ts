@@ -20,6 +20,13 @@ function take(next: Activity) {
 
 const query = (id: number | null) => (id ? `?useCase=${id}` : "");
 
+/** Read the catalog again, so a Business or Subject Area just added shows up to pick */
+export async function reloadCatalog() {
+  const { catalog } = await api<{ catalog: Catalog }>(`/studio/workspace${query(useCaseId())}`);
+  applyCatalog(catalog);
+  refreshViews();
+}
+
 export async function refresh() {
   try {
     const asked = useCaseId();

@@ -25,13 +25,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import delete, select, text  # noqa: E402
 
 from contract.model import FakeModel, ModelError  # noqa: E402
-from service import notify, reports, studio, studio_api  # noqa: E402
+from service import canvas_flow, notify, reports, security, studio, studio_api  # noqa: E402
 from service.config import ROOT, Config, Email, from_env  # noqa: E402
 from service.db import make_engine, make_sessions  # noqa: E402
 from service.main import create_app  # noqa: E402
 from service.manage import alembic_config, create_user, migrate  # noqa: E402
 from service.models import (  # noqa: E402
     OPEN_CASE_STATUSES,
+    AuditEntry,
     Case,
     Dispute,
     Run,
@@ -173,6 +174,13 @@ def test_a_run_reports_its_plan_and_how_each_step_ended(world: dict[str, Any]) -
     assert run["plan"][:3] == ["load", "parse", "extract"]
     assert set(run["ended"]) == set(run["plan"])
     assert set(run["ended"].values()) == {"ok"}
+    ident = activity(admin)["spec"]["id"]
+    available = ok(admin.get(f"/api/studio/reports/available?useCase={ident}"))[
+        "reports"
+    ]
+    assert {"retailers", "agreements", "compliance", "sales"} <= {
+        r["id"] for r in available
+    }
 
 
 def test_a_run_takes_only_the_cards_on_the_canvas(world: dict[str, Any]) -> None:
@@ -321,6 +329,7 @@ def test_life_of_a_use_case(world: dict[str, Any]) -> None:
     assert report["periods"]["month"]["series"][0][-1] > 0
     decision = next(d for d in report["decisions"] if d["primary"] == "Approve")
     assert "held: over the filing limit" in decision["detail"]
+    before_waiting = report["waiting"]
     ok(
         analyst.post(
             f"/api/cases/{decision['id']}/actions",
@@ -328,8 +337,13 @@ def test_life_of_a_use_case(world: dict[str, Any]) -> None:
                   "note": "Approved in the report"},
         )
     )  # fmt: skip
-    left = activity(admin)["report"]["decisions"]
+    updated = activity(admin)["report"]
+    left = updated["decisions"]
+    assert updated["waiting"] == before_waiting - 1
     assert decision["id"] not in {d["id"] for d in left}
+    with world["app"].state.sessions() as db:
+        filed = db.scalar(select(Dispute).where(Dispute.case_id == int(decision["id"])))
+        assert filed is not None and filed.status == "filed" and filed.pack_file
 
     assert save(admin, paused=True)["spec"]["paused"] is True
     assert not studio_api.run_due(world["app"])
@@ -632,6 +646,8 @@ def test_the_reports_agree_with_the_run_and_the_ledger(world: dict[str, Any]) ->
     empty = ok(admin.get(f"/api/studio/reports/compliance?useCase={ident}"))
     assert empty["sections"] == [] and "Nothing has run" in empty["empty"]
     ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    assert change(admin, ident, stage="live")["stage"] == "live"
+    ok(admin.post(f"/api/studio/live-run?useCase={ident}"), 202)
 
     def get(name: str) -> dict[str, Any]:
         found: dict[str, Any] = ok(
@@ -745,6 +761,7 @@ def test_the_reports_agree_with_the_run_and_the_ledger(world: dict[str, Any]) ->
     for name in ("compliance", "sales"):
         old = get(name)
         assert old["sections"] == [] and "Run the use case again" in old["empty"]
+    change(admin, ident, stage="draft")
 
 
 def test_the_steps_listed_for_an_area_are_enough_to_build_its_figures(
@@ -1013,6 +1030,35 @@ def starter_graph(catalog: dict[str, Any], subject_id: str) -> dict[str, Any]:
     }
 
 
+def test_the_optional_forecast_step_never_blocks_going_live(
+    world: dict[str, Any],
+) -> None:
+    """A canvas saved before the forecast step existed has no card for it: not a drawing mistake."""
+    catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
+    config = world["app"].state.config
+    graph = catalog["graph"]
+    assert studio.graph_problems(config, graph) == []
+
+    gone = {n["id"] for n in graph["nodes"] if n["type"] == "sg-forecast"}
+    assert gone, "the default canvas draws the forecast step"
+    without = {
+        "nodes": [n for n in graph["nodes"] if n["id"] not in gone],
+        "edges": [
+            e for e in graph["edges"] if e["from"] not in gone and e["to"] not in gone
+        ],
+    }
+    assert studio.graph_problems(config, without) == []
+
+    # Drawn but not wired in, it would never run: that is still refused
+    unwired = {
+        "nodes": graph["nodes"],
+        "edges": [
+            e for e in graph["edges"] if e["from"] not in gone and e["to"] not in gone
+        ],
+    }
+    assert "not connected" in studio.graph_problems(config, unwired)[0]
+
+
 def test_a_subject_areas_starter_flow_runs_but_cannot_go_live(
     world: dict[str, Any],
 ) -> None:
@@ -1231,11 +1277,10 @@ def test_a_saved_starter_flow_without_a_prerequisite_gets_it_and_runs(
     assert set(run["ended"].values()) == {"ok"}
 
 
-def test_the_forecast_report_reads_the_newest_run_that_took_the_forecast_step(
+def test_the_forecast_report_does_not_reuse_an_older_subject_areas_run(
     world: dict[str, Any],
 ) -> None:
-    """A later run of another subject area's canvas has no forecast; the report keeps showing
-    the last run that did."""
+    """A later run of another subject area's canvas must not inherit forecast figures."""
     admin, analyst = world["admin"], world["analyst"]
     catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
     spec = {
@@ -1254,7 +1299,538 @@ def test_the_forecast_report_reads_the_newest_run_that_took_the_forecast_step(
         "graph": _starter_flow(catalog, "key-account-management", "store-execution"),
     }
     ok(admin.put("/api/studio/spec", json={"spec": other, "version": version}))
+    assert activity(admin)["report"]["source"] is None
+    assert ok(admin.get("/api/studio/reports/available"))["reports"] == []
     ok(analyst.post("/api/studio/test-run"), 202)
     assert "forecast" not in activity(admin)["testRuns"][0]["plan"]
     again = ok(admin.get("/api/studio/reports/forecast"))
-    assert again["empty"] == "" and again["sections"] == first["sections"]
+    assert again["empty"] and again["sections"] == []
+    assert "forecast" not in {
+        item["id"] for item in ok(admin.get("/api/studio/reports/available"))["reports"]
+    }
+    assert activity(admin)["report"]["source"] is not None
+    assert activity(admin)["report"]["periods"] == {}
+    tweaked = json.loads(json.dumps(other))
+    next(n for n in tweaked["graph"]["nodes"] if n["type"] == "trigger")["config"][
+        "when"
+    ] = "Every Monday, 07:00"
+    version = ok(admin.get("/api/studio/activity"))["version"]
+    ok(admin.put("/api/studio/spec", json={"spec": tweaked, "version": version}))
+    assert activity(admin)["report"]["source"] is None
+    made = ok(
+        admin.post(
+            "/api/insights/areas/commercial-finance/subjects",
+            json={
+                "name": "Report isolation",
+                "description": "",
+                "problem": "Check a separate subject area's report figures",
+                "tables": ["clean.deductions"],
+            },
+        ),
+        201,
+    )
+    version = ok(admin.get("/api/studio/activity"))["version"]
+    changed = {**other, "subjects": [made["key"]]}
+    ok(admin.put("/api/studio/spec", json={"spec": changed, "version": version}))
+    assert activity(admin)["report"]["source"] is None
+    assert ok(admin.get("/api/studio/reports/available"))["reports"] == []
+
+
+def test_custom_subject_reports_keep_their_own_runs_when_canvases_match(
+    world: dict[str, Any],
+) -> None:
+    """Copying the same blocks must not make two Subject Areas share report results."""
+    admin, analyst = world["admin"], world["analyst"]
+    subjects = []
+    for name in ("First shared canvas", "Second shared canvas"):
+        made = ok(
+            admin.post(
+                "/api/insights/areas/commercial-finance/subjects",
+                json={
+                    "name": name,
+                    "description": "",
+                    "problem": "Check separate runs",
+                    "tables": ["clean.deductions"],
+                },
+            ),
+            201,
+        )
+        subjects.append(made["key"])
+
+    ident = new_use_case(world, 120, subjects=[subjects[0]])["id"]
+    assert (
+        ok(admin.get(f"/api/studio/activity?useCase={ident}"))["report"]["source"]
+        is None
+    )
+    ok(analyst.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    first = ok(admin.get(f"/api/studio/activity?useCase={ident}"))["report"]["source"]
+    assert first is not None
+
+    change(admin, ident, subjects=[subjects[1]])
+    assert (
+        ok(admin.get(f"/api/studio/activity?useCase={ident}"))["report"]["source"]
+        is None
+    )
+    ok(analyst.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    second = ok(admin.get(f"/api/studio/activity?useCase={ident}"))["report"]["source"]
+    assert second is not None and second["runId"] != first["runId"]
+
+    change(admin, ident, subjects=[subjects[0]])
+    restored = ok(admin.get(f"/api/studio/activity?useCase={ident}"))["report"][
+        "source"
+    ]
+    assert restored is not None and restored["runId"] == first["runId"]
+
+
+def test_areas_a_person_added_are_offered_with_every_block_and_a_small_template() -> (
+    None
+):
+    blocks = [
+        {"id": f"sg-{s}", "name": s, "type": "read", "description": ""}
+        for s in ("load", "notes", "kpis", "match")
+    ]
+    needs = {"kpis": ["notes", "load"]}
+    made = [
+        {"area": "retail-ops", "area_name": "Retail ops", "user": "Store lead",
+         "key": "shelf-audit", "name": "Shelf audit", "tables": ["clean.visits"],
+         "problem": "Which stores miss the agreed shelf share"},
+        {"area": "commercial-finance", "area_name": "Commercial finance", "user": "",
+         "key": "retailer-risk", "name": "Retailer risk", "tables": [],
+         "problem": "Which retailers short-pay most often"},
+        {"area": "empty-one", "area_name": "Empty one", "user": "",
+         "key": "", "name": "", "tables": [], "problem": ""},
+    ]  # fmt: skip
+    areas = {a["id"]: a for a in studio.business_areas(blocks, needs, made)}
+    # a new Business Area appears (even with no Subject Area yet); an existing one gains the subject
+    assert set(areas) >= {"retail-ops", "empty-one", "commercial-finance"}
+    assert areas["empty-one"]["subjects"] == []
+    assert areas["retail-ops"]["approverRole"] == "Store lead"
+    assert areas["commercial-finance"]["subjects"][-1]["id"] == "retailer-risk"
+    audit = areas["retail-ops"]["subjects"][0]
+    # every block is offered to drag on; the template is only load, its prerequisites and the KPI step
+    assert [b["id"] for b in audit["blocks"]] == [b["id"] for b in blocks]
+    assert audit["starter"] == ["sg-notes", "sg-load", "sg-kpis"]
+    assert audit["custom"] and audit["goldTables"] == ["clean.visits"]
+
+
+def test_a_created_subject_is_available_in_the_studio_with_its_source_tables(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    made = ok(
+        admin.post(
+            "/api/insights/areas/commercial-finance/subjects",
+            json={
+                "name": "Retailer signals",
+                "description": "",
+                "problem": "Find the retailers whose deductions need attention",
+                "tables": ["clean.deductions", "clean.retailers"],
+            },
+        ),
+        201,
+    )
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    subject = next(s for s in area["subjects"] if s["id"] == made["key"])
+    assert subject["custom"] is True
+    assert subject["goldTables"] == ["clean.deductions", "clean.retailers"]
+    assert subject["starter"]
+    assert {b["id"] for b in subject["blocks"]} <= set(catalog["blockTypes"])
+    edited = ok(
+        admin.patch(
+            f"/api/insights/areas/commercial-finance/subjects/{made['key']}",
+            json={
+                "name": "Retailer signals revised",
+                "description": "Track uploaded deductions",
+                "problem": "Find retailers whose promotion deductions need review",
+                "tables": ["clean.deductions", "clean.retailers"],
+            },
+        )
+    )
+    assert edited["key"] == made["key"] and edited["name"] == "Retailer signals revised"
+    refreshed = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in refreshed["areas"] if a["id"] == "commercial-finance")
+    updated = next(s for s in area["subjects"] if s["id"] == made["key"])
+    assert updated["name"] == edited["name"]
+    assert updated["description"] == "Track uploaded deductions"
+    assert (
+        admin.patch(
+            "/api/insights/areas/commercial-finance/subjects/promotion-deductions",
+            json={
+                "name": "Changed builtin",
+                "problem": "Should never change this builtin",
+                "tables": [],
+            },
+        ).status_code
+        == 409
+    )
+
+    graph = json.loads(json.dumps(catalog["graph"]))
+    moved = next(n for n in graph["nodes"] if n["type"] == "sg-load")
+    moved["x"] += 80
+    graph["nodes"].append(
+        {
+            "id": "added-by-user",
+            "type": "upload",
+            "title": "Upload file",
+            "x": 960,
+            "y": 320,
+            "config": {},
+        }
+    )
+    spec = {
+        "kind": "process-automation",
+        "area": "commercial-finance",
+        "values": {},
+        "touched": [],
+        "subjects": [made["key"]],
+        "subjectsPicked": True,
+        "title": "Editable subject canvas",
+        "owner": "",
+        "createdAt": 12345,
+        "graph": graph,
+        "subjectGraphs": {f"commercial-finance:{made['key']}": graph},
+    }
+    saved = ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    reopened = ok(admin.get(f"/api/studio/activity?useCase={saved['spec']['id']}"))[
+        "spec"
+    ]
+    assert (
+        next(n for n in reopened["graph"]["nodes"] if n["id"] == moved["id"])["x"]
+        == moved["x"]
+    )
+    assert any(n["id"] == "added-by-user" for n in reopened["graph"]["nodes"])
+    assert reopened["subjectGraphs"][f"commercial-finance:{made['key']}"] == graph
+    ok(
+        world["analyst"].post(f"/api/studio/test-run?useCase={saved['spec']['id']}"),
+        202,
+    )
+    report_run = activity(admin)["report"]["source"]
+    assert report_run is not None
+    assert (
+        ok(admin.get(f"/api/studio/reports/available?useCase={saved['spec']['id']}"))[
+            "reports"
+        ]
+        == []
+    )
+    own_kpis = ok(
+        admin.get(
+            f"/api/insights/kpis?useCase={saved['spec']['id']}&area=commercial-finance/{made['key']}"
+        )
+    )["kpis"]
+    assert own_kpis
+    assert all(k["areaKey"] == f"commercial-finance/{made['key']}" for k in own_kpis)
+    assert all(k["proposedRunId"] == report_run["runId"] for k in own_kpis)
+
+
+def test_upload_block_lists_csv_and_agreement_inputs_and_rejects_incomplete_data(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    local_id = activity(admin)["dataset"]["id"]
+    requirements = ok(admin.get("/api/studio/upload/requirements"))
+    assert requirements["csv"] == [
+        "retailers.csv",
+        "stores.csv",
+        "products.csv",
+        "deductions.csv",
+        "visits.csv",
+        "sales_weekly.csv",
+    ]
+    assert requirements["metadata"] == "meta.json"
+    assert requirements["documents"] == "agreements/*.md"
+    assert world["analyst"].post("/api/studio/upload").status_code == 403
+    upload_id = ok(admin.post("/api/studio/upload"), 201)["id"]
+    assert (
+        admin.put(
+            f"/api/studio/upload/{upload_id}/file?path=_key/answer_key.json",
+            content=b"{}",
+        ).status_code
+        == 400
+    )
+    ok(
+        admin.put(
+            f"/api/studio/upload/{upload_id}/file?path=meta.json",
+            content=b'{"statement":3,"seed":5,"as_of_date":"2026-01-01","params":{"auto_file_limit_inr":200000}}',
+        )
+    )
+    response = admin.post(f"/api/studio/upload/{upload_id}/finish")
+    assert response.status_code == 400
+    assert "Missing required files" in response.json()["detail"]
+    from blocks.load_tables.block import table_specs
+
+    for name, table in table_specs(None).items():
+        header = ",".join(col.name for col in table.cols) + "\n"
+        ok(
+            admin.put(
+                f"/api/studio/upload/{upload_id}/file?path={name}.csv",
+                content=header.encode(),
+            )
+        )
+    for number in range(1, 121):
+        ok(
+            admin.put(
+                f"/api/studio/upload/{upload_id}/file?path=agreements/A{number:03}.md",
+                content=f"# Promotion agreement A{number:03}\n".encode(),
+            )
+        )
+    result = ok(admin.post(f"/api/studio/upload/{upload_id}/finish"))
+    assert result["agreements"] == 120
+    assert result["originals"] == 120 and result["amendments"] == 0
+    assert result["dataset"]["name"] == f"import_{upload_id}"
+    uploaded_id = result["dataset"]["id"]
+    attached = ok(admin.get(f"/api/studio/upload/datasets/{uploaded_id}"))
+    assert attached["dataset"]["id"] == uploaded_id and attached["originals"] == 120
+    assert activity(admin)["dataset"]["id"] == local_id
+    assert ok(admin.get("/api/insights/status"))["dataset"] != result["dataset"]["name"]
+
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    load = next(n for n in graph["nodes"] if n["type"] == "sg-load")
+    trigger = next(n for n in graph["nodes"] if n["type"] == "trigger")
+    upload = {
+        "id": "uploaded-source",
+        "type": "upload",
+        "title": "Upload file",
+        "x": load["x"] - 40,
+        "y": load["y"],
+        "config": {"datasetId": uploaded_id},
+    }
+    wired = {
+        "nodes": [*graph["nodes"], upload],
+        "edges": [
+            *[
+                e
+                for e in graph["edges"]
+                if not (e["from"] == trigger["id"] and e["to"] == load["id"])
+            ],
+            {"from": trigger["id"], "to": upload["id"]},
+            {"from": upload["id"], "to": load["id"]},
+        ],
+    }
+    assert canvas_flow.upload_dataset_id(graph) is None
+    assert canvas_flow.upload_dataset_id(wired) == uploaded_id
+    assert (
+        canvas_flow.upload_dataset_id({**graph, "nodes": [*graph["nodes"], upload]})
+        is None
+    )
+    with pytest.raises(ValueError, match="no uploaded dataset"):
+        canvas_flow.upload_dataset_id(
+            {
+                **wired,
+                "nodes": [
+                    n if n["id"] != upload["id"] else {**upload, "config": {}}
+                    for n in wired["nodes"]
+                ],
+            }
+        )
+
+    current = activity(admin)
+    base_spec = current["spec"] or {
+        "kind": "process-automation",
+        "area": "commercial-finance",
+        "values": {},
+        "touched": [],
+        "subjects": ["promotion-deductions"],
+        "subjectsPicked": True,
+        "title": "Uploaded source",
+        "owner": "",
+        "createdAt": 11,
+    }
+    waiting = {
+        **wired,
+        "nodes": [
+            n if n["id"] != upload["id"] else {**upload, "config": {}}
+            for n in wired["nodes"]
+        ],
+    }
+    ok(
+        admin.put(
+            "/api/studio/spec",
+            json={
+                "spec": {**base_spec, "graph": waiting},
+                "version": current["version"],
+            },
+        )
+    )
+    assert activity(admin)["dataset"] is None
+    assert ok(admin.get("/api/studio/reports/available"))["reports"] == []
+    current = activity(admin)
+    spec = {**base_spec, "graph": wired}
+    ok(
+        admin.put(
+            "/api/studio/spec", json={"spec": spec, "version": current["version"]}
+        )
+    )
+    selected = activity(admin)
+    assert selected["dataset"]["id"] == uploaded_id
+    assert selected["report"]["source"] is None
+    canvas_id = selected["spec"]["id"]
+    assert (
+        ok(admin.get(f"/api/insights/status?useCase={canvas_id}"))["dataset"]
+        == result["dataset"]["name"]
+    )
+    assert ok(admin.get(f"/api/insights/semantic?useCase={canvas_id}"))["model"] is None
+    assert ok(admin.get(f"/api/insights/kpis?useCase={canvas_id}"))["kpis"] == []
+    assert (
+        ok(admin.get(f"/api/studio/reports/available?useCase={canvas_id}"))["reports"]
+        == []
+    )
+    ok(admin.post("/api/studio/test-run"), 202)
+    assert activity(admin)["testRuns"][0]["datasetId"] == uploaded_id
+    with world["app"].state.sessions.begin() as db:
+        latest = db.scalars(select(Run).order_by(Run.id.desc())).first()
+        assert latest is not None and latest.dataset_id == uploaded_id
+
+
+def test_deleting_a_custom_subject_removes_its_saved_canvas_references(
+    world: dict[str, Any],
+) -> None:
+    admin = world["admin"]
+    made = ok(
+        admin.post(
+            "/api/insights/areas/commercial-finance/subjects",
+            json={
+                "name": "Temporary analysis",
+                "description": "",
+                "problem": "Find promotion deductions that need review",
+                "tables": ["clean.deductions"],
+            },
+        ),
+        201,
+    )
+    key = made["key"]
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    spec = {
+        "kind": "process-automation",
+        "area": "commercial-finance",
+        "values": {},
+        "touched": [],
+        "subjects": [key],
+        "subjectsPicked": True,
+        "title": "Temporary canvas",
+        "owner": "",
+        "createdAt": 654321,
+        "graph": graph,
+        "subjectGraphs": {f"commercial-finance:{key}": graph},
+    }
+    saved = ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))["spec"]
+    use_case_id = saved["id"]
+    other_spec = {
+        **spec,
+        "subjects": ["promotion-deductions"],
+        "title": "Keep this canvas",
+        "createdAt": 654322,
+        "subjectGraphs": {"commercial-finance:promotion-deductions": graph},
+    }
+    other = ok(admin.put("/api/studio/spec", json={"spec": other_spec, "version": 0}))[
+        "spec"
+    ]
+    with world["app"].state.sessions.begin() as db:
+        live_case = db.get(UseCase, use_case_id)
+        assert live_case is not None
+        live_case.live_enabled = True
+        live_case.spec = {**live_case.spec, "stage": "live", "paused": False}
+    assert (
+        admin.delete(
+            "/api/insights/areas/commercial-finance/subjects/promotion-deductions"
+        ).status_code
+        == 409
+    )
+    removed = ok(admin.delete(f"/api/insights/areas/commercial-finance/subjects/{key}"))
+    assert use_case_id in removed["useCasesUpdated"]
+    reopened = ok(admin.get(f"/api/studio/activity?useCase={use_case_id}"))["spec"]
+    assert reopened["subjects"] == [] and reopened["graph"] is None
+    assert reopened["stage"] == "draft"
+    assert f"commercial-finance:{key}" not in reopened["subjectGraphs"]
+    with world["app"].state.sessions.begin() as db:
+        assert db.get(UseCase, use_case_id).live_enabled is False
+    preserved = ok(admin.get(f"/api/studio/activity?useCase={other['id']}"))["spec"]
+    assert preserved["subjects"] == ["promotion-deductions"]
+    assert (
+        preserved["subjectGraphs"]["commercial-finance:promotion-deductions"] == graph
+    )
+    area = next(
+        a
+        for a in ok(admin.get("/api/studio/workspace"))["catalog"]["areas"]
+        if a["id"] == "commercial-finance"
+    )
+    assert key not in {s["id"] for s in area["subjects"]}
+
+
+def ask(
+    world: dict[str, Any],
+    who: str = "admin",
+    question: str = "Which KPIs are approved?",
+) -> Any:
+    body = {
+        "question": question,
+        "page": {
+            "where": "kpis",
+            "title": "ShelfGuard",
+            "subject": "Dispute recovery",
+            "snapshot": "Page: KPIs.",
+        },
+        "evidence": [
+            {
+                "title": "KPI availability",
+                "kind": "kpi",
+                "text": "2 approved, 1 suggested.",
+            }
+        ],
+        "history": [{"q": "hello", "a": "Hi"}],
+    }
+    return world[who].post("/api/studio/assistant/ask", json=body)
+
+
+def test_the_assistant_is_answered_by_the_model_from_the_page(
+    world: dict[str, Any],
+) -> None:
+    reply = {
+        "answer": "Two KPIs are approved.",
+        "points": [],
+        "follow_ups": [],
+        "used": [1],
+        "enough_context": True,
+    }
+    model = FakeModel([json.dumps(reply)])
+    world["app"].state.make_model = lambda: model
+    got = ok(
+        ask(world, who="account_manager")
+    )  # reading and explaining: every role may ask
+    assert got["source"] == "model" and got["answer"] == "Two KPIs are approved."
+    assert got["sources"] == [{"title": "KPI availability", "kind": "kpi", "asOf": ""}]
+    assert "Page: KPIs." in model.seen[0][-1].content
+    with world["app"].state.sessions() as db:
+        entry = db.scalars(
+            select(AuditEntry)
+            .where(AuditEntry.action == "assistant.asked")
+            .order_by(AuditEntry.id.desc())
+        ).first()
+    assert entry is not None and "Which KPIs" not in json.dumps(
+        entry.detail
+    )  # the question is not logged
+
+
+def test_the_assistant_without_a_usable_model_says_why(world: dict[str, Any]) -> None:
+    world["app"].state.make_model = lambda: None
+    assert ok(ask(world)) == {"source": "none", "reason": "no model is configured"}
+
+    def broken() -> Any:
+        raise ModelError("no key")
+
+    world["app"].state.make_model = broken
+    assert ok(ask(world))["reason"] == "the model could not be reached"
+    assert (
+        world["admin"]
+        .post("/api/studio/assistant/ask", json={"question": ""})
+        .status_code
+        == 422
+    )
+
+
+def test_the_assistant_is_throttled(world: dict[str, Any]) -> None:
+    world["app"].state.make_model = lambda: None
+    world["app"].state.assistant = security.Throttle(2, 300)
+    assert ok(ask(world))["reason"] == "no model is configured"
+    assert ok(ask(world))["reason"] == "no model is configured"
+    assert ok(ask(world))["reason"] == "too many questions in a few minutes"

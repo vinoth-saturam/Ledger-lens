@@ -3,11 +3,11 @@
  */
 import { useSyncExternalStore } from "react";
 
-let current = "overview";
+let current = { id: "overview", scope: "" };
 const listeners = new Set<() => void>();
 
-export function showReport(id: string) {
-  current = id;
+export function showReport(id: string, scope = "") {
+  current = { id, scope };
   listeners.forEach((l) => l());
 }
 

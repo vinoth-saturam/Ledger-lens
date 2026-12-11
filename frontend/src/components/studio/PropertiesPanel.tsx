@@ -28,6 +28,7 @@ import { allowedConditions, conditionLabel, conditionTone, conditions, type Cond
 import { StepActivity, TestNotification, useStepDetail } from "./StepActivity";
 import { KindTile } from "./StepNode";
 import { INSIGHT_STEPS, KpiSuggestions, SemanticScope, WhatHappens } from "./InsightSections";
+import { UploadFilePanel } from "./UploadFilePanel";
 
 /** A side panel's header: the thing's icon on a tile, its name and a quiet line, then actions */
 export function PanelHead({ icon, tile, title, subtitle, actions }: { icon: IconData; tile?: ReactNode; title: string; subtitle?: ReactNode; actions?: ReactNode }) {
@@ -153,7 +154,7 @@ function ConnectionRow({ edge, other, direction, carries, onGo, onRemove, onWhen
 
 const kindOfNodeIs = (node: FlowNode, kind: string) => defOf(node).kind === kind;
 
-export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: FlowNode; onClose: () => void }) {
+export function PropertiesPanel({ flow, node, onClose, onTest }: { flow: Flow; node: FlowNode; onClose: () => void; onTest?: () => void }) {
   const { graph } = flow;
   const [output, setOutput] = useState<"schema" | "example">("schema");
   const def = defOf(node);
@@ -192,6 +193,8 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
   const steps = order.filter(isStep);
   const kindOfNode = defOf(node).kind;
   const position = kindOfNode === "trigger" ? "Trigger" : kindOfNode === "exception" ? "Failure path" : `Step ${steps.findIndex((n) => n.id === node.id) + 1} of ${steps.length}`;
+
+  if (node.type === "upload") return <UploadFilePanel node={node} flow={flow} onClose={onClose} onTest={onTest} />;
 
   return (
     <div className="panel panel--props" aria-label={`Properties of ${node.title}`} role="region">
