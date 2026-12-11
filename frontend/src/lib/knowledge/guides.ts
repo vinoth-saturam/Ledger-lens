@@ -165,7 +165,7 @@ export const GUIDES: Doc[] = [
     title: "Configure page",
     pages: ["configure"],
     tags: "configure settings dataset model email users admin",
-    text: "Configure shows how this installation is set up as a grid of boxes: Datasets (an admin picks the active one), Data source, Graphs, Model, Email and Users, each with its state. Press a box to open its details in a panel on the right, which you can resize; press it again, or the close button, to close it. The banner above the boxes opens the setup checklist.",
+    text: "Configure shows how this installation is set up as a grid of boxes: Datasets (an admin picks the active one), Data source, Graphs, Model, Email and Users, each with its state. Press a box to open its details in a panel on the right, which you can resize; press it again, or the close button, to close it. The banner above the boxes opens the setup checklist. Graphs opens on the Business map: Business Areas, their Subject Areas, the KPIs each measures and the tables they read, in columns from left to right; it needs no warehouse or Neo4j. Press a point to hold its links.",
     points: [
       "With no box pressed, a setup checklist lists what is in place and what is not (dataset, model, warehouse, knowledge graph, email), with how to fix each one. The warehouse, graph and model are optional: the app runs without them.",
       "Settings that live in .env (the model, the warehouse, Neo4j, email) are shown here, never edited, and keys and passwords are never shown. Restart the service after changing .env.",

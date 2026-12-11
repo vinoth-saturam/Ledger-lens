@@ -3,6 +3,10 @@
  *   data folder → raw → clean → KPI
  * A layer lists its tables; a table opens in full: its columns with types, and its rows, page by page.
  * Below it, the same tables and the Neo4j graph are drawn as graphs.
+ *
+ * The Business map needs neither the warehouse nor Neo4j: it is drawn from the app's own
+ * records, Business Areas → Subject Areas → KPIs → the tables they read, so the graph view
+ * always has something to show.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -10,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ApiError } from "@/lib/backend";
-import { insightsApi, type GraphOverview, type TablePage, type WarehouseCatalog, type WarehouseTable } from "@/lib/insights";
+import { insightsApi, type AreaTree, type GraphOverview, type Kpi, type TablePage, type WarehouseCatalog, type WarehouseTable } from "@/lib/insights";
 import { ForceGraph, type GGroup, type GLink, type GNode } from "./ForceGraph";
 
 const LAYERS = ["raw", "clean", "kpi"] as const;
@@ -196,9 +200,9 @@ export function DataSourceView({ dataset }: { dataset: Dataset | null }) {
 
 const TABLE_GROUPS: GGroup[] = LAYERS.map((l) => ({ id: l, label: l[0].toUpperCase() + l.slice(1), color: LAYER_COLOR[l] }));
 const GRAPH_GROUPS: GGroup[] = [
-  { id: "business", label: "Business Area", color: "#6d28d9" },
+  { id: "business", label: "Business Area", color: "#6d28d9", col: 0 },
   { id: "subject", label: "Subject Area", color: "#2563eb" },
-  { id: "entity", label: "Entity type", color: "#0f766e" },
+  { id: "entity", label: "Entity type", color: "#0f766e", col: 2 },
   { id: "table", label: "Table", color: "#b45309" },
 ];
 
@@ -250,9 +254,84 @@ function neoGraph(o: GraphOverview): { nodes: GNode[]; links: GLink[] } {
   return { nodes, links };
 }
 
+const MAP_GROUPS: GGroup[] = [
+  { id: "business", label: "Business Area", color: "#6d28d9" },
+  { id: "subject", label: "Subject Area", color: "#2563eb", col: 1 },
+  { id: "kpi", label: "Approved KPI", color: "#0f766e" },
+  { id: "suggested", label: "Suggested KPI", color: "#d97706", col: 2 },
+  { id: "table", label: "Table", color: "#64748b", col: 3 },
+];
+
+/** The business map: who owns what, what is measured, and from which tables. From the app's own records */
+function businessMap(areas: AreaTree, kpis: Kpi[]): { nodes: GNode[]; links: GLink[] } {
+  const nodes: GNode[] = [];
+  const links: GLink[] = [];
+  const have = new Set<string>();
+  const add = (x: GNode) => {
+    if (!have.has(x.id)) {
+      have.add(x.id);
+      nodes.push(x);
+    }
+  };
+  const table = (name: string) => {
+    add({ id: `t:${name}`, label: name.replace(/^(clean|kpi|raw)\./, ""), group: "table", sub: name.split(".")[0] });
+    return `t:${name}`;
+  };
+  for (const a of areas) {
+    add({ id: `b:${a.key}`, label: a.name, group: "business", sub: `${a.subjects.length} Subject Areas` });
+    for (const s of a.subjects) {
+      const key = `${a.key}/${s.key}`;
+      const mine = kpis.filter((k) => k.areaKey === key && k.status !== "rejected");
+      add({ id: `s:${key}`, label: s.name, group: "subject", sub: `${mine.filter((k) => k.status === "approved").length} approved KPIs` });
+      links.push({ from: `b:${a.key}`, to: `s:${key}`, label: "has" });
+      for (const t of s.tables) links.push({ from: `s:${key}`, to: table(t), label: "uses" });
+      for (const k of mine) {
+        add({ id: `k:${k.id}`, label: k.name, group: k.status === "approved" ? "kpi" : "suggested", sub: k.status !== "approved" ? undefined : k.computed ? "has a value" : "no value yet" });
+        links.push({ from: `s:${key}`, to: `k:${k.id}`, label: "measures" });
+        for (const t of k.sources) links.push({ from: `k:${k.id}`, to: table(t), label: "reads" });
+      }
+    }
+  }
+  // A link to a table that is drawn twice (a Subject Area uses it, a KPI reads it) stays once
+  const seen = new Set<string>();
+  return { nodes, links: links.filter((l) => { const k = `${l.from}>${l.to}`; return !seen.has(k) && (seen.add(k), true); }) };
+}
+
+function useBusinessMap(on: boolean) {
+  const [data, setData] = useState<{ areas: AreaTree; kpis: Kpi[] } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!on || data) return;
+    Promise.all([insightsApi.areas(), insightsApi.kpis()]).then(
+      ([a, k]) => setData({ areas: a.areas, kpis: k.kpis }),
+      (e) => setError(e instanceof ApiError ? e.message : "Could not read the Business Areas"),
+    );
+  }, [on, data]);
+  return { data, error };
+}
+
+function GraphSummary({ nodes, groups }: { nodes: GNode[]; groups: GGroup[] }) {
+  return (
+    <ul className="ds-graphs__sum" aria-label="What the graph holds">
+      {groups.map((g) => {
+        const count = nodes.filter((x) => x.group === g.id).length;
+        return count ? (
+          <li key={g.id}>
+            <span className="ds-graphs__dot" style={{ background: g.color }} aria-hidden />
+            <strong>{count}</strong>
+            <span className="muted small">{g.label}{count === 1 ? "" : "s"}</span>
+          </li>
+        ) : null;
+      })}
+    </ul>
+  );
+}
+
 export function GraphsView() {
   const { data } = useWarehouse();
-  const [which, setWhich] = useState<"tables" | "neo4j">("tables");
+  const [which, setWhich] = useState<"business" | "tables" | "neo4j">("business");
+  const map = useBusinessMap(which === "business");
+  const bg = useMemo(() => (map.data ? businessMap(map.data.areas, map.data.kpis) : { nodes: [], links: [] }), [map.data]);
   const [neo, setNeo] = useState<GraphOverview | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -264,12 +343,30 @@ export function GraphsView() {
   return (
     <div className="ds">
       <div className="ds-graphs__head">
-        <SegmentedControl size="sm" aria-label="Which graph" value={which} onChange={setWhich} options={[{ value: "tables", label: "Tables", count: tg.nodes.length || undefined }, { value: "neo4j", label: "Knowledge graph (Neo4j)" }]} />
+        <SegmentedControl size="sm" aria-label="Which graph" value={which} onChange={setWhich} options={[{ value: "business", label: "Business map" }, { value: "tables", label: "Tables", count: tg.nodes.length || undefined }, { value: "neo4j", label: "Knowledge graph (Neo4j)" }]} />
         {which === "neo4j" && neo?.connected && (
           <span className="muted small">{(neo.kpis ?? []).map((k) => <Badge key={k.status}>{`${k.n} KPIs ${k.status}`}</Badge>)}</span>
         )}
       </div>
       {error && <p className="small runs__err" role="alert">{error}</p>}
+      {which === "business" && (
+        <>
+          <p className="muted small">Business Areas, their Subject Areas, the KPIs each measures and the tables they read. Drag a node to move it; press one to light up what it links to.</p>
+          {map.error ? (
+            <p className="small runs__err" role="alert">{map.error}</p>
+          ) : !map.data ? (
+            <p className="muted small" role="status">Drawing the map…</p>
+          ) : bg.nodes.length ? (
+            <>
+              <GraphSummary nodes={bg.nodes} groups={MAP_GROUPS} />
+              <ForceGraph layout="columns" nodes={bg.nodes} links={bg.links} groups={MAP_GROUPS} />
+            </>
+          ) : (
+            <p className="muted small">No Business Area yet. Add one from a canvas: pick a Business Area, then a Subject Area.</p>
+          )}
+        </>
+      )}
+      {which === "tables" && tg.nodes.length > 0 && <GraphSummary nodes={tg.nodes} groups={TABLE_GROUPS} />}
       {which === "tables" && (tg.nodes.length > 0 ? <ForceGraph nodes={tg.nodes} links={tg.links} groups={TABLE_GROUPS} /> : <p className="muted small">{data?.connected === false ? "The warehouse is not connected: run `make infra-up`." : "No tables yet."}</p>)}
       {which === "neo4j" && neo && !neo.connected && <p className="muted small">Neo4j is not connected: run `make infra-up` and restart the service.</p>}
       {which === "neo4j" && neo?.connected && (ng.nodes.length > 0 ? <ForceGraph nodes={ng.nodes} links={ng.links} groups={GRAPH_GROUPS} /> : <p className="muted small">The graph is empty: run the flow once.</p>)}

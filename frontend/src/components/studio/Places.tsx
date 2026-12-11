@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Spinner } from "@/components/ui/spinner";
 import { TextField } from "@/components/ui/text-field";
 import { allSubjectAreas, businessAreas } from "@/data/taxonomy";
 import { activity, api, onActivity, type RunLine } from "@/lib/backend";
@@ -23,7 +24,7 @@ import { emptyIntake, flush, setIntake } from "@/lib/spec";
 import { fmtMs } from "@/lib/useTestRuns";
 import { openUseCase } from "@/lib/workspace";
 import { TableSkeleton } from "./Loading";
-import { ApprovedKpisByArea, KpiSummary, SuggestedKpisByArea } from "./ApprovedKpis";
+import { ApprovedKpisByArea, KpiSkeleton, KpiSummary, SuggestedKpisByArea } from "./ApprovedKpis";
 import { TileIcon } from "./Dashboard";
 import { Icon } from "./Icon";
 
@@ -60,6 +61,8 @@ const Row = ({ children }: { children: ReactNode }) => <li className="places__ro
 
 const pretty = (id: string) => id.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
 
+const OVERVIEW_WARMUP_MS = 2000;
+
 /** The first page of the Optimization studio: the use cases to switch between, each with the reports of its Subject Areas */
 export function OverviewView({ current, onOpen }: { current: number | null; onOpen: (id: number, to: "design" | "report", subject?: string) => void }) {
   const all = useSyncExternalStore(onActivity, () => activity().useCases);
@@ -81,6 +84,12 @@ export function OverviewView({ current, onOpen }: { current: number | null; onOp
   const shown = [...all]
     .sort((x, y) => Number(y.id === current) - Number(x.id === current) || y.createdAt - x.createdAt)
     .filter((u) => (stage === "all" || u.stage === stage) && (!q || [u.name, u.owner, areaName(u.area), ...u.subjects.map(subjectName)].join(" ").toLowerCase().includes(q)));
+  // Opening the Overview shows the loading shimmer for a moment, as Monitor does while it loads
+  const [warming, setWarming] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWarming(false), OVERVIEW_WARMUP_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
   const stats: { label: string; value: number; note: string; icon: IconData }[] = [
     { label: "Use cases", value: all.length, note: `${count((u) => u.stage === "live")} live · ${count((u) => u.stage === "sandbox")} sandbox · ${count((u) => u.stage === "draft")} draft`, icon: WorkflowIcon },
     { label: "Reports ready", value: count(reported), note: `${count((u) => !u.last)} not run yet`, icon: GaugeIcon },
@@ -97,6 +106,19 @@ export function OverviewView({ current, onOpen }: { current: number | null; onOp
         </Button>
       }
     >
+      {warming ? (
+        <div className="overview__loading" role="status" aria-live="polite">
+          <span className="pageload__label">
+            <Spinner size={16} />
+            <span>Loading your use cases…</span>
+          </span>
+          <div aria-hidden>
+            <KpiSkeleton className="overview__stats" />
+            <TableSkeleton rows={4} />
+          </div>
+        </div>
+      ) : (
+        <>
       <div className="overview__stats">
         {stats.map((x) => (
           <Card key={x.label}>
@@ -202,6 +224,8 @@ export function OverviewView({ current, onOpen }: { current: number | null; onOp
         </Card>
       ) : (
         <EmptyState bare icon={RocketIcon} title="No use case saved yet" text="Start one with New use case." />
+      )}
+        </>
       )}
     </Page>
   );

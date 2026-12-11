@@ -1348,6 +1348,8 @@ h1, h2, h3, h4 { margin: 0; }
 .overview__stat { display: grid; gap: 6px; }
 .overview__stat-head { display: flex; align-items: center; gap: 8px; }
 .overview__value { font-size: 30px; font-weight: 600; line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.overview__loading { display: grid; gap: 14px; }
+.overview__loading > div { display: grid; gap: 6px; }
 .mon__tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 20px; }
 .mon__tile { display: grid; gap: 6px; text-align: left; padding: 18px; cursor: pointer; font: inherit; color: inherit; border: 1px solid var(--page-line); border-radius: var(--aui-radius-lg, 14px); background: var(--page-surface); transition: border-color 0.15s, box-shadow 0.15s; }
 .mon__tile:hover { border-color: var(--page-dot); }
@@ -1376,6 +1378,9 @@ h1, h2, h3, h4 { margin: 0; }
 
 /* Configure → Data source and Graphs */
 .ds { display: grid; gap: 14px; }
+.ds-graphs__sum { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ds-graphs__sum li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--page-line); border-radius: 999px; background: var(--page-surface); font-size: 13px; }
+.ds-graphs__dot { width: 8px; height: 8px; border-radius: 50%; }
 .ds-flow { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
 .ds-flow__step { display: contents; }
 .ds-graph { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--page-line); }
