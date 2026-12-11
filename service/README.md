@@ -71,10 +71,10 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 | Runs, "Results" | Every deduction of one run with its finding, route, calculation and evidence (open a citation to read it), and the run log |
 | Library, Blocks, Data and Subject Areas | The business areas and their subject areas (below), including ones people added ("Add a Subject Area", with edit and delete for those); the active dataset's tables with row counts and their first rows; buttons to the area's reports |
 | Rail: Deployments | Every use case; open one or start another |
-| Rail: Monitor | Runs of every use case, notifications, and the audit trail (admins) |
+| Rail: Monitor | Boxes for Runs (selected first), Notifications and the Audit trail (admins); the selected one's table shows below |
 | Rail: Playground | Ask anything about the whole application, narrowed to a use case, Business Area, Subject Area or chosen KPIs (see "The Playground") |
-| Rail: KPIs | The measures from the latest run with their definitions (from `graph/ontology.yaml`) |
-| Rail: Configure | A grid of boxes with their state: Datasets (an admin picks the active one), Data source, Graphs, Model, Email, Users (admins). The boxes fill the page. Pressing one opens its details in a resizable panel on the right (Esc or the close button shuts it); a banner on top opens the setup checklist (dataset, model, warehouse, knowledge graph, email) with the fix for each. Settings from `.env` are shown, never edited; keys and passwords never |
+| Rail: KPIs | Three boxes (Approved KPIs, Waiting for approval, Turned down) pick what shows below, grouped by Business and Subject Area, with a search and a Business Area filter. Approved KPIs show their latest value (by month: the latest month and its change from the month before). An admin or analyst approves or turns down (with a reason) a suggestion here, or reopens one: `POST /api/insights/kpis/{id}/decision` |
+| Rail: Configure | A grid of boxes with their state: Datasets (an admin picks the active one), Data source, Graphs, Model, Email, Users (admins). The boxes fill the page. Pressing one opens its details in a resizable panel on the right (Esc or the close button shuts it); a banner on top opens the setup checklist (dataset, model, warehouse, knowledge graph, email) with the fix for each. Settings from `.env` are shown, never edited; keys and passwords never. Graphs opens on a Business map (Business Area → Subject Area → KPI → table) built from the app database, so it shows even with no warehouse or Neo4j |
 
 Automation studio on the rail is not built.
 

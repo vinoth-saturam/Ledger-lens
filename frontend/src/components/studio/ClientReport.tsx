@@ -16,6 +16,7 @@ import { rupees, when } from "@/lib/format";
 import { ChartColumnIcon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, SearchIcon, TableIcon } from "@/lib/icons";
 import { TileIcon } from "./Dashboard";
 import { Icon } from "./Icon";
+import { ReportLoading, TableSkeleton } from "./Loading";
 
 type Type = "text" | "int" | "number" | "money" | "pct" | "time";
 type Column = { key: string; label: string; type: Type };
@@ -112,7 +113,7 @@ function Behind({ url }: { url: string }) {
     return () => void (current = false);
   }, [url]);
   if (error) return <p role="alert" className="small">{error}</p>;
-  if (!data) return <p className="muted small">Loading…</p>;
+  if (!data) return <TableSkeleton rows={3} />;
   return (
     <div className="rtable__behind">
       <h4 className="small">{data.title}</h4>
@@ -220,7 +221,7 @@ export function ClientReport({ id, title, useCase, bare }: { id: string; title: 
         </header>
       )}
       {error && <p role="alert" className="small">{error}</p>}
-      {!report && !error && <p className="muted small">Loading…</p>}
+      {!report && !error && <ReportLoading label={`Loading ${title}…`} />}
       {report?.note && (
         <div className="view__note" role="note">
           <span className="small">{report.note}</span>

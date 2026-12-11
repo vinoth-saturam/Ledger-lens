@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { IconButton } from "@/components/ui/icon-button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/backend";
 import { rupees, words } from "@/lib/format";
 import { CircleCheckIcon, DatabaseIcon, GaugeIcon, MailIcon, PlugIcon, SparklesIcon, UserCheckIcon, WorkflowIcon, XIcon, type IconData } from "@/lib/icons";
@@ -23,6 +24,7 @@ import { useSession } from "@/lib/session";
 import { useMedia } from "@/lib/useMedia";
 import { refresh } from "@/lib/workspace";
 import { DataSourceView, GraphsView } from "./DataSource";
+import { KpiSkeleton } from "./ApprovedKpis";
 import { TileIcon } from "./Dashboard";
 
 type Setup = {
@@ -87,6 +89,8 @@ function Panel({ icon, title, text, action, children }: { icon: IconData; title:
   );
 }
 
+const CONFIGURE_WARMUP_MS = 3000;
+
 export function ConfigureView() {
   const session = useSession();
   const [data, setData] = useState<Setup | null>(null);
@@ -116,6 +120,12 @@ export function ConfigureView() {
     [],
   );
   useEffect(() => void load(), [load]);
+  // Opening Configure shows the loading shimmer for a moment, as the Overview does
+  const [warming, setWarming] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWarming(false), CONFIGURE_WARMUP_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const use = (id: number) => {
     setError("");
@@ -125,6 +135,7 @@ export function ConfigureView() {
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
 
+  const ready = !!data && !warming;
   const active = data?.datasets.find((d) => d.active) ?? null;
   const [provider, ...rest] = (data?.model ?? "").split(":");
   const modelId = rest.join(":");
@@ -327,7 +338,7 @@ export function ConfigureView() {
 
   const grid = (
     <div className="cfg__grid">
-      {data && (
+      {ready && (
         <button type="button" className="cfg-banner" data-on={open === "setup" || undefined} aria-pressed={open === "setup"} onClick={() => setOpen(open === "setup" ? null : "setup")}>
           <TileIcon icon={CircleCheckIcon} active />
           <span className="cfg-banner__text">
@@ -339,7 +350,7 @@ export function ConfigureView() {
           </Badge>
         </button>
       )}
-      {data ? (
+      {ready ? (
         <div className="cfg-tiles">
           {tile("datasets", DatabaseIcon, "Datasets", active ? "success" : "warning", active ? "Active" : "None", active ? `${active.name} · ${total(active.rows).toLocaleString("en-US")} rows in ${Object.keys(active.rows).length} files` : "No dataset is active", `${data.datasets.length} found · as of ${active?.asOf ?? "-"}`)}
           {tile("source", WorkflowIcon, "Data source", warehouse.tone, warehouse.label, "PostgreSQL warehouse", "Raw, clean and KPI tables")}
@@ -348,8 +359,18 @@ export function ConfigureView() {
           {tile("email", MailIcon, "Email", "success", data.email.mode === "smtp" ? "Sending" : "Outbox", data.email.mode === "smtp" ? `Through ${data.email.host}` : "Written to files, not sent", "Where run notifications go")}
           {isAdmin && tile("users", UserCheckIcon, "Users", "neutral", String(data.users.length), `Sign-in by ${data.signIn}`, "Who can sign in, and their role")}
         </div>
+      ) : loadError ? (
+        <p className="small runs__err" role="alert">{loadError}</p>
       ) : (
-        <p className="muted small">{loadError || "Loading…"}</p>
+        <div className="overview__loading" role="status" aria-live="polite">
+          <span className="pageload__label">
+            <Spinner size={16} />
+            <span>Loading the setup…</span>
+          </span>
+          <div aria-hidden>
+            <KpiSkeleton className="cfg-tiles" count={6} />
+          </div>
+        </div>
       )}
     </div>
   );
@@ -368,7 +389,7 @@ export function ConfigureView() {
   ) : null;
 
   return (
-    <div className="cfg">
+    <div className="cfg" data-open={(open && !narrow) || undefined}>
       <header className="cfg__head">
         <div>
           <h1>Configure</h1>

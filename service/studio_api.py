@@ -253,13 +253,14 @@ def _spec(use_case: UseCase | None, config: Config | None = None) -> dict[str, A
 
 def _activity(db: Session, config: Config, use_case: UseCase | None) -> dict[str, Any]:
     ident = use_case.id if use_case else None
+    report = studio.report(db, config, ident)
     return {
         **_spec(use_case, config),
         "testRuns": studio.test_runs(db, ident),
         "sandboxRuns": studio.scheduled_runs(db, ident, "sandbox"),
         "liveRuns": studio.scheduled_runs(db, ident, "live"),
-        "report": studio.report(db, config, ident),
-        "notices": studio.notices(db, config, use_case),
+        "report": report,
+        "notices": studio.notices(db, config, use_case, report),
         "latest": studio.latest_run(db, ident),
         "useCases": studio.use_case_list(db),
         "dataset": studio.dataset_info(db, ident),

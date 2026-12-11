@@ -63,7 +63,7 @@ Handy keys:
 - **Go live**, sandbox, pause and switch off only change the stage stored in the browser.
 - **Share** copies a link that doesn't lead anywhere yet.
 - **The Assistant** answers from the guides and the live data in the browser, and the configured model writes the longer answers (see "The Assistant"). With no model it still answers.
-- **Configure** (`ConfigureView.tsx`) is a grid of boxes, one for each part (Datasets, Data source, Graphs, Model, Email, Users for admins), each with its state. The boxes fill the page. Pressing one opens its details in a resizable panel on the right (an overlay on a narrow screen); pressing it again, the close button or Esc closes it. A banner above the boxes opens the setup checklist, which shows what is in place and the fix for what is not (built from `/studio/configure` and `/insights/status`). The page has no navigation of its own: the rail is the navigation. The grid has three columns, two when the panel is open, one in a narrow space.
+- **Configure** (`ConfigureView.tsx`) is a grid of boxes, one for each part (Datasets, Data source, Graphs, Model, Email, Users for admins), each with its state. The boxes fill the page. Pressing one opens its details in a resizable panel on the right (an overlay on a narrow screen); pressing it again, the close button or Esc closes it. A banner above the boxes opens the setup checklist, which shows what is in place and the fix for what is not (built from `/studio/configure` and `/insights/status`). The page has no navigation of its own: the rail is the navigation. The grid has three columns, two when the panel is open, one in a narrow space. The Graphs box (and the bottom of the Data source panel) opens on the **Business map**: Business Areas, their Subject Areas, the KPIs each measures and the tables they read, drawn in columns from the app's own records (`/insights/areas`, `/insights/kpis`), so it works without the warehouse or Neo4j. The Tables and Knowledge graph (Neo4j) tabs need those.
 - **The left menu**: Playground, Configure, KPIs, Optimization studio, Deployments and Monitor open. Automation studio belongs to the wider ROIzor app.
 
 ## The Assistant
@@ -168,3 +168,7 @@ src/
 | No backend: clearing site data loses the draft and the sign-in | `src/lib/spec.ts`, `src/lib/session.ts` |
 | **Share** and **Go live** aren't connected to anything | `TopBar`, `src/lib/lifecycle.ts` |
 | The build warns that one bundle is over 500 kB (there's no code splitting yet) | `vite.config.ts` |
+
+## Loading states
+
+No screen is blank while it waits for the service. `components/studio/Loading.tsx` holds the pieces: `Splash` (the whole window, before sign-in and the workspace are known), `PageLoading` (opening a use case from the Overview), `ReportLoading` and `TableSkeleton` (a report, and the run's findings, while they load). KPI cards use `KpiSkeleton`, and a KPI whose run is still going reads "Computing…" rather than "Not computed in this run". All use the same shimmer and respect reduced motion. Opening Configure shows the shimmer for 3 s (`CONFIGURE_WARMUP_MS` in `ConfigureView.tsx`), then the boxes.

@@ -6,6 +6,10 @@ stats, sections (columns and rows), and a detail behind a row.
 
 Run reports (retailers, compliance, agreements, sales) read the latest good run of the
 use case. The queue and the ledger belong to the data, so they read cases and disputes.
+
+A built report is kept in memory until its inputs change (another run, a case decided, a
+dispute filed): the Studio asks for the same reports on every visit, and building all of
+them again each time made the Report screen slow on a remote database.
 """
 
 from __future__ import annotations
@@ -14,12 +18,13 @@ import csv
 import datetime as dt
 import io
 import statistics
-from collections import Counter, defaultdict
+import threading
+from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from service.config import Config
@@ -39,8 +44,8 @@ from service.studio import (
     REPORT_TITLES,
     _retailers,
     dataset_for_use_case,
+    good_run,
     inr,
-    latest_good_run,
     millis,
 )
 
@@ -87,9 +92,11 @@ class Context:
         self.use_case_id = use_case_id
         self.dataset = dataset_for_use_case(db, use_case_id)
         self.run: Run | None = None
+        # False: the canvas changed since the run read here (the figures are its last ones)
+        self.current = True
         self.names: dict[str, str] = {}
         if self.dataset is not None:
-            self.run = latest_good_run(db, self.dataset.id, use_case_id)
+            self.run, self.current = good_run(db, self.dataset.id, use_case_id)
             self.names = _retailers(config, self.dataset)
 
     def retailer(self, retailer_id: str) -> str:
@@ -151,6 +158,11 @@ def _run_report(ctx: Context, **parts: Any) -> Row:
         else (
             f"From {run.mode} run {run.id} on “{ctx.dataset.name}”, "
             f"as of {ctx.dataset.as_of_date}."
+            + (
+                ""
+                if ctx.current
+                else " The canvas changed since: run it again to refresh."
+            )
         ),
         "stats": [],
         "sections": [],
@@ -983,17 +995,62 @@ REPORTS: dict[str, tuple[Build, Detail]] = {
 }
 
 
+_BUILT: OrderedDict[tuple[Any, ...], Row] = OrderedDict()
+_BUILT_LOCK = threading.Lock()
+_BUILT_MAX = 128
+
+
+def _inputs(db: Session, ctx: Context) -> tuple[Any, ...]:
+    """What a report is made from: when none of it changed, the report is the same."""
+    if ctx.dataset is None:
+        return (None,)
+    cases = db.execute(
+        select(func.count(Case.id), func.max(Case.updated_at)).where(
+            Case.dataset_id == ctx.dataset.id
+        )
+    ).one()
+    disputes = db.execute(
+        select(func.count(Dispute.id), func.max(Dispute.updated_at))
+        .join(Case, Case.id == Dispute.case_id)
+        .where(Case.dataset_id == ctx.dataset.id)
+    ).one()
+    users = db.execute(select(func.count(User.id), func.max(User.id))).one()
+    kept: tuple[Any, ...] = ()
+    if ctx.run is not None:
+        # The run's own tables: a run made before they were kept has none
+        kept = tuple(
+            db.scalar(select(func.count()).where(table.run_id == ctx.run.id))
+            for table in (RunFinding, RunCompliance, RunStoreCompliance, RunSalesLift)
+        )
+    return (
+        ctx.dataset.id,
+        ctx.dataset.as_of_date,
+        ctx.run.id if ctx.run else None,
+        ctx.current,
+        tuple(cases),
+        tuple(disputes),
+        tuple(users),
+        kept,
+    )
+
+
 def build(
     db: Session, config: Config, name: str, use_case_id: int | None
 ) -> Row | None:
     if name not in REPORTS:
         return None
-    make = REPORTS[name][0]
-    return {
-        "id": name,
-        "title": REPORT_TITLES[name],
-        **make(Context(db, config, use_case_id)),
-    }
+    ctx = Context(db, config, use_case_id)
+    key = (name, use_case_id, str(config.data_root), *_inputs(db, ctx))
+    with _BUILT_LOCK:
+        if key in _BUILT:
+            _BUILT.move_to_end(key)
+            return _BUILT[key]
+    made = {"id": name, "title": REPORT_TITLES[name], **REPORTS[name][0](ctx)}
+    with _BUILT_LOCK:
+        _BUILT[key] = made
+        while len(_BUILT) > _BUILT_MAX:
+            _BUILT.popitem(last=False)
+    return made
 
 
 def detail(

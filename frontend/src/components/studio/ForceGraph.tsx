@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 
 export type GNode = { id: string; label: string; group: string; sub?: string };
 export type GLink = { from: string; to: string; label?: string };
-export type GGroup = { id: string; label: string; color: string };
+/** `col`: in the column layout, groups with the same `col` share a column (e.g. approved and suggested KPIs) */
+export type GGroup = { id: string; label: string; color: string; col?: number };
 
 type Pos = Record<string, { x: number; y: number }>;
 const W = 1000;
@@ -70,8 +71,26 @@ function simulate(nodes: GNode[], links: GLink[], groups: GGroup[]): Pos {
   return pos;
 }
 
-export function ForceGraph({ nodes, links, groups }: { nodes: GNode[]; links: GLink[]; groups: GGroup[] }) {
-  const base = useMemo(() => simulate(nodes, links, groups), [nodes, links, groups]);
+/** Columns left to right, one per group (or per `col`), nodes spread evenly down each column in the order given */
+function columns(nodes: GNode[], groups: GGroup[]): Pos {
+  const colOf = (g: string) => {
+    const i = groups.findIndex((x) => x.id === g);
+    return groups[i]?.col ?? Math.max(0, i);
+  };
+  const used = [...new Set(nodes.map((n) => colOf(n.group)))].sort((a, b) => a - b);
+  const pos: Pos = {};
+  used.forEach((c, ci) => {
+    const here = nodes.filter((n) => colOf(n.group) === c);
+    const x = used.length === 1 ? W / 2 : 110 + (ci * (W - 220)) / (used.length - 1);
+    here.forEach((n, i) => {
+      pos[n.id] = { x, y: 36 + ((i + 0.5) / here.length) * (H - 72) };
+    });
+  });
+  return pos;
+}
+
+export function ForceGraph({ nodes, links, groups, layout = "force" }: { nodes: GNode[]; links: GLink[]; groups: GGroup[]; layout?: "force" | "columns" }) {
+  const base = useMemo(() => (layout === "columns" ? columns(nodes, groups) : simulate(nodes, links, groups)), [nodes, links, groups, layout]);
   const [moved, setMoved] = useState<Pos>({});
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const [lit, setLit] = useState<string | null>(null);

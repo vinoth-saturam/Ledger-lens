@@ -15,6 +15,7 @@ import { api, type ServerRun, type ServerSlotRun } from "@/lib/backend";
 import { rupees, words } from "@/lib/format";
 import { ChevronDownIcon, ChevronRightIcon, ListChecksIcon } from "@/lib/icons";
 import { TileIcon } from "./Dashboard";
+import { TableSkeleton } from "./Loading";
 import { Icon } from "./Icon";
 
 type Finding = {
@@ -193,6 +194,7 @@ export function RunResults({ options }: { options: RunOption[] }) {
             {shownRun.status === "ok" && shownRun.mode !== "live" ? " A dry run: nothing was filed." : ""}
           </p>
         )}
+        {(!shownRun || found.key !== queryKey) && <TableSkeleton rows={4} />}
         {visible.items.length > 0 && (
           <ul className="results">
             {visible.items.map((f) => (

@@ -177,7 +177,7 @@ export function reportOf(spec: Spec, graph: Graph, period: Period): Report {
     recommendations: server.decisions,
     waiting: server.waiting,
     basis: server.source
-      ? `From the latest ${server.source.mode} run on “${server.source.dataset}”, ${new Date(server.source.at).toLocaleString()}.`
+      ? `From the latest ${server.source.mode} run on “${server.source.dataset}”, ${new Date(server.source.at).toLocaleString()}.${server.source.current === false ? " The canvas changed since: run it again to refresh." : ""}`
       : "Nothing has run yet.",
     gaps,
   };

@@ -7,6 +7,7 @@ import { ChartColumnIcon } from "@/lib/icons";
 import { activity } from "@/lib/backend";
 import { ApprovedKpis } from "./ApprovedKpis";
 import { ClientReport } from "./ClientReport";
+import { ReportLoading } from "./Loading";
 import { RunResults } from "./RunResults";
 import { TileIcon } from "./Dashboard";
 
@@ -22,7 +23,8 @@ export type ReportSubject = {
   own?: boolean;
 };
 
-export function SubjectReport({ subject, useCase }: { subject: ReportSubject; useCase: number | undefined }) {
+/** `loading`: which client reports have rows is still being asked; they show once it is known */
+export function SubjectReport({ subject, useCase, loading }: { subject: ReportSubject; useCase: number | undefined; loading?: boolean }) {
   const source = activity().report.source;
   return (
     <ScrollArea className="view" fade>
@@ -48,6 +50,7 @@ export function SubjectReport({ subject, useCase }: { subject: ReportSubject; us
             options={[{ value: String(source.runId), label: `Latest ${source.mode} run (run ${source.runId})` }]}
           />
         )}
+        {loading && <ReportLoading label="Loading the reports…" />}
         {(subject.reports ?? []).map((r) => (
           <ClientReport key={r.id} id={r.id} title={r.title} useCase={useCase} bare />
         ))}
