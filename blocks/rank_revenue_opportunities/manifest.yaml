@@ -2,18 +2,16 @@
 name: rank_revenue_opportunities
 version: 1.0.0
 description: >-
-  Puts what the revenue steps found into one ranked list of things worth acting on: the expected
-  recovery of the disputes held for the analyst (by retailer), the promotions to extend, renegotiate
-  or fix, the stores to visit next month, and the retailers whose deductions turned unusual. Every
-  amount is worked out here with Decimal from those steps' figures; the list is ordered by kind of amount first (money that can be claimed now, then
-  losses to stop, then money at risk, then upside) and by the money at stake within each kind;
-  each row says what kind of amount it is (expected recovery, per month, at risk)
-  and how sure it is, gives a one-line reason, and cites the deductions, agreements or stores behind
-  it. The amounts are of different kinds and are never added together. A model, when one is
-  available, writes a two or three sentence headline from the top rows; its reply is accepted only
-  if every number in it was in what it was given, and otherwise (or on any model error) a template
-  headline built from the same rows is used. The model never ranks and never computes an amount.
-  It changes no finding, amount or route.
+  Puts what the revenue steps found into one ranked list: expected recovery of the disputes held
+  for the analyst (by retailer), promotions to extend, renegotiate or fix, stores to visit next
+  month, and retailers whose deductions turned unusual. Every amount is worked out here with Decimal
+  from those steps' figures. Rows go by kind of amount first (claimable now, losses to stop, money
+  at risk, upside), then by money at stake; each says its kind, how sure it is, why, and cites the
+  deductions, agreements or stores behind it. Kinds are never added together. Totals, themes and the
+  portfolio cover every candidate; the list shows the biggest few per source. A model, when one is
+  available, writes a short headline from the top rows; it is used only if every number in it was
+  given to it, else (or on any model error) a template headline is used. The model never ranks or
+  computes an amount. It changes no finding, amount or route.
 use_when:
   - A finance or key account team wants one list of where the money is, with the evidence behind each line.
   - Several steps each produce estimates and a person needs them ranked and explained in business words.
@@ -24,7 +22,7 @@ not_for:
 inputs:
   - name: scores
     type: list[CaseScore]
-    description: Open invalid and partial deductions with their win rate and expected amount (score_recovery). Cases held for the analyst are ranked by retailer.
+    description: Open invalid and partial deductions with win rate and expected amount (score_recovery).
   - name: plans
     type: list[VisitPlan]
     description: Agreements that need more store visits, with the monthly fee exposed (plan_store_visits).
@@ -37,7 +35,7 @@ inputs:
 outputs:
   - name: opportunities
     type: list[Opportunity]
-    description: The ranked rows - key, kind of amount, action, retailer, worth in INR, how sure, source step, one-line reason, a longer explanation and cited evidence.
+    description: The ranked rows (kind of amount, action, retailer, worth in INR, how sure, source, reason, explanation, evidence).
   - name: headline
     type: str
     description: Two or three sentences on where the money is, from the top rows.
@@ -47,6 +45,12 @@ outputs:
   - name: totals
     type: dict[str, float]
     description: The worth of the rows of each kind (recover, gain, save, risk), in INR. Shown side by side, never added up.
+  - name: themes
+    type: list[Theme]
+    description: One line per theme for a director (disputes held, promotions that did or did not pay back, thin visits, unusual retailers) with how many and the money, over all candidates.
+  - name: portfolio
+    type: dict[str, float]
+    description: "The whole picture in INR and counts: open disputes and expected recovery, fees paid, extra margin and return on fees, fees below break-even, revenue missed, fee exposed by thin visits."
   - name: summary
     type: str
     description: One line for the run log.
@@ -57,7 +61,7 @@ needs_approval: false
 settings:
   max_per_source:
     default: 8
-    description: Most rows from one source (retailers with held disputes, visit plans, unusual retailers) and, of the promotions, from each of extend, renegotiate and fix execution.
+    description: Most rows from one source, and from each of extend, renegotiate and fix execution.
   max_cited:
     default: 25
     description: Most deductions cited on one queue row.

@@ -1225,7 +1225,9 @@ def _starter_flow(
     want = {b["id"] for b in subject["needs"] + subject["blocks"]}
     graph = catalog["graph"]
     kind = {n["id"]: n["type"] for n in graph["nodes"]}
-    ids = [e["to"] for e in graph["edges"] if kind.get(e["to"]) in want]
+    ids = list(
+        dict.fromkeys(e["to"] for e in graph["edges"] if kind.get(e["to"]) in want)
+    )
     nodes = [n for n in graph["nodes"] if n["id"] in ids or n["type"] == "trigger"]
     edges = [{"from": "trigger", "to": ids[0]}]
     edges += [{"from": a, "to": b} for a, b in zip(ids, ids[1:], strict=False)]
@@ -1274,9 +1276,11 @@ def test_a_canvas_without_the_optional_steps_still_gives_findings_and_figures(
     catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
     graph = catalog["graph"]
     optional = {
-        n["id"] for n in graph["nodes"] if n["type"] in ("sg-forecast", "sg-roi")
+        n["id"]
+        for n in graph["nodes"]
+        if n["type"].removeprefix("sg-") in studio.OPTIONAL_STEPS
     }
-    assert optional == {"forecast", "roi"}
+    assert optional == set(studio.OPTIONAL_STEPS)
     default = {
         "nodes": [n for n in graph["nodes"] if n["id"] not in optional],
         "edges": [
@@ -1295,7 +1299,7 @@ def test_a_canvas_without_the_optional_steps_still_gives_findings_and_figures(
     ok(analyst.post("/api/studio/test-run"), 202)
     run = activity(admin)["testRuns"][0]
     assert run["state"] == "ok", (run["errors"], run["ended"])
-    assert "forecast" not in run["plan"] and "roi" not in run["plan"]
+    assert not set(studio.OPTIONAL_STEPS) & set(run["plan"])
     report = activity(admin)["report"]
     assert report["periods"]["week"]["labels"], "no figures: the run kept no findings"
     assert report["decisions"] or report["waiting"] is not None
@@ -1421,12 +1425,12 @@ def test_revenue_opportunities_is_a_subject_area_that_ranks_what_its_steps_found
     kinds = {r["kind"] for r in ranked}
     assert "Recover (expected)" in kinds  # open disputes held for the analyst
     stats = {s["label"]: s["value"] for s in report["stats"]}
-    assert stats["Expected from open disputes"] > 0
+    assert stats["Cash to claim (expected)"] > 0
     # No dispute has been won or lost in this data set: the report says the rate is the starting one
     rates = next(s for s in report["sections"] if s["id"] == "rates")
     assert "starting rate" in rates["text"]
     # The headline is in the report, built from the rows; a model only writes it when one is set up
-    headline = next(s for s in report["sections"] if s["id"] == "ranked")["text"]
+    headline = next(s for s in report["sections"] if s["id"] == "themes")["text"]
     assert "opportunities" in headline
     assert (
         "Built from the figures below" in headline or "Written by a model" in headline
@@ -1440,6 +1444,89 @@ def test_revenue_opportunities_is_a_subject_area_that_ranks_what_its_steps_found
         assert detail["rows"], row["_key"]
     available = ok(admin.get("/api/studio/reports/available"))["reports"]
     assert "opportunities" in {r["id"] for r in available}
+
+
+def test_a_saved_revenue_opportunities_canvas_without_the_ranking_card_gets_it_and_reports(
+    world: dict[str, Any],
+) -> None:
+    """A canvas saved before the ranking step existed (the other four are on it): the card is added,
+    fed by each of them, the test run takes it, and the report has its figures, not an empty page."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    flow = _starter_flow(catalog, "commercial-finance", "revenue-opportunities")
+    old = {
+        "nodes": [n for n in flow["nodes"] if n["type"] != "sg-opportunities"],
+        "edges": [
+            e
+            for e in flow["edges"]
+            if e["to"] != "opportunities" and e["from"] != "opportunities"
+        ],
+    }
+    assert "sg-score" in {n["type"] for n in old["nodes"]}
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["revenue-opportunities"], "subjectsPicked": True,
+        "title": "Revenue opportunities (saved earlier)", "owner": "", "graph": old,
+        "createdAt": 24,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    shown = activity(admin)["spec"]["graph"]
+    added = next(n for n in shown["nodes"] if n["type"] == "sg-opportunities")
+    fed = {e["from"] for e in shown["edges"] if e["to"] == added["id"]}
+    assert {"score", "visitplan", "anomaly", "roi"} <= fed
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    assert "opportunities" in run["plan"]
+    report = ok(admin.get("/api/studio/reports/opportunities"))
+    stats = {s["label"]: s["value"] for s in report["stats"]}
+    assert stats["Cash to claim (expected)"] > 0
+    assert (
+        stats["Promotion fees paid"] > 0
+        and stats["Return on promotion fees"] is not None
+    )
+    themes = next(s for s in report["sections"] if s["id"] == "themes")["rows"]
+    assert themes and all(
+        r["worth"] > 0 and r["count"] > 0 and r["note"] for r in themes
+    )
+    # The first theme is the cash to claim; the upside comes last
+    assert (
+        themes[0]["kind"] == "Recover (expected)"
+        or themes[0]["kind"] == "Stop losing (per month)"
+    )
+    assert themes[-1]["kind"] in ("Earn more (per month)", "At risk")
+
+
+def test_a_ranking_card_that_is_off_is_left_off_and_a_missing_feeder_is_no_error(
+    world: dict[str, Any],
+) -> None:
+    """Switching the card off is the person's choice and is kept; a canvas with the ranking card but
+    only some of the steps it ranks still runs, the missing ones are simply not in the list."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    flow = _starter_flow(catalog, "commercial-finance", "revenue-opportunities")
+    drop = {"roi", "anomaly", "forecast"}
+    nodes = [n for n in flow["nodes"] if n["id"] not in drop]
+    ids = [n["id"] for n in nodes if n["type"] != "trigger"]
+    edges = [{"from": "trigger", "to": ids[0]}]
+    edges += [{"from": a, "to": b} for a, b in zip(ids, ids[1:], strict=False)]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["revenue-opportunities"], "subjectsPicked": True,
+        "title": "Some of the steps", "owner": "", "graph": {"nodes": nodes, "edges": edges},
+        "createdAt": 25,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    assert "opportunities" in run["plan"] and not drop & set(run["plan"])
+    report = ok(admin.get("/api/studio/reports/opportunities"))
+    kinds = {
+        r["kind"]
+        for r in next(s for s in report["sections"] if s["id"] == "ranked")["rows"]
+    }
+    assert "Earn more (per month)" not in kinds  # no ROI step, so no promotion rows
 
 
 def test_a_saved_starter_flow_without_a_prerequisite_gets_it_and_runs(

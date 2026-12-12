@@ -283,3 +283,65 @@ def test_the_grounding_check_by_hand() -> None:
         and inr(999) == "₹999"
         and inr(12345678) == "₹1,23,45,678"
     )
+
+
+def test_totals_and_themes_cover_every_candidate_not_only_the_rows_shown() -> None:
+    many = [
+        estimate(f"A{i:03d}", "extend", margin=500000.0) for i in range(10)
+    ]  # 100,000 a month each
+    result, _ = run(None, {"max_per_source": 3}, estimates=many)
+    out = result.output
+    assert len(out.opportunities) == 3  # the biggest three are listed
+    assert out.totals["gain"] == 1000000.0  # all ten are counted
+    [theme] = out.themes
+    assert (theme.count, theme.worth, theme.kind) == (10, 1000000.0, "gain")
+
+
+def test_the_themes_come_in_the_order_a_director_reads_them() -> None:
+    names = [t.theme for t in run(None, None, **everything())[0].output.themes]
+    assert names == [
+        "Open disputes held for the analyst",
+        "Promotions that are not being run in the stores",
+        "Promotions that cost more than they earned",
+        "Agreements with too few store visits",
+        "Retailers whose deductions turned unusual",
+        "Promotions that paid back well",
+    ]
+
+
+def test_the_portfolio_is_worked_out_by_hand() -> None:
+    estimates = [
+        estimate(
+            "A1", "extend", fee=100000.0, margin=400000.0
+        ),  # measured: paid back 300,000
+        estimate("A2", "renegotiate", fee=300000.0, margin=60000.0, missed=50000.0),
+        estimate("A3", "keep", fee=100000.0, margin=100000.0),
+        estimate(
+            "A4", "not_enough_data", fee=999999.0, margin=0.0
+        ),  # not measured: left out
+    ]
+    scores = [
+        score("D1", expected=70000.0),
+        score("D2", route="auto_filed", expected=35000.0),
+    ]
+    result, _ = run(
+        None, None, estimates=estimates, scores=scores, plans=[plan(fee=90000.0)]
+    )
+    p = result.output.portfolio
+    # fees 100,000 + 300,000 + 100,000 = 500,000; extra margin 400,000 + 60,000 + 100,000 = 560,000
+    assert p["promotions_measured"] == 3
+    assert p["promo_fees_paid"] == 500000.0 and p["promo_extra_margin"] == 560000.0
+    assert p["promo_return_pct"] == 12.0  # (560,000 - 500,000) / 500,000
+    assert p["fees_below_breakeven"] == 300000.0  # only the renegotiate one
+    assert p["missed_revenue"] == 50000.0
+    assert (p["open_disputes"], p["held_cases"]) == (2.0, 1.0)
+    assert (p["expected_all"], p["expected_held"]) == (105000.0, 70000.0)
+    assert p["open_amount"] == 200000.0 and p["visit_fee_exposed"] == 90000.0
+
+
+def test_with_nothing_found_the_portfolio_is_zero_and_the_return_is_not_a_division() -> (
+    None
+):
+    result, _ = run(None, None)
+    assert result.output.portfolio["promo_return_pct"] == 0.0
+    assert result.output.themes == [] and result.output.opportunities == []

@@ -124,7 +124,7 @@ The Blocks tab lists, for each subject area, the steps that are its own and, in 
 | Store compliance | `kpi.agreement_month_compliance`, `kpi.store_month_compliance` | Each store, its visit ids and any rep note that overrode a tick |
 | Promotion sales lift | `kpi.promo_sales_lift` (supporting evidence only) | Week by week |
 | Promotion ROI | `estimate_promo_roi`'s estimates, kept on the run (`runs.roi`; supporting evidence only) | The calculation, and the agreement files and visits it cites |
-| Revenue opportunities | `rank_revenue_opportunities`' ranked list (built from the anomaly, visit, score and ROI steps) and headline, kept on the run (`runs.opportunities`); every amount comes from a block, the report only lays them out | The deductions, agreements and stores behind each row |
+| Revenue opportunities | `rank_revenue_opportunities`' ranked list (built from the anomaly, visit, score and ROI steps) and headline, with its themes and portfolio figures (fees paid, return on fees, fees below break-even, revenue missed), kept on the run (`runs.opportunities`); every amount comes from a block, the report only lays them out | The deductions, agreements and stores behind each row |
 
 `reports.py` only counts, adds up and lays out what the blocks produced. Every table exports to CSV; text that a spreadsheet would run as a formula is escaped. Any signed-in role can read the reports.
 

@@ -557,6 +557,8 @@ def _opportunity_rows(outputs: dict[str, BaseModel]) -> dict[str, Any]:
         found["headline"] = ranked.get("headline", "")
         found["headline_by"] = ranked.get("headline_by", "template")
         found["totals"] = ranked.get("totals", {})
+        found["themes"] = ranked.get("themes", [])
+        found["portfolio"] = ranked.get("portfolio", {})
     return found
 
 

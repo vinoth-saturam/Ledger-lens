@@ -35,6 +35,45 @@ Confidence = Literal["high", "medium", "low"]
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
 KIND_ORDER = {"recover": 0, "save": 1, "risk": 2, "gain": 3}
+# (source, name, kind of amount, what it means), in the order a director reads them
+THEMES: list[tuple[str, str, str, str]] = [
+    (
+        "queue",
+        "Open disputes held for the analyst",
+        "recover",
+        "Expected to be won; a person files each one.",
+    ),
+    (
+        "fix",
+        "Promotions that are not being run in the stores",
+        "save",
+        "Revenue missed each month where the promotion was paid for but not executed.",
+    ),
+    (
+        "renegotiate",
+        "Promotions that cost more than they earned",
+        "save",
+        "Fee above the extra margin, each month: lower the fee or change the mechanic.",
+    ),
+    (
+        "visits",
+        "Agreements with too few store visits",
+        "risk",
+        "Monthly fees that cannot be checked while visits stay thin.",
+    ),
+    (
+        "anomaly",
+        "Retailers whose deductions turned unusual",
+        "risk",
+        "Disputable amount in the months that jumped.",
+    ),
+    (
+        "extend",
+        "Promotions that paid back well",
+        "gain",
+        "Extra margin above the fee each month: propose extending them.",
+    ),
+]
 KIND_WORDS: dict[str, str] = {
     "recover": "expected to be recovered",
     "gain": "more a month",
@@ -116,6 +155,14 @@ class Opportunity(BaseModel):
     evidence: list[Cite]
 
 
+class Theme(BaseModel):
+    theme: str
+    kind: Kind
+    count: int
+    worth: float
+    note: str
+
+
 class Headline(BaseModel):
     text: str
 
@@ -133,6 +180,8 @@ class RankRevenueOpportunitiesOutput(BaseModel):
     headline: str = ""
     headline_by: Literal["model", "template"] = "template"
     totals: dict[str, float] = {}
+    themes: list[Theme] = []
+    portfolio: dict[str, float] = {}
     summary: str = ""
 
 
@@ -211,31 +260,31 @@ class RankRevenueOpportunities(
         def who(retailer_id: str) -> str:
             return names.get(retailer_id, retailer_id)
 
-        rows: list[Opportunity] = []
+        # Every candidate first, by source; the list shows the biggest few of each, but the totals and
+        # the summary by theme are over all of them
+        found: dict[str, list[Opportunity]] = {
+            k: []
+            for k in ("queue", "extend", "renegotiate", "fix", "visits", "anomaly")
+        }
 
         # 1. Open disputes held for the analyst, by retailer: expected recovery
         held: dict[str, list[CaseScore]] = defaultdict(list)
         for c in inputs.scores:
             if c.route == "analyst":
                 held[c.retailer_id].append(c)
-        by_value = sorted(
-            held.items(),
-            key=lambda kv: (
-                -sum((Decimal(str(c.expected_amount)) for c in kv[1]), ZERO),
-                kv[0],
-            ),
-        )
-        for retailer, group in by_value[: s.max_per_source]:
-            worth = sum((Decimal(str(c.expected_amount)) for c in group), ZERO)
-            total = sum((Decimal(str(c.amount)) for c in group), ZERO)
-            learned = any(c.basis != "prior" for c in group)
-            ordered = sorted(group, key=lambda c: (-c.expected_amount, c.deduction_id))
-            rows.append(
+        for retailer, members in held.items():
+            worth = sum((Decimal(str(c.expected_amount)) for c in members), ZERO)
+            total = sum((Decimal(str(c.amount)) for c in members), ZERO)
+            learned = any(c.basis != "prior" for c in members)
+            ordered = sorted(
+                members, key=lambda c: (-c.expected_amount, c.deduction_id)
+            )
+            found["queue"].append(
                 Opportunity(
                     key=f"queue:{retailer}",
                     kind="recover",
-                    action=f"Work the {len(group)} held "
-                    f"dispute{'s' if len(group) != 1 else ''} of {who(retailer)}",
+                    action=f"Work the {len(members)} held "
+                    f"dispute{'s' if len(members) != 1 else ''} of {who(retailer)}",
                     retailer_id=retailer,
                     worth=float(money(worth)),
                     how_sure="Learned from past outcomes"
@@ -258,24 +307,35 @@ class RankRevenueOpportunities(
                 )
             )
 
-        # 2. Promotions: extend, renegotiate, fix execution (the biggest few of each; the Promotion
-        #    ROI report lists every agreement)
-        promo: list[Opportunity] = []
+        # 2. Promotions: extend, renegotiate, fix execution
+        measured = [
+            e for e in inputs.estimates if e.recommendation != "not_enough_data"
+        ]
         for e in inputs.estimates:
             months = Decimal(max(e.months, 1))
             fee, margin = Decimal(str(e.fee_paid)), Decimal(str(e.incremental_margin))
             if e.recommendation == "extend":
-                worth, kind, verb = (margin - fee) / months, "gain", "Extend"
+                worth, kind, verb, src = (
+                    (margin - fee) / months,
+                    "gain",
+                    "Extend",
+                    "extend",
+                )
             elif e.recommendation == "renegotiate":
-                worth, kind, verb = (fee - margin) / months, "save", "Renegotiate"
+                worth, kind, verb, src = (
+                    (fee - margin) / months,
+                    "save",
+                    "Renegotiate",
+                    "renegotiate",
+                )
             elif e.recommendation == "fix_execution":
                 worth = Decimal(str(e.missed_revenue)) / months
-                kind, verb = "save", "Fix execution of"
+                kind, verb, src = "save", "Fix execution of", "fix"
             else:
                 continue
             if worth <= 0:
                 continue
-            promo.append(
+            found[src].append(
                 Opportunity(
                     key=f"roi:{e.agreement_id}",
                     kind=kind,
@@ -292,19 +352,12 @@ class RankRevenueOpportunities(
                 )
             )
 
-        for verb in ("Extend", "Renegotiate", "Fix execution of"):
-            of = sorted(
-                (r for r in promo if r.action.startswith(verb)),
-                key=lambda r: (-r.worth, r.key),
-            )
-            rows.extend(of[: s.max_per_source])
-
         # 3. Store visits: fees that cannot be checked while visits stay thin
-        for p in inputs.plans[: s.max_per_source]:
+        for p in inputs.plans:
             clusters = sorted(
                 {str(x.get("cluster")) for x in p.stores if x.get("cluster")}
             )
-            rows.append(
+            found["visits"].append(
                 Opportunity(
                     key=f"visits:{p.agreement_id}",
                     kind="risk",
@@ -346,8 +399,8 @@ class RankRevenueOpportunities(
             )
 
         # 4. Retailers whose deductions turned unusual
-        for a in inputs.anomalies[: s.max_per_source]:
-            rows.append(
+        for a in inputs.anomalies:
+            found["anomaly"].append(
                 Opportunity(
                     key=f"anomaly:{a.retailer_id}|{a.month}",
                     kind="risk",
@@ -363,14 +416,84 @@ class RankRevenueOpportunities(
                 )
             )
 
+        for bucket in found.values():
+            bucket.sort(key=lambda r: (-r.worth, r.key))
+        rows = [r for bucket in found.values() for r in bucket[: s.max_per_source]]
         rows.sort(key=lambda r: (KIND_ORDER[r.kind], -r.worth, r.key))
-        totals: dict[str, float] = {}
-        for kind in KIND_WORDS:
-            totals[kind] = float(
-                money(
-                    sum((Decimal(str(r.worth)) for r in rows if r.kind == kind), ZERO)
-                )
+
+        def sum_of(items: list[Opportunity]) -> Decimal:
+            return sum((Decimal(str(r.worth)) for r in items), ZERO)
+
+        every = [r for bucket in found.values() for r in bucket]
+        totals = {
+            kind: float(money(sum_of([r for r in every if r.kind == kind])))
+            for kind in KIND_WORDS
+        }
+        themes = [
+            Theme(
+                theme=name,
+                kind=kind,
+                count=len(found[key]),
+                worth=float(money(sum_of(found[key]))),
+                note=note,
             )
+            for key, name, kind, note in THEMES
+            if found[key]
+        ]
+
+        # The portfolio: the whole picture, not only the rows shown
+        fees = sum((Decimal(str(e.fee_paid)) for e in measured), ZERO)
+        gained = sum((Decimal(str(e.incremental_margin)) for e in measured), ZERO)
+        open_cases = inputs.scores
+        held_cases = [c for c in open_cases if c.route == "analyst"]
+        portfolio = {
+            "open_disputes": float(len(open_cases)),
+            "open_amount": float(
+                money(sum((Decimal(str(c.amount)) for c in open_cases), ZERO))
+            ),
+            "expected_all": float(
+                money(sum((Decimal(str(c.expected_amount)) for c in open_cases), ZERO))
+            ),
+            "held_cases": float(len(held_cases)),
+            "expected_held": float(
+                money(sum((Decimal(str(c.expected_amount)) for c in held_cases), ZERO))
+            ),
+            "promotions_measured": float(len(measured)),
+            "promo_fees_paid": float(money(fees)),
+            "promo_extra_margin": float(money(gained)),
+            "promo_return_pct": float(
+                ((gained - fees) / fees * 100).quantize(CENT, ROUND_HALF_UP)
+            )
+            if fees
+            else 0.0,
+            "fees_below_breakeven": float(
+                money(
+                    sum(
+                        (
+                            Decimal(str(e.fee_paid))
+                            for e in measured
+                            if e.recommendation == "renegotiate"
+                        ),
+                        ZERO,
+                    )
+                )
+            ),
+            "missed_revenue": float(
+                money(
+                    sum(
+                        (Decimal(str(e.missed_revenue)) for e in inputs.estimates), ZERO
+                    )
+                )
+            ),
+            "visit_fee_exposed": float(
+                money(
+                    sum(
+                        (Decimal(str(p.fee_exposed_per_month)) for p in inputs.plans),
+                        ZERO,
+                    )
+                )
+            ),
+        }
 
         headline, by = template_headline(rows, s.headline_top), "template"
         if s.write_headline and rows and ctx.model is not None:
@@ -389,6 +512,16 @@ class RankRevenueOpportunities(
                     ],
                     "counts": {"opportunities": len(rows)},
                     "totals": {k: inr(v) for k, v in totals.items()},
+                    "themes": [
+                        {
+                            "theme": x.theme,
+                            "count": x.count,
+                            "worth_text": inr(x.worth),
+                            "kind": x.kind,
+                        }
+                        for x in themes
+                    ],
+                    "return_on_promotion_fees": f"{portfolio['promo_return_pct']:g}%",
                 },
                 ensure_ascii=False,
             )
@@ -427,6 +560,8 @@ class RankRevenueOpportunities(
                 headline=headline,
                 headline_by=by,
                 totals=totals,
+                themes=themes,
+                portfolio=portfolio,
                 summary=summary,
             )
         )

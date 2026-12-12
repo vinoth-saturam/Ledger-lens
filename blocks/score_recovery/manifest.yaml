@@ -2,18 +2,15 @@
 name: score_recovery
 version: 1.0.0
 description: >-
-  Estimates how likely each open dispute is to be won and what that is worth. For every deduction
-  the rules found invalid or partial that has not been settled, the chance of winning is learned
-  from the disputes already settled (won and lost, the optional dispute history): first per reason
-  (wrong stores, duplicate, ...), shrunk towards a starting rate while there are few outcomes, then
-  per retailer within that reason, shrunk towards the reason's rate. Each case says what its rate
-  rests on - the starting rate, the reason's outcomes or the retailer's - how many outcomes it saw,
-  and gives the expected amount (disputable amount times the rate) with a one-line explanation and
-  cited deductions. With no history every case uses the starting rate and says so. Before using the
-  learned rates it backtests them: every settled dispute is predicted from all the others (leave
-  one out) and the squared error is compared with the flat starting rate's; the learned rates are
-  used only if they win, so a close call or too little data stays on the starting rate. It changes
-  no finding, amount or route, calls no model, and works every amount out with Decimal.
+  Estimates how likely each open dispute is to be won and what that is worth. For every invalid or
+  partial deduction not yet settled, the chance of winning is learned from disputes already settled
+  (won and lost, the optional dispute history): per reason, shrunk towards a starting rate while
+  outcomes are few, then per retailer within the reason. Each case says what its rate rests on, how
+  many outcomes it saw, its expected amount (disputable amount times the rate), a one-line reason
+  and cited deductions. Learned rates are backtested first: each settled dispute is predicted from
+  all the others and the squared error compared with the flat starting rate's; they are used only if
+  they win. With no history every case uses the starting rate and says so. It changes no finding,
+  amount or route, calls no model, and works every amount out with Decimal.
 use_when:
   - A team wants to know what its open and queued disputes are really worth and which retailers pay.
   - Disputes are being settled (won or lost) and the plan should learn from them.
@@ -38,6 +35,9 @@ outputs:
   - name: learned
     type: bool
     description: True when at least one case rests on settled disputes rather than the starting rate.
+  - name: calibration
+    type: Calibration | null
+    description: The backtest - settled disputes used, leave-one-out squared error of the learned and starting rates, whether learning won and was used. Null with too few outcomes.
   - name: amount_total
     type: float
     description: Disputable amount of all scored cases, in INR.
@@ -50,9 +50,6 @@ outputs:
   - name: expected_filed
     type: float
     description: Expected amount of the cases filed automatically, in INR.
-  - name: calibration
-    type: Calibration | null
-    description: The backtest - how many settled disputes, the leave-one-out squared error of the learned rates and of the starting rate, whether learning won, and whether the learned rates were used. Null with too few outcomes to test.
   - name: held_cases
     type: int
     description: How many scored cases are held for the analyst.
@@ -97,7 +94,7 @@ settings:
     description: Fewest settled disputes needed to backtest the learned rates against the starting rate.
   require_backtest_win:
     default: true
-    description: Use the learned rates only if they beat the starting rate in the backtest. Turn off to use them whenever there are enough outcomes.
+    description: Use the learned rates only if they beat the starting rate in the backtest.
   max_evidence:
     default: 3
     description: How many past settled deductions a retailer-based score cites besides the case itself.

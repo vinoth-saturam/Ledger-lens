@@ -235,7 +235,7 @@ def with_prerequisites(
         for step_id in present
         if not present[step_id].get("off")
         for m in needs.get(step_id, [])
-        if m not in present
+        if m not in present and m not in FED_BY.get(step_id, ())
     }
     if not missing:
         return graph
@@ -299,9 +299,50 @@ def with_prerequisites(
     return {**graph, "nodes": nodes, "edges": edges}
 
 
+def with_ranking(config: Config, graph: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A saved canvas drawn before the revenue ranking step existed, with at least one of the steps it
+    ranks on it, gets the ranking card, fed by each of them (the report reads only that card's output).
+    A canvas that already has the card, switched on or off, is left as it is: switch it off, not away."""
+    if not graph:
+        return graph
+    nodes = list(graph.get("nodes", []))
+    if PREFIX + "opportunities" in {n.get("type") for n in nodes}:
+        return graph
+    fed_by = {PREFIX + s for s in FED_BY["opportunities"]}
+    feeders = [n for n in nodes if n.get("type") in fed_by and not n.get("off")]
+    blocks = {s.id: s.block for s in catalog.usecase(config).steps if s.block}
+    # The ROI step alone is the Promotion ROI area's whole flow, which has no ranking step; the other
+    # three appear only in the Revenue opportunities area.
+    if (
+        not any(n.get("type") != PREFIX + "roi" for n in feeders)
+        or "opportunities" not in blocks
+    ):
+        return graph
+    manifest = load_block(ROOT / "blocks", str(blocks["opportunities"])).manifest
+    ids = {n.get("id") for n in nodes}
+    node_id = "opportunities" if "opportunities" not in ids else "opportunities-added"
+    nodes.append(
+        {
+            "id": node_id,
+            "type": PREFIX + "opportunities",
+            "title": catalog.STEP_INFO.get("opportunities", ("", "opportunities"))[1],
+            "description": _sentence(manifest.description),
+            "x": max(n.get("x", 0) for n in feeders) + COLUMN_W,
+            "y": min(n.get("y", 0) for n in feeders),
+            "config": {},
+        }
+    )
+    edges = list(graph.get("edges", []))
+    edges += [
+        {"id": f"e-{n['id']}-{node_id}", "from": n["id"], "to": node_id, "port": "out"}
+        for n in feeders
+    ]
+    return {**graph, "nodes": nodes, "edges": edges}
+
+
 def repaired(config: Config, graph: dict[str, Any] | None) -> dict[str, Any] | None:
     """A saved canvas brought up to the pipeline as it is now."""
-    return with_prerequisites(config, with_second_opinion(graph))
+    return with_prerequisites(config, with_ranking(config, with_second_opinion(graph)))
 
 
 def with_insights(
@@ -880,7 +921,11 @@ def _smaller_flow_problems(
             return [f"“{title(step_id)}” is not connected to the flow from the trigger"]
     needs = upstream(catalog.usecase(config))
     for step_id in [s for s in needs if s in ran]:
-        lost = [s for s in needs[step_id] if s not in ran]
+        lost = [
+            s
+            for s in needs[step_id]
+            if s not in ran and s not in FED_BY.get(step_id, ())
+        ]
         if lost:
             return [
                 f"“{title(step_id)}” needs “{title(lost[0])}”, which is off or missing"

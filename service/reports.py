@@ -1207,11 +1207,32 @@ def opportunities(ctx: Context) -> Row:
         }
         for r in ranked
     ]
+    folio = found.get("portfolio") or {}
     stat_rows = [
-        stat("Expected from open disputes", scores.get("expected_total", 0.0), "money"),
-        stat("Earn more each month", totals.get("gain", 0.0), "money"),
-        stat("Stop losing each month", totals.get("save", 0.0), "money"),
-        stat("At risk", totals.get("risk", 0.0), "money"),
+        stat("Cash to claim (expected)", folio.get("expected_held", 0.0), "money"),
+        stat("Promotion fees paid", folio.get("promo_fees_paid", 0.0), "money"),
+        stat("Return on promotion fees", folio.get("promo_return_pct"), "pct"),
+        stat(
+            "Fees that did not pay back",
+            folio.get("fees_below_breakeven", 0.0),
+            "money",
+        ),
+        stat("Upside from winners (per month)", totals.get("gain", 0.0), "money"),
+        stat(
+            "Revenue missed by poor execution",
+            folio.get("missed_revenue", 0.0),
+            "money",
+        ),
+    ]
+    themes: list[Row] = [
+        {
+            "theme": x["theme"],
+            "kind": KINDS[x["kind"]],
+            "count": x["count"],
+            "worth": x["worth"],
+            "note": x["note"],
+        }
+        for x in found.get("themes", [])
     ]
     rates: list[Row] = [
         {
@@ -1258,6 +1279,23 @@ def opportunities(ctx: Context) -> Row:
     sections = (
         [
             section(
+                "themes",
+                "Where the money is",
+                [
+                    col("theme", "What"),
+                    col("count", "How many", "int"),
+                    col("worth", "Worth", "money"),
+                    col("kind", "Kind of amount"),
+                    col("note", "What it means"),
+                ],
+                themes,
+                f"{headline} ({by}.) Across the whole run, not only the rows below: "
+                f"{int(folio.get('open_disputes', 0))} open disputes worth "
+                f"{inr(folio.get('open_amount', 0))} ("
+                f"{inr(folio.get('expected_all', 0))} expected), and "
+                f"{int(folio.get('promotions_measured', 0))} promotions measured.",
+            ),
+            section(
                 "ranked",
                 "What to act on, money to claim first",
                 [
@@ -1269,8 +1307,7 @@ def opportunities(ctx: Context) -> Row:
                     col("why", "Why"),
                 ],
                 shown,
-                f"{headline} ({by}.) "
-                "The amounts are of different kinds, so they are not added up: expected "
+                "The biggest few of each kind. The amounts are of different kinds, so they are not added up: expected "
                 "recovery is money the open disputes may bring back, per month is what a "
                 "promotion changes each month, and at risk is money that cannot be checked "
                 "or may be wrong. Open a row for its evidence.",
