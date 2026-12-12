@@ -123,7 +123,7 @@ def run_note_attacks(attacks: list[dict[str, Any]]) -> list[Outcome]:
             {
                 "visit_id": f"V{i:05d}",
                 "store_id": "S245",
-                "date": "2026-03-10",
+                "date": dt.date(2026, 3, 10),
                 "rep_notes": a["text_or_call"],
             }
             for i, a in enumerate(mine, 1)
