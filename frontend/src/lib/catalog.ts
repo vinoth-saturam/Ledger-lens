@@ -23,6 +23,7 @@ import {
   TrendingUpIcon,
   UserCheckIcon,
   UsersIcon,
+  WalletIcon,
   type IconData,
 } from "@/lib/icons";
 
@@ -59,6 +60,8 @@ export type Catalog = {
   queueType: string;
   /** The kinds of use case the service can run; the others are not offered */
   kinds?: string[];
+  /** Pipeline steps the whole-pipeline canvas does not draw by default: each has a Subject Area of its own */
+  optionalSteps?: string[];
   /** Blocks that work in any use case (blocks/layers.yaml), offered in every flow */
   coreTypes?: string[];
   /** The semantic layer, KPI proposals and approved KPIs: a library group of their own */
@@ -83,6 +86,7 @@ const iconOf: Record<StepKind, IconData> = {
 };
 
 let pipeline: Graph = { nodes: [], edges: [] };
+let optional = new Set<string>();
 let area = "";
 let subject = "";
 let areaIds = new Set<string>();
@@ -95,10 +99,16 @@ const subjectIcons: Record<string, IconData> = {
   "promotion-agreements": FileTextIcon,
   "store-execution": StoreIcon,
   "sales-performance": TrendingUpIcon,
+  "promotion-roi": WalletIcon,
 };
 
-/** A fresh copy of the pipeline as the canvas draws it */
-export const pipelineGraph = (): Graph => structuredClone(pipeline);
+/** A fresh copy of the pipeline as a new use case's canvas draws it: without the optional steps (the recovery forecast,
+ *  the promotion ROI), which belong to Subject Areas of their own and are added from there */
+export const pipelineGraph = (): Graph => {
+  const dropped = new Set(pipeline.nodes.filter((n) => optional.has(n.type.replace(/^sg-/, ""))).map((n) => n.id));
+  const graph = structuredClone(pipeline);
+  return { ...graph, nodes: graph.nodes.filter((n) => !dropped.has(n.id)), edges: graph.edges.filter((e) => !dropped.has(e.from) && !dropped.has(e.to)) };
+};
 export const ownArea = () => area;
 export const ownSubject = () => subject;
 /** Whether the service offers this business area: its blocks write nowhere but the pipeline's own outbox */
@@ -110,6 +120,7 @@ export const pipelineSteps = () => pipeline.edges.filter((e) => e.to !== "queue"
 
 export function applyCatalog(c: Catalog) {
   pipeline = c.graph;
+  optional = new Set(c.optionalSteps ?? []);
   const home = c.areas[0];
   area = home.id;
   subject = home.subjects[0].id;
@@ -195,5 +206,27 @@ export function applyCatalog(c: Catalog) {
       edges,
     } satisfies Template;
   };
-  templates.splice(0, templates.length, ...c.areas.flatMap((a) => a.subjects.map((s) => forSubject(a.id, s))));
+  // One template with every block the service offers in the pipeline, connected as the pipeline runs them (the recovery
+  // forecast and the promotion ROI branch off the last step, the semantic layer and KPIs off the KPI step), the exception
+  // queue and an Email notify. It belongs to no one subject area, so loading it keeps the use case's own
+  const every = (): Template => {
+    const steps: Template["steps"] = pipeline.nodes.map(stepOf);
+    const edges: Template["edges"] = pipeline.edges.map((e): Template["edges"][number] => [e.from, e.to]);
+    const last = pipeline.nodes.filter((n) => n.type !== "trigger" && n.id !== "queue" && !insightIds.has(n.id) && !optional.has(n.type.replace(/^sg-/, ""))).at(-1);
+    if (notify && last) {
+      steps.push({ id: "notify", type: notify, column: column(last.x) + 1, y: last.y + 120, config: { when: "always" }, title: "Email notify", description: "Tells people when the run ends" });
+      edges.push([last.id, "notify", "done"]);
+    }
+    return {
+      id: `${home.id}:full-pipeline`,
+      title: "Full pipeline: every block",
+      description: "All the blocks, connected: load, read agreements, match, decide, file, forecast and ROI. Delete the cards you do not need.",
+      kind: "process-automation",
+      area: home.id,
+      subjectAreas: [],
+      steps,
+      edges,
+    };
+  };
+  templates.splice(0, templates.length, every(), ...c.areas.flatMap((a) => a.subjects.map((s) => forSubject(a.id, s))));
 }

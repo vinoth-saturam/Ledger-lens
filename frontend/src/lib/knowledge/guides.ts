@@ -476,10 +476,10 @@ export const GUIDES: Doc[] = [
     id: "concept-subject-area",
     title: "Business Areas and Subject Areas",
     pages: ["design", "report", "kpis", "overview"],
-    tags: "business area subject area commercial finance key account management promotion deductions dispute recovery agreements store execution sales performance recovery forecast",
+    tags: "business area subject area commercial finance key account management promotion deductions dispute recovery agreements store execution sales performance promotion roi recovery forecast",
     text: "A Business Area is the function that owns an outcome (Commercial finance, Key account management). A Subject Area is a view of the pipeline for one problem: its tables, steps, KPIs and reports.",
     points: [
-      "Commercial finance: Promotion deductions (the whole pipeline), Dispute recovery, Recovery forecast.",
+      "Commercial finance: Promotion deductions (the whole pipeline), Dispute recovery, Recovery forecast, Promotion ROI.",
       "Key account management: Promotion agreements, Store execution, Sales performance.",
       "The Blocks tab lists each Subject Area's own steps and, collapsed, “Needs these steps first”.",
     ],

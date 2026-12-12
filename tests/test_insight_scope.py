@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from service import insights
-from service.models import Base, User
+from service.models import Base, BusinessArea, SubjectArea, User
 
 
 @pytest.fixture
@@ -48,7 +48,7 @@ def test_the_recovery_forecast_canvas_serves_only_the_recovery_forecast(
 
 
 def test_no_scope_serves_every_area(db: Session) -> None:
-    assert len(insights.area_scopes(db, None)) == 6
+    assert len(insights.area_scopes(db, None)) == 7
     assert insights.canvas_scope({}) is None
 
 
@@ -73,7 +73,7 @@ def test_a_subject_area_a_person_added_is_served_with_its_business_area(
 
 def test_an_unknown_scope_falls_back_to_every_area(db: Session) -> None:
     scope = insights.canvas_scope({"area": "nothing-here", "subjects": ["x"]})
-    assert len(insights.area_scopes(db, scope)) == 6
+    assert len(insights.area_scopes(db, scope)) == 7
 
 
 def test_the_run_is_told_only_the_canvas_areas(db: Session) -> None:
@@ -114,3 +114,40 @@ def test_only_the_canvas_areas_approved_kpis_are_computed(db: Session) -> None:
     approved = insights.run_settings(db, dataset, scope=scope)["approved"]["approved"]
     assert len(approved) == 1 and '"id": "b"' in approved[0]
     assert len(insights.run_settings(db, dataset)["approved"]["approved"]) == 2
+
+
+def test_a_built_in_subject_area_that_moved_leaves_its_old_business_area(
+    db: Session,
+) -> None:
+    """A database seeded before Promotion ROI moved to Commercial finance has it under Key account
+    management too: seeding again removes that row, and never touches what a person made."""
+    old = db.scalar(
+        select(BusinessArea).where(BusinessArea.key == "key-account-management")
+    )
+    assert old is not None
+    db.add_all(
+        [
+            SubjectArea(
+                business_area_id=old.id, key="promotion-roi", name="Promotion ROI",
+                problem="", tables=[], builtin=True,
+            ),
+            SubjectArea(
+                business_area_id=old.id, key="my-own", name="Mine",
+                problem="Something a person made", tables=[], builtin=False,
+            ),
+        ]
+    )  # fmt: skip
+    db.flush()
+    insights.seed_areas(db)
+    db.flush()
+
+    def where(key: str) -> list[str]:
+        rows = db.execute(
+            select(BusinessArea.key)
+            .join(SubjectArea, SubjectArea.business_area_id == BusinessArea.id)
+            .where(SubjectArea.key == key)
+        )
+        return [r[0] for r in rows]
+
+    assert where("promotion-roi") == ["commercial-finance"]
+    assert where("my-own") == ["key-account-management"]

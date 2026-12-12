@@ -1003,7 +1003,7 @@ ACTIONS = {
     ),
 }
 NO_ROI = (
-    "The latest run did not include the promotion ROI step. Run the Sales performance "
+    "The latest run did not include the promotion ROI step. Run the Promotion ROI "
     "canvas (a test run is enough) to fill this report."
 )
 

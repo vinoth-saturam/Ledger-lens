@@ -437,16 +437,22 @@ def business_areas(
         kpis: tuple[str, ...],
         steps: tuple[str, ...],
         reports: tuple[str, ...],
+        leave_out: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         wanted = {PREFIX + s for s in steps}
         before = {s for step in steps for s in needs.get(step, [])} - set(steps)
         first = {PREFIX + s for s in before}
+        skipped = {PREFIX + s for s in leave_out}
         return {
             "id": id_,
             "name": name,
             "goldTables": [f"raw.{t}" for t in tables],
             "kpis": [names.get(k, k) for k in kpis],
-            "blocks": [b for b in blocks if not steps or b["id"] in wanted],
+            "blocks": [
+                b
+                for b in blocks
+                if (b["id"] in wanted if steps else b["id"] not in skipped)
+            ],
             "needs": [b for b in blocks if b["id"] in first],
             "reports": [{"id": r, "title": REPORT_TITLES[r]} for r in reports],
         }
@@ -462,6 +468,9 @@ def business_areas(
                     SUBJECT_ID, "Promotion deductions",
                     ("deductions", "visits", "sales_weekly", "stores"), KPIS,
                     (), ("retailers", "queue"),
+                    # The whole pipeline for deductions. The recovery forecast and the promotion
+                    # ROI are subject areas of their own, with their own steps and reports.
+                    leave_out=OPTIONAL_STEPS,
                 ),
                 subject(
                     "dispute-recovery", "Dispute recovery",
@@ -476,6 +485,13 @@ def business_areas(
                     ("recoverable_forecast", "cases_waiting"),
                     ("forecast",),
                     ("forecast", "queue"),
+                ),
+                subject(
+                    "promotion-roi", "Promotion ROI",
+                    ("agreements", "sales_weekly", "visits", "stores"),
+                    ("promo_roi", "missed_promo_revenue"),
+                    ("roi",),
+                    ("roi",),
                 ),
             ],
         },
@@ -502,9 +518,9 @@ def business_areas(
                 subject(
                     "sales-performance", "Sales performance",
                     ("sales_weekly", "products", "stores"),
-                    ("sales_lift", "promo_roi", "missed_promo_revenue"),
-                    ("kpis", "roi"),
-                    ("roi", "sales"),
+                    ("sales_lift",),
+                    ("kpis",),
+                    ("sales",),
                 ),
             ],
         },
@@ -741,6 +757,8 @@ def studio_catalog(
         # The semantic layer, the KPI proposals and the approved KPIs: offered in the library as their own group
         "insightTypes": [PREFIX + s.id for s in catalog.insight_steps() if s.block],
         "kinds": list(SUPPORTED_KINDS),
+        # Steps the whole-pipeline canvas does not draw by default: each has a subject area of its own
+        "optionalSteps": list(OPTIONAL_STEPS),
         "outputs": outputs,
         "inputs": inputs,
         "graph": graph,
@@ -855,11 +873,14 @@ def _smaller_flow_problems(
 
 
 def partial_flow(config: Config, graph: dict[str, Any] | None) -> bool:
-    """A flow without every pipeline step: it runs, but gives no findings and cannot file."""
+    """A flow without every required pipeline step: it runs, but gives no findings and cannot file.
+    The optional steps (the recovery forecast, the promotion ROI) are not required."""
     if not graph:
         return False
     on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
-    return any(PREFIX + s not in on for s in pipeline_steps(config))
+    return any(
+        PREFIX + s not in on for s in pipeline_steps(config) if s not in OPTIONAL_STEPS
+    )
 
 
 def edge_problems(graph: dict[str, Any]) -> list[str]:

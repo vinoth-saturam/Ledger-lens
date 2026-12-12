@@ -51,6 +51,7 @@ from service.models import (
     UseCase,
     utcnow,
 )
+from service.studio import OPTIONAL_STEPS
 from service.warehouse import Warehouse
 from usecase.run import RunResult, run_usecase
 
@@ -228,6 +229,9 @@ class Runner:
             if canvas:
                 # What is drawn is what runs: the cards, and when each connection fires
                 every = set(original)
+                # The recovery forecast and the promotion ROI are Subject Areas of their own: a canvas
+                # without them still runs the whole pipeline, with its findings
+                required = every - set(OPTIONAL_STEPS)
                 spec["steps"] = canvas_flow.flow_steps(
                     spec["steps"], canvas, run.until_step or None
                 )
@@ -235,8 +239,12 @@ class Runner:
                 core = [i for i in ids if i in every]
                 # A flow without every pipeline step (a subject area's starter flow) runs,
                 # but its steps give no findings to file, so there are no results to write
-                partial = bool(every - set(core)) and not run.until_step
-                if core != original and not run.until_step:
+                partial = bool(required - set(core)) and not run.until_step
+                if partial or (
+                    not run.until_step
+                    and [i for i in core if i in required]
+                    != [i for i in original if i in required]
+                ):
                     flow_note = (
                         f"Flow: your canvas ({len(core)} steps), not the evaluated "
                         f"pipeline ({len(original)} steps). The scorecard's numbers "

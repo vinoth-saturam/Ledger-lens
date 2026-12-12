@@ -467,6 +467,7 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     assert areas == {
         "commercial-finance": [
             "promotion-deductions", "dispute-recovery", "recovery-forecast",
+            "promotion-roi",
         ],
         "key-account-management": [
             "promotion-agreements", "store-execution", "sales-performance",
@@ -477,8 +478,12 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     assert all(
         s["blocks"] and {b["id"] for b in s["blocks"]} <= types for s in subjects
     )
-    # the first subject area is the whole pipeline, and every report has a home
-    assert len(subjects[0]["blocks"]) == 21 and subjects[0]["needs"] == []
+    # the first subject area is the whole pipeline for deductions: the recovery forecast and the
+    # promotion ROI are subject areas of their own, so their steps are not offered here
+    assert len(subjects[0]["blocks"]) == 19 and subjects[0]["needs"] == []
+    assert not {"sg-forecast", "sg-roi"} & {b["id"] for b in subjects[0]["blocks"]}
+    assert catalog["optionalSteps"] == ["forecast", "roi"]
+    assert {"sg-forecast", "sg-roi"} <= {n["type"] for n in catalog["graph"]["nodes"]}
     by_id = {x["id"]: x for x in subjects}
 
     def ids(key: str, sid: str) -> list[str]:
@@ -499,6 +504,13 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
         "Store compliance"
     ]  # fmt: skip
     assert by_id["store-execution"]["kpis"] == ["Store compliance"]
+    assert ids("blocks", "sales-performance") == ["sg-kpis"]
+    assert [r["id"] for r in by_id["sales-performance"]["reports"]] == ["sales"]
+    assert ids("blocks", "promotion-roi") == ["sg-roi"]
+    assert [r["id"] for r in by_id["promotion-roi"]["reports"]] == ["roi"]
+    assert by_id["promotion-roi"]["kpis"] == [
+        "Return on promotion fees", "Revenue missed by poor execution",
+    ]  # fmt: skip
     shown = {r["id"] for s in subjects for r in s["reports"]}
     assert shown == set(reports.REPORTS) == set(studio.REPORT_TITLES)
 
@@ -1248,25 +1260,72 @@ def test_a_subject_areas_starter_flow_includes_the_steps_whose_tables_it_reads(
     assert detail["rows"] and "Next step" in detail["text"]
 
 
-def test_sales_performance_reports_the_return_on_every_promotions_fee(
+def test_a_canvas_without_the_optional_steps_still_gives_findings_and_figures(
     world: dict[str, Any],
 ) -> None:
-    """The Sales performance flow runs the ROI step after the compliance step it reads, and its
-    report says what to do with each agreement, with the calculation and evidence behind it."""
+    """The recovery forecast and the promotion ROI are Subject Areas of their own, so a new use case's
+    canvas leaves them out. It is still the whole pipeline: its findings, KPIs, trend and breakdowns
+    reach the Report. A flow that lacks a required step is still a smaller flow, with no findings."""
     admin, analyst = world["admin"], world["analyst"]
     catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
-    area = next(a for a in catalog["areas"] if a["id"] == "key-account-management")
-    subject = next(s for s in area["subjects"] if s["id"] == "sales-performance")
-    assert [b["id"] for b in subject["blocks"]] == ["sg-kpis", "sg-roi"]
-    assert {"sg-load", "sg-agreements", "sg-notes"} <= {
+    graph = catalog["graph"]
+    optional = {
+        n["id"] for n in graph["nodes"] if n["type"] in ("sg-forecast", "sg-roi")
+    }
+    assert optional == {"forecast", "roi"}
+    default = {
+        "nodes": [n for n in graph["nodes"] if n["id"] not in optional],
+        "edges": [
+            e
+            for e in graph["edges"]
+            if e["from"] not in optional and e["to"] not in optional
+        ],
+    }
+    assert not studio.partial_flow(world["app"].state.config, default)
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "Promotion deductions", "owner": "", "graph": default, "createdAt": 22,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    assert "forecast" not in run["plan"] and "roi" not in run["plan"]
+    report = activity(admin)["report"]
+    assert report["periods"]["week"]["labels"], "no figures: the run kept no findings"
+    assert report["decisions"] or report["waiting"] is not None
+
+    # Without a required step it is a smaller flow
+    short = {
+        "nodes": [n for n in default["nodes"] if n["id"] != "verify"],
+        "edges": [
+            e for e in default["edges"] if e["from"] != "verify" and e["to"] != "verify"
+        ],
+    }
+    assert studio.partial_flow(world["app"].state.config, short)
+
+
+def test_promotion_roi_is_a_subject_area_with_its_own_flow_and_report(
+    world: dict[str, Any],
+) -> None:
+    """A Subject Area of Commercial finance: its flow repeats every step the ROI needs and runs
+    the ROI step after the compliance step it reads; its report says what to do with each
+    agreement, with the calculation and evidence behind it."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    subject = next(s for s in area["subjects"] if s["id"] == "promotion-roi")
+    assert [b["id"] for b in subject["blocks"]] == ["sg-roi"]
+    assert {"sg-load", "sg-agreements", "sg-kpis"} <= {
         b["id"] for b in subject["needs"]
     }
-    assert [r["id"] for r in subject["reports"]] == ["roi", "sales"]
+    assert [r["id"] for r in subject["reports"]] == ["roi"]
     spec = {
-        "kind": "process-automation", "area": "key-account-management", "values": {},
-        "touched": [], "subjects": ["sales-performance"], "subjectsPicked": True,
-        "title": "Sales performance", "owner": "",
-        "graph": _starter_flow(catalog, "key-account-management", "sales-performance"),
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-roi"], "subjectsPicked": True,
+        "title": "Promotion ROI", "owner": "",
+        "graph": _starter_flow(catalog, "commercial-finance", "promotion-roi"),
         "createdAt": 21,
     }  # fmt: skip
     ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))

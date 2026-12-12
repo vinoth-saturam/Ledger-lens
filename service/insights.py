@@ -91,6 +91,16 @@ BUILTIN: tuple[dict[str, Any], ...] = (
                     "kpi.agreement_month_compliance",
                 ],
             },
+            {
+                "key": "promotion-roi",
+                "name": "Promotion ROI",
+                "problem": "See whether each promotion earned back its fee: which to extend, which to renegotiate and where poor execution cost revenue. Supporting evidence only: it never decides a deduction.",
+                "tables": [
+                    "kpi.promo_roi",
+                    "clean.sales_weekly",
+                    "kpi.store_month_compliance",
+                ],
+            },
         ),
     },
     {
@@ -156,6 +166,16 @@ def seed_areas(db: Session) -> None:
             )
             db.add(row)
             db.flush()
+        # A built-in subject area that moved to another business area is removed from this one
+        listed = {s["key"] for s in area["subjects"]}
+        for stale in db.scalars(
+            select(SubjectArea).where(
+                SubjectArea.business_area_id == row.id,
+                SubjectArea.builtin.is_(True),
+                SubjectArea.key.not_in(listed),
+            )
+        ):
+            db.delete(stale)
         for subject in area["subjects"]:
             have = db.scalar(
                 select(SubjectArea).where(
