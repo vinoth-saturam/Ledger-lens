@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../contract/manifest.schema.json
 name: match_deductions
-version: 1.1.0
+version: 1.1.1
 description: Matches each deduction to its agreement or agreements. A reference that names an id or promo code of the deduction's own retailer picks that agreement; one that names only unknown codes has no agreement; one that names nothing is fitted by retailer, cited stores and period month. Doubtful cases are marked unclear with candidates.
 use_when:
   - A free-text reference may name a contract by id or code, with different spellings.
