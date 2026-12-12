@@ -6,6 +6,9 @@ agreement of its retailer has no agreement. Only a reference that names nothing 
 fitted, by retailer, cited stores and the period month. Doubtful cases are marked
 unclear with their candidates, never guessed.
 
+A name of an unreadable agreement beside a readable one is unclear too, with both as
+candidates: half a two-promotion deduction is never judged alone.
+
 A name that is one typing slip away from an id or code of the retailer (OCR-style swap such
 as A0O3, a dropped or extra character, a stray space) is not fitted: it is unclear, with the
 agreements it could be as candidates. Fitting would silently pick whatever agreement happens
@@ -171,6 +174,13 @@ def match_one(
         )
         if len(hit) > settings.max_agreements:
             return made("none", [], 0.0, named, True, hit)
+        # A name left over after the readable agreements may belong to a file we could not
+        # read (a promo code of one has no code we can see). Matching only the readable half
+        # would judge a two-promotion deduction against half its stores and fee.
+        left = (ids | codes) - set(named)
+        hidden = sorted(ids & unreadable) or (sorted(unreadable) if left else [])
+        if hidden and (ids & unreadable or any(c in left for c in codes)):
+            return made("none", [], 0.0, sorted(ids | codes), True, hit + hidden)
         return made("named_id" if by_id else "named_code", hit, 1.0, named)
     if settings.near_miss:
         near = near_agreements(text, mine)

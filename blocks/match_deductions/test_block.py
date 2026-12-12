@@ -89,6 +89,30 @@ def test_naming_an_unreadable_agreement_is_unclear_not_no_agreement() -> None:
     assert m["D1"].unclear and m["D1"].candidates == ["A009"]
 
 
+def test_naming_a_readable_and_an_unreadable_agreement_is_unclear_not_half_matched() -> (
+    None
+):
+    """Two promotions, one file unreadable: matching only the readable one would judge the
+    deduction against half its stores and fee, and could file it wrongly."""
+    m = run([ded("D1", "R01", "promo A001 A-009")], unreadable=["A009"])
+    assert m["D1"].unclear and m["D1"].agreement_ids == []
+    assert m["D1"].candidates == ["A001", "A009"]
+
+
+def test_a_readable_id_with_a_code_no_readable_agreement_has_is_unclear_when_a_file_is_unreadable() -> (
+    None
+):
+    """The code may belong to the unreadable file, which has no code we can read."""
+    m = run([ded("D1", "R01", "A001 code QQQ9999")], unreadable=["A009"])
+    assert m["D1"].unclear and m["D1"].agreement_ids == []
+    assert "A001" in m["D1"].candidates and "A009" in m["D1"].candidates
+
+
+def test_an_unreadable_file_elsewhere_does_not_hold_a_fully_readable_match() -> None:
+    m = run([ded("D1", "R01", "A001 code KMV4821 and A002")], unreadable=["A009"])
+    assert not m["D1"].unclear and m["D1"].agreement_ids == ["A001", "A002"]
+
+
 def test_a_mistyped_id_or_code_is_unclear_with_candidates_not_fitted() -> None:
     m = run(
         [
