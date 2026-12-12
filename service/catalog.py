@@ -59,6 +59,10 @@ STEP_INFO = {
     "outcomes": ("track", "Update the ledger"),
     "forecast": ("track", "Forecast what held cases recover"),
     "roi": ("track", "Estimate promotion ROI"),
+    "anomaly": ("track", "Flag unusual retailer deductions"),
+    "visitplan": ("track", "Plan store visits"),
+    "score": ("track", "Score expected recovery"),
+    "opportunities": ("track", "Rank revenue opportunities"),
     # The insight steps (usecase/insights.yaml)
     "semantic": ("check", "Build the semantic layer"),
     "proposals": ("check", "Propose KPIs"),

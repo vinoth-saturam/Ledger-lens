@@ -1,0 +1,76 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: rank_revenue_opportunities
+version: 1.0.0
+description: >-
+  Puts what the revenue steps found into one ranked list of things worth acting on: the expected
+  recovery of the disputes held for the analyst (by retailer), the promotions to extend, renegotiate
+  or fix, the stores to visit next month, and the retailers whose deductions turned unusual. Every
+  amount is worked out here with Decimal from those steps' figures; the list is ordered by kind of amount first (money that can be claimed now, then
+  losses to stop, then money at risk, then upside) and by the money at stake within each kind;
+  each row says what kind of amount it is (expected recovery, per month, at risk)
+  and how sure it is, gives a one-line reason, and cites the deductions, agreements or stores behind
+  it. The amounts are of different kinds and are never added together. A model, when one is
+  available, writes a two or three sentence headline from the top rows; its reply is accepted only
+  if every number in it was in what it was given, and otherwise (or on any model error) a template
+  headline built from the same rows is used. The model never ranks and never computes an amount.
+  It changes no finding, amount or route.
+use_when:
+  - A finance or key account team wants one list of where the money is, with the evidence behind each line.
+  - Several steps each produce estimates and a person needs them ranked and explained in business words.
+  - A headline must be readable by a director but every figure in it must be traceable.
+not_for:
+  - Deciding a deduction's finding, amount or route; the finding rules do that.
+  - Adding up different kinds of money into one figure.
+inputs:
+  - name: scores
+    type: list[CaseScore]
+    description: Open invalid and partial deductions with their win rate and expected amount (score_recovery). Cases held for the analyst are ranked by retailer.
+  - name: plans
+    type: list[VisitPlan]
+    description: Agreements that need more store visits, with the monthly fee exposed (plan_store_visits).
+  - name: anomalies
+    type: list[Anomaly]
+    description: Retailer-months whose deductions turned unusual, with the amount at stake (detect_deduction_anomalies).
+  - name: estimates
+    type: list[RoiEstimate]
+    description: Promotion ROI estimates with their recommendation (estimate_promo_roi). Extend, renegotiate and fix execution become rows.
+outputs:
+  - name: opportunities
+    type: list[Opportunity]
+    description: The ranked rows - key, kind of amount, action, retailer, worth in INR, how sure, source step, one-line reason, a longer explanation and cited evidence.
+  - name: headline
+    type: str
+    description: Two or three sentences on where the money is, from the top rows.
+  - name: headline_by
+    type: str
+    description: "model, or template when no model was available, it failed, or it used a figure it was not given."
+  - name: totals
+    type: dict[str, float]
+    description: The worth of the rows of each kind (recover, gain, save, risk), in INR. Shown side by side, never added up.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.retailers (optional, for names)
+writes: []
+needs_approval: false
+settings:
+  max_per_source:
+    default: 8
+    description: Most rows from one source (retailers with held disputes, visit plans, unusual retailers) and, of the promotions, from each of extend, renegotiate and fix execution.
+  max_cited:
+    default: 25
+    description: Most deductions cited on one queue row.
+  headline_top:
+    default: 5
+    description: How many of the top rows the headline is written from.
+  write_headline:
+    default: true
+    description: Ask the model for the headline when one is available. Off always uses the template.
+  max_headline_chars:
+    default: 700
+    description: A model headline longer than this is not used.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence

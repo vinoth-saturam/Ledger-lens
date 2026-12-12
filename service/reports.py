@@ -1166,6 +1166,167 @@ def roi_detail(ctx: Context, key: str) -> Row | None:
     return None
 
 
+# --- revenue opportunities ------------------------------------------------------------
+
+NO_OPPORTUNITIES = (
+    "The latest run did not include the Revenue opportunities steps. Run the Revenue "
+    "opportunities canvas (a test run is enough) to fill this report."
+)
+# What each kind of row is worth, in words: the amounts are of different kinds and are never added up
+KINDS = {
+    "recover": "Recover (expected)",
+    "gain": "Earn more (per month)",
+    "save": "Stop losing (per month)",
+    "risk": "At risk",
+}
+
+
+def _found(ctx: Context) -> dict[str, Any]:
+    return dict(ctx.run.opportunities or {}) if ctx.run else {}
+
+
+def opportunities(ctx: Context) -> Row:
+    run = ctx.run
+    if run is not None and "opportunities" not in set(
+        (run.progress or {}).get("plan", [])
+    ):
+        return _run_report(ctx, empty=NO_OPPORTUNITIES)
+    found = _found(ctx)
+    ranked: list[Row] = found.get("ranked", [])
+    scores = found.get("scores") or {}
+    totals = found.get("totals") or {}
+    shown: list[Row] = [
+        {
+            "_key": r["key"],
+            "kind": KINDS[r["kind"]],
+            "action": r["action"],
+            "worth": r["worth"],
+            "sure": r["how_sure"],
+            "source": r["source"],
+            "why": r["why"],
+        }
+        for r in ranked
+    ]
+    stat_rows = [
+        stat("Expected from open disputes", scores.get("expected_total", 0.0), "money"),
+        stat("Earn more each month", totals.get("gain", 0.0), "money"),
+        stat("Stop losing each month", totals.get("save", 0.0), "money"),
+        stat("At risk", totals.get("risk", 0.0), "money"),
+    ]
+    rates: list[Row] = [
+        {
+            "reason": words(x["reason"]),
+            "won": x["won"],
+            "lost": x["lost"],
+            "start": round(x["prior_rate"] * 100, 1),
+            "rate": round(x["win_rate"] * 100, 1),
+            "basis": {"reason": "Learned", "prior": "Starting rate"}.get(
+                x["basis"], x["basis"]
+            ),
+        }
+        for x in scores.get("rates", [])
+    ]
+    cal = scores.get("calibration")
+    if cal:
+        learned_text = (
+            f"Learned from {scores.get('outcomes_used', 0)} settled disputes. Backtest: "
+            f"predicting each settled dispute from the others, the learned rates' error was "
+            f"{cal['brier_learned']} against {cal['brier_starting']} for the starting rate, so "
+            + (
+                "they are used."
+                if cal["used"]
+                else "the starting rate is kept: learning did not beat it."
+            )
+        )
+    elif scores.get("learned"):
+        learned_text = (
+            f"Learned from {scores.get('outcomes_used', 0)} settled disputes (too few to "
+            "backtest against the starting rate yet)."
+        )
+    else:
+        learned_text = (
+            "No disputes have been settled yet, so every case uses the starting rate set in "
+            "the block's settings. Record won and lost disputes in the Dispute ledger and "
+            "this learns from them."
+        )
+    headline = found.get("headline", "")
+    by = (
+        "Written by a model from the figures below, each checked"
+        if (found.get("headline_by") == "model")
+        else "Built from the figures below"
+    )
+    sections = (
+        [
+            section(
+                "ranked",
+                "What to act on, money to claim first",
+                [
+                    col("action", "Do this"),
+                    col("kind", "Kind of amount"),
+                    col("worth", "Worth", "money"),
+                    col("sure", "How sure"),
+                    col("source", "From"),
+                    col("why", "Why"),
+                ],
+                shown,
+                f"{headline} ({by}.) "
+                "The amounts are of different kinds, so they are not added up: expected "
+                "recovery is money the open disputes may bring back, per month is what a "
+                "promotion changes each month, and at risk is money that cannot be checked "
+                "or may be wrong. Open a row for its evidence.",
+            ),
+            section(
+                "rates",
+                "How likely a dispute is to be won, by reason",
+                [
+                    col("reason", "Reason"),
+                    col("won", "Won", "int"),
+                    col("lost", "Lost", "int"),
+                    col("start", "Starting rate", "pct"),
+                    col("rate", "Rate used", "pct"),
+                    col("basis", "Based on"),
+                ],
+                rates,
+                learned_text,
+            ),
+        ]
+        if shown
+        else []
+    )
+    return _run_report(
+        ctx,
+        stats=stat_rows,
+        sections=sections,
+        note="Estimates to plan with, not findings: none of this changes a deduction, an "
+        "amount or a filing, and a person still decides every dispute.",
+        empty=""
+        if shown
+        else NO_RUN
+        if ctx.run is None
+        else "No opportunities found in this run.",
+    )
+
+
+def opportunity_detail(ctx: Context, key: str) -> Row | None:
+    for r in _found(ctx).get("ranked", []):
+        if r["key"] != key:
+            continue
+        return {
+            "title": r["action"],
+            "text": r["detail"],
+            "columns": [
+                col("source", "Source"),
+                col("id", "Id"),
+                col("quote", "Quote"),
+            ],
+            "rows": [
+                {"source": e["source"], "id": e["id"], "quote": e.get("quote") or ""}
+                for e in r["evidence"]
+            ],
+        }
+    return None
+
+
 # --- one door -------------------------------------------------------------------------
 
 Build = Callable[[Context], Row]
@@ -1179,6 +1340,7 @@ REPORTS: dict[str, tuple[Build, Detail]] = {
     "sales": (sales, sales_detail),
     "forecast": (forecast, forecast_detail),
     "roi": (roi, roi_detail),
+    "opportunities": (opportunities, opportunity_detail),
 }
 
 

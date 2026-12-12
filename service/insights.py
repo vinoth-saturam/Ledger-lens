@@ -101,6 +101,17 @@ BUILTIN: tuple[dict[str, Any], ...] = (
                     "kpi.store_month_compliance",
                 ],
             },
+            {
+                "key": "revenue-opportunities",
+                "name": "Revenue opportunities",
+                "problem": "See where the money is: which open disputes are worth working and how likely each is to be won, which retailers' deductions turned unusual, which stores to visit next month, and which promotions to extend or renegotiate. Estimates to plan with: it never decides a deduction.",
+                "tables": [
+                    "kpi.recovery_scores",
+                    "kpi.deduction_anomalies",
+                    "kpi.store_visit_plan",
+                    "kpi.promo_roi",
+                ],
+            },
         ),
     },
     {

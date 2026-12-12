@@ -426,6 +426,20 @@ export const GUIDES: Doc[] = [
     ],
     follow: ["Which promotions should we extend?"],
   }),
+  g({
+    id: "rule-revenue-opportunities",
+    title: "Revenue opportunities",
+    pages: ["report"],
+    tags: "revenue opportunities expected recovery win rate anomaly unusual retailer store visits plan at risk learned outcomes won lost",
+    text: "Revenue opportunities ranks what the latest run found that is worth acting on. The Rank revenue opportunities step feeds it, from the steps before it, and puts them in one list with a headline (a model writes the headline from figures the step already worked out, and a reply with a number it was not given is thrown away; the amounts are never computed by a model). Score expected recovery (how likely each open dispute is to be won, learned from disputes already won and lost), Plan store visits (which stores to visit next month so fewer cases are held for too few visits) and Flag unusual retailer deductions (a retailer whose invalid share or disputable amount jumped against its own earlier months). The Recovery forecast and Promotion ROI steps add their rows too. It changes no finding, amount or filing.",
+    points: [
+      "The amounts are of different kinds (expected recovery, per month, at risk), so they are never added together.",
+      "Until some disputes are marked won or lost, every case uses the starting rate from the step's settings and the report says so; after that the rate is learned per reason, then per retailer, but only if a backtest on the settled disputes shows it predicts better than the starting rate.",
+      "A store visit cannot change a month that has closed: the plan is for next month, and the fee shown is the most that cannot be checked while visits stay thin.",
+      "Open a row for its evidence: the deductions, agreements and stores behind it.",
+    ],
+    follow: ["Which retailer should we talk to first?"],
+  }),
 
   /* ---- Reports ---- */
   g({
@@ -479,7 +493,7 @@ export const GUIDES: Doc[] = [
     tags: "business area subject area commercial finance key account management promotion deductions dispute recovery agreements store execution sales performance promotion roi recovery forecast",
     text: "A Business Area is the function that owns an outcome (Commercial finance, Key account management). A Subject Area is a view of the pipeline for one problem: its tables, steps, KPIs and reports.",
     points: [
-      "Commercial finance: Promotion deductions (the whole pipeline), Dispute recovery, Recovery forecast, Promotion ROI.",
+      "Commercial finance: Promotion deductions (the whole pipeline), Dispute recovery, Recovery forecast, Promotion ROI, Revenue opportunities.",
       "Key account management: Promotion agreements, Store execution, Sales performance.",
       "The Blocks tab lists each Subject Area's own steps and, collapsed, “Needs these steps first”.",
     ],

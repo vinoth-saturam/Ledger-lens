@@ -21,6 +21,10 @@ area:
     - record_dispute_rollback
     - forecast_recovery
     - estimate_promo_roi
+    - detect_deduction_anomalies
+    - plan_store_visits
+    - score_recovery
+    - rank_revenue_opportunities
 subject:
   promotion-deductions:
     - load_tables

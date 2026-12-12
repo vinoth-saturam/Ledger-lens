@@ -15,6 +15,7 @@ import {
   GaugeIcon,
   InboxIcon,
   LandmarkIcon,
+  LightbulbIcon,
   MailIcon,
   SendIcon,
   ShieldCheckIcon,
@@ -100,6 +101,7 @@ const subjectIcons: Record<string, IconData> = {
   "store-execution": StoreIcon,
   "sales-performance": TrendingUpIcon,
   "promotion-roi": WalletIcon,
+  "revenue-opportunities": LightbulbIcon,
 };
 
 /** A fresh copy of the pipeline as a new use case's canvas draws it: without the optional steps (the recovery forecast,
@@ -116,7 +118,7 @@ export const isOwnArea = (id: string | undefined) => !!id && areaIds.has(id);
 /** Every client report, once, in the order the areas offer them */
 export const reportList = () => reports;
 /** The pipeline's step ids, in the order a run takes them */
-export const pipelineSteps = () => pipeline.edges.filter((e) => e.to !== "queue").map((e) => e.to);
+export const pipelineSteps = () => [...new Set(pipeline.edges.filter((e) => e.to !== "queue").map((e) => e.to))];
 
 export function applyCatalog(c: Catalog) {
   pipeline = c.graph;

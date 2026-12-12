@@ -69,6 +69,7 @@ COLUMNS = (
     ("match", "refs", "rules", "agent", "final", "verify", "selfcheck"),
     ("route",),
     ("cap", "file", "rollback", "outcomes", "forecast", "roi"),
+    ("anomaly", "visitplan", "score", "opportunities"),
     catalog.INSIGHT_IDS,
 )
 AREA_ID = "commercial-finance"
@@ -92,9 +93,12 @@ REPORT_TITLES = {
     "sales": "Promotion sales lift",
     "forecast": "Recovery forecast",
     "roi": "Promotion ROI",
+    "opportunities": "Revenue opportunities",
 }
 # Steps a canvas may leave out: nothing downstream reads them, so a run needs no card for them
-OPTIONAL_STEPS = ("forecast", "roi")
+OPTIONAL_STEPS = ("forecast", "roi", "anomaly", "visitplan", "score", "opportunities")
+# A step that reads other optional steps is drawn after them, one connection from each
+FED_BY = {"opportunities": ("roi", "anomaly", "visitplan", "score")}
 APPROVER = "Deductions analyst"
 
 
@@ -468,8 +472,8 @@ def business_areas(
                     SUBJECT_ID, "Promotion deductions",
                     ("deductions", "visits", "sales_weekly", "stores"), KPIS,
                     (), ("retailers", "queue"),
-                    # The whole pipeline for deductions. The recovery forecast and the promotion
-                    # ROI are subject areas of their own, with their own steps and reports.
+                    # The whole pipeline for deductions. The recovery forecast, the promotion ROI and
+                    # the revenue opportunities steps have subject areas of their own, with their own reports.
                     leave_out=OPTIONAL_STEPS,
                 ),
                 subject(
@@ -492,6 +496,13 @@ def business_areas(
                     ("promo_roi", "missed_promo_revenue"),
                     ("roi",),
                     ("roi",),
+                ),
+                subject(
+                    "revenue-opportunities", "Revenue opportunities",
+                    ("deductions", "visits", "agreements", "sales_weekly", "stores"),
+                    ("expected_recovery", "revenue_at_risk", "promo_roi"),
+                    ("forecast", "roi", "anomaly", "visitplan", "score", "opportunities"),
+                    ("opportunities",),
                 ),
             ],
         },
@@ -701,7 +712,12 @@ def studio_catalog(
     # canvas without one of them (saved before it existed) never cuts another off the flow
     chain = ["trigger", *[s for s in order if s not in OPTIONAL_STEPS]]
     edges = [{"from": a, "to": b} for a, b in zip(chain, chain[1:], strict=False)]
-    edges += [{"from": chain[-1], "to": s} for s in order if s in OPTIONAL_STEPS]
+    for s in order:
+        if s not in OPTIONAL_STEPS:
+            continue
+        feeders = [f for f in FED_BY.get(s, ()) if f in order]
+        for source in feeders or [chain[-1]]:
+            edges.append({"from": source, "to": s})
     edges.append({"from": "route", "to": "queue"})
     # The insight steps branch off the KPI step: the semantic layer, then the proposals, then the
     # KPIs a person approved. They are not part of the filing path.
@@ -874,7 +890,7 @@ def _smaller_flow_problems(
 
 def partial_flow(config: Config, graph: dict[str, Any] | None) -> bool:
     """A flow without every required pipeline step: it runs, but gives no findings and cannot file.
-    The optional steps (the recovery forecast, the promotion ROI) are not required."""
+    The optional steps (the recovery forecast, the promotion ROI, the revenue opportunities steps) are not required."""
     if not graph:
         return False
     on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}

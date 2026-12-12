@@ -538,6 +538,28 @@ def _forecast_rows(outputs: dict[str, BaseModel]) -> list[dict[str, Any]]:
     ]
 
 
+def _opportunity_rows(outputs: dict[str, BaseModel]) -> dict[str, Any]:
+    """What the revenue opportunities steps found, read from their own outputs, so the report
+    never depends on findings a smaller flow does not keep. A step that did not run is left out."""
+    found: dict[str, Any] = {}
+    if "score" in outputs:
+        scored = _dump(outputs["score"])
+        found["scores"] = {
+            "rates": scored.get("rates", []),
+            "outcomes_used": scored.get("outcomes_used", 0),
+            "learned": scored.get("learned", False),
+            "calibration": scored.get("calibration"),
+            "expected_total": scored.get("expected_total", 0.0),
+        }
+    if "opportunities" in outputs:
+        ranked = _dump(outputs["opportunities"])
+        found["ranked"] = ranked.get("opportunities", [])
+        found["headline"] = ranked.get("headline", "")
+        found["headline_by"] = ranked.get("headline_by", "template")
+        found["totals"] = ranked.get("totals", {})
+    return found
+
+
 def _dump(output: BaseModel | None) -> dict[str, Any]:
     return {} if output is None else output.model_dump(mode="json")
 
@@ -632,6 +654,7 @@ def ingest(
     run.agreements = _dump(outputs.get("agreements")).get("agreements", [])
     run.forecast = _forecast_rows(outputs)
     run.roi = _dump(outputs.get("roi")).get("estimates", [])
+    run.opportunities = _opportunity_rows(outputs)
     records = (
         [r.model_dump(mode="json") for r in results.records.get("deductions", [])]
         if results

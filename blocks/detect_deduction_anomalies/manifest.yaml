@@ -1,0 +1,82 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: detect_deduction_anomalies
+version: 1.0.0
+description: >-
+  Finds the retailers whose deductions have turned unusual. For each retailer and each of the last
+  few months, it compares the share of its deductions the rules found invalid or partial, and the
+  amount that could be disputed, with the same retailer's own earlier months. A retailer-month is
+  flagged when the share or the amount is several times its usual, and only when there are enough
+  deductions in the month and enough earlier ones to compare with; a jump in the share must also
+  pass a binomial significance test, so chance in a small month is not flagged. Each flag gives the numbers
+  behind it, the reason that appears most, a confidence from how much history there is, a one-line
+  explanation and the deductions to open first. It changes no finding, amount or route, calls no
+  model, and works every amount out with Decimal.
+use_when:
+  - A key account manager or analyst wants to know which retailer to talk to first because its deductions changed.
+  - Findings exist for several months, so each retailer has a history of its own.
+  - A flag must be explainable from the findings and cite the deductions behind it.
+not_for:
+  - Deciding any deduction's finding, amount or route; the finding rules do that.
+  - A retailer or data set with only one or two months, where there is no usual to compare with.
+inputs:
+  - name: records
+    type: list[DeductionRecord]
+    description: Every deduction with its retailer, month, finding, reason and disputable amount.
+outputs:
+  - name: anomalies
+    type: list[Anomaly]
+    description: One per flagged retailer-month, largest amount first - the numbers behind it, the top reason, confidence, explanation and cited deductions.
+  - name: retailers_flagged
+    type: int
+    description: How many different retailers were flagged.
+  - name: amount_at_stake_total
+    type: float
+    description: Disputable amount in the flagged retailer-months, in INR.
+  - name: months_checked
+    type: list[str]
+    description: The months looked at, as YYYY-MM.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed: []
+writes:
+  - kpi.deduction_anomalies
+needs_approval: false
+settings:
+  look_back_months:
+    default: 3
+    description: How many of the most recent months are checked.
+  baseline_months:
+    default: 6
+    description: How many earlier months make a retailer's usual.
+  min_baseline_deductions:
+    default: 20
+    description: Fewest earlier deductions a retailer needs before its usual means anything.
+  min_month_deductions:
+    default: 5
+    description: Fewest deductions in the month for the share to be judged.
+  min_flagged:
+    default: 3
+    description: Fewest invalid or partial deductions in the month for a flag.
+  rate_floor_pct:
+    default: 2.0
+    description: A usual share below this counts as this, so a retailer that was never wrong is not flagged for one slip.
+  jump_factor:
+    default: 3.0
+    description: How many times its usual share a retailer must reach to be flagged.
+  max_p_value:
+    default: 0.05
+    description: A jump in the invalid share is flagged only if, were the retailer behaving as usual, the chance of this many or more invalid deductions in the month is at most this (a binomial test), so a few cases in a small month are not flagged.
+  amount_factor:
+    default: 3.0
+    description: How many times its usual monthly disputable amount a retailer must reach to be flagged.
+  min_amount:
+    default: 50000.0
+    description: Smallest disputable amount, in INR, that can be flagged on the amount alone.
+  max_evidence:
+    default: 5
+    description: How many deductions each flag cites.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence

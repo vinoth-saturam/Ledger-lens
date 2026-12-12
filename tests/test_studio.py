@@ -467,7 +467,7 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     assert areas == {
         "commercial-finance": [
             "promotion-deductions", "dispute-recovery", "recovery-forecast",
-            "promotion-roi",
+            "promotion-roi", "revenue-opportunities",
         ],
         "key-account-management": [
             "promotion-agreements", "store-execution", "sales-performance",
@@ -478,12 +478,16 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     assert all(
         s["blocks"] and {b["id"] for b in s["blocks"]} <= types for s in subjects
     )
-    # the first subject area is the whole pipeline for deductions: the recovery forecast and the
-    # promotion ROI are subject areas of their own, so their steps are not offered here
+    # the first subject area is the whole pipeline for deductions: the recovery forecast, the
+    # promotion ROI and the revenue opportunities steps are subject areas of their own, so their
+    # steps are not offered here
+    optional = ["forecast", "roi", "anomaly", "visitplan", "score", "opportunities"]
     assert len(subjects[0]["blocks"]) == 19 and subjects[0]["needs"] == []
-    assert not {"sg-forecast", "sg-roi"} & {b["id"] for b in subjects[0]["blocks"]}
-    assert catalog["optionalSteps"] == ["forecast", "roi"]
-    assert {"sg-forecast", "sg-roi"} <= {n["type"] for n in catalog["graph"]["nodes"]}
+    assert not {f"sg-{s}" for s in optional} & {b["id"] for b in subjects[0]["blocks"]}
+    assert catalog["optionalSteps"] == optional
+    assert {f"sg-{s}" for s in optional} <= {
+        n["type"] for n in catalog["graph"]["nodes"]
+    }
     by_id = {x["id"]: x for x in subjects}
 
     def ids(key: str, sid: str) -> list[str]:
@@ -1352,6 +1356,90 @@ def test_promotion_roi_is_a_subject_area_with_its_own_flow_and_report(
     assert any(e["source"] == "agreements" for e in detail["rows"])
     available = ok(admin.get("/api/studio/reports/available"))["reports"]
     assert "roi" in {r["id"] for r in available}
+
+
+def test_revenue_opportunities_is_a_subject_area_that_ranks_what_its_steps_found(
+    world: dict[str, Any],
+) -> None:
+    """A Subject Area of Commercial finance rolling up the forecast, the ROI and the three revenue
+    opportunities steps: its flow runs them after the filing steps, and its report ranks the rows
+    with their evidence. Every amount is read from a step's output, none is made in the report."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    subject = next(s for s in area["subjects"] if s["id"] == "revenue-opportunities")
+    assert {b["id"] for b in subject["blocks"]} == {
+        "sg-forecast", "sg-roi", "sg-anomaly", "sg-visitplan", "sg-score",
+        "sg-opportunities",
+    }  # fmt: skip
+    assert {"sg-load", "sg-agreements", "sg-kpis", "sg-cap"} <= {
+        b["id"] for b in subject["needs"]
+    }
+    assert [r["id"] for r in subject["reports"]] == ["opportunities"]
+    # None of the five is drawn on the whole-pipeline canvas of Promotion deductions
+    first = area["subjects"][0]
+    assert not {"sg-anomaly", "sg-visitplan", "sg-score", "sg-opportunities"} & {
+        b["id"] for b in first["blocks"]
+    }
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["revenue-opportunities"], "subjectsPicked": True,
+        "title": "Revenue opportunities", "owner": "",
+        "graph": _starter_flow(catalog, "commercial-finance", "revenue-opportunities"),
+        "createdAt": 23,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    plan = run["plan"]
+    assert {"anomaly", "visitplan", "score", "roi", "forecast", "opportunities"} <= set(
+        plan
+    )
+    assert plan.index("cap") < plan.index("score") and plan.index("kpis") < plan.index(
+        "visitplan"
+    )
+
+    report = ok(admin.get("/api/studio/reports/opportunities"))
+    assert report["title"] == "Revenue opportunities"
+    ranked = next(s for s in report["sections"] if s["id"] == "ranked")["rows"]
+    assert ranked
+    # Cash that can be claimed comes first, upside last; within a kind, the larger amount first
+    order = [
+        "Recover (expected)",
+        "Stop losing (per month)",
+        "At risk",
+        "Earn more (per month)",
+    ]
+    positions = [order.index(r["kind"]) for r in ranked]
+    assert positions == sorted(positions)
+    for kind in order:
+        worth = [r["worth"] for r in ranked if r["kind"] == kind]
+        assert worth == sorted(worth, reverse=True)
+    assert len(ranked) <= 8 * 6  # a handful of each source, not a row per agreement
+    assert all(r["why"] and r["action"] and r["source"] and r["kind"] for r in ranked)
+    kinds = {r["kind"] for r in ranked}
+    assert "Recover (expected)" in kinds  # open disputes held for the analyst
+    stats = {s["label"]: s["value"] for s in report["stats"]}
+    assert stats["Expected from open disputes"] > 0
+    # No dispute has been won or lost in this data set: the report says the rate is the starting one
+    rates = next(s for s in report["sections"] if s["id"] == "rates")
+    assert "starting rate" in rates["text"]
+    # The headline is in the report, built from the rows; a model only writes it when one is set up
+    headline = next(s for s in report["sections"] if s["id"] == "ranked")["text"]
+    assert "opportunities" in headline
+    assert (
+        "Built from the figures below" in headline or "Written by a model" in headline
+    )
+    assert all(r["basis"] == "Starting rate" for r in rates["rows"])
+    # Every row opens onto the evidence behind it
+    for row in ranked[:6]:
+        detail = ok(
+            admin.get(f"/api/studio/reports/opportunities/detail?key={row['_key']}")
+        )
+        assert detail["rows"], row["_key"]
+    available = ok(admin.get("/api/studio/reports/available"))["reports"]
+    assert "opportunities" in {r["id"] for r in available}
 
 
 def test_a_saved_starter_flow_without_a_prerequisite_gets_it_and_runs(

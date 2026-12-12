@@ -48,7 +48,7 @@ def test_the_recovery_forecast_canvas_serves_only_the_recovery_forecast(
 
 
 def test_no_scope_serves_every_area(db: Session) -> None:
-    assert len(insights.area_scopes(db, None)) == 7
+    assert len(insights.area_scopes(db, None)) == 8
     assert insights.canvas_scope({}) is None
 
 
@@ -73,7 +73,7 @@ def test_a_subject_area_a_person_added_is_served_with_its_business_area(
 
 def test_an_unknown_scope_falls_back_to_every_area(db: Session) -> None:
     scope = insights.canvas_scope({"area": "nothing-here", "subjects": ["x"]})
-    assert len(insights.area_scopes(db, scope)) == 7
+    assert len(insights.area_scopes(db, scope)) == 8
 
 
 def test_the_run_is_told_only_the_canvas_areas(db: Session) -> None:

@@ -18,7 +18,7 @@ The pipeline never needs the database, the warehouse or Neo4j: `make check`, `da
 |---|---|
 | A route makes the `Run` row: `/studio/test-run`, `/studio/live-run`, a Sandbox or Go-live move in `PUT /studio/spec`, or the schedule (`main._clock`) | `studio_api.py` |
 | One worker thread runs one run at a time | `runner.Runner` |
-| `usecase/usecase.yaml` (21 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast, roi) gets the 3 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved). `make eval` and `make demo` never run those 3 | `runner._execute` |
+| `usecase/usecase.yaml` (25 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast, roi, anomaly, visitplan, score, opportunities) gets the 3 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved). `make eval` and `make demo` never run those 3 | `runner._execute` |
 | The saved canvas then rewrites the step list: cards not reached from the trigger are dropped, connections become success, failure, completion or yes/no triggers | `canvas_flow.flow_steps` |
 | Settings are merged: the use case's overrides, then what the database gives the insight steps (areas, ontology, KPIs approved or rejected) | `insights.run_settings` |
 | `run_usecase()` runs; a live run is not a dry run and writes to `outbox/app/<dataset>/`, with the ledger staged as `dispute_history.csv` so nothing is filed twice | `runner._execute` |
@@ -88,6 +88,7 @@ One use case and one pipeline. A subject area is a view of it: its tables, its s
 | | Dispute recovery | Dispute ledger, Analyst queue |
 | | Recovery forecast | Recovery forecast, Analyst queue |
 | | Promotion ROI | Promotion ROI |
+| | Revenue opportunities (roll-up: forecast, ROI, unusual retailers, store visits, expected recovery) | Revenue opportunities |
 | Key account management (key account manager) | Promotion agreements | Agreement register |
 | | Store execution | Store compliance |
 | | Sales performance | Promotion sales lift |
@@ -123,6 +124,7 @@ The Blocks tab lists, for each subject area, the steps that are its own and, in 
 | Store compliance | `kpi.agreement_month_compliance`, `kpi.store_month_compliance` | Each store, its visit ids and any rep note that overrode a tick |
 | Promotion sales lift | `kpi.promo_sales_lift` (supporting evidence only) | Week by week |
 | Promotion ROI | `estimate_promo_roi`'s estimates, kept on the run (`runs.roi`; supporting evidence only) | The calculation, and the agreement files and visits it cites |
+| Revenue opportunities | `rank_revenue_opportunities`' ranked list (built from the anomaly, visit, score and ROI steps) and headline, kept on the run (`runs.opportunities`); every amount comes from a block, the report only lays them out | The deductions, agreements and stores behind each row |
 
 `reports.py` only counts, adds up and lays out what the blocks produced. Every table exports to CSV; text that a spreadsheet would run as a formula is escaped. Any signed-in role can read the reports.
 
