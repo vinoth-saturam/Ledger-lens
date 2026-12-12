@@ -451,8 +451,9 @@ def test_kpi_definitions_match_what_is_computed() -> None:
         for path in (ROOT / "blocks").glob("*/block.py")
         for table in re.findall(r'"(kpi\.[a-z_]+)"', path.read_text("utf-8"))
     }
-    # agreement_scope is a working table for the sales lift, not a KPI
-    assert {k["table"] for k in kpis["run"]} == written - {"kpi.agreement_scope"}
+    # agreement_scope and promo_roi_scope are working tables (sales lift, ROI), not KPIs
+    working = {"kpi.agreement_scope", "kpi.promo_roi_scope"}
+    assert {k["table"] for k in kpis["run"]} == written - working
     # every figure a subject area names has its wording
     named = {k["name"] for k in kpis["areas"]} | set(studio.KPIS)
     for area in studio.business_areas([]):
@@ -477,7 +478,7 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
         s["blocks"] and {b["id"] for b in s["blocks"]} <= types for s in subjects
     )
     # the first subject area is the whole pipeline, and every report has a home
-    assert len(subjects[0]["blocks"]) == 20 and subjects[0]["needs"] == []
+    assert len(subjects[0]["blocks"]) == 21 and subjects[0]["needs"] == []
     by_id = {x["id"]: x for x in subjects}
 
     def ids(key: str, sid: str) -> list[str]:
@@ -1030,17 +1031,19 @@ def starter_graph(catalog: dict[str, Any], subject_id: str) -> dict[str, Any]:
     }
 
 
-def test_the_optional_forecast_step_never_blocks_going_live(
-    world: dict[str, Any],
+@pytest.mark.parametrize("card", ["sg-forecast", "sg-roi"])
+def test_an_optional_step_never_blocks_going_live(
+    world: dict[str, Any], card: str
 ) -> None:
-    """A canvas saved before the forecast step existed has no card for it: not a drawing mistake."""
+    """A canvas saved before an optional step existed has no card for it: not a drawing
+    mistake, and leaving it out cuts no other step off the flow."""
     catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
     config = world["app"].state.config
     graph = catalog["graph"]
     assert studio.graph_problems(config, graph) == []
 
-    gone = {n["id"] for n in graph["nodes"] if n["type"] == "sg-forecast"}
-    assert gone, "the default canvas draws the forecast step"
+    gone = {n["id"] for n in graph["nodes"] if n["type"] == card}
+    assert gone, f"the default canvas draws {card}"
     without = {
         "nodes": [n for n in graph["nodes"] if n["id"] not in gone],
         "edges": [
@@ -1243,6 +1246,53 @@ def test_a_subject_areas_starter_flow_includes_the_steps_whose_tables_it_reads(
         admin.get(f"/api/studio/reports/forecast/detail?key={cases[0]['deduction']}")
     )
     assert detail["rows"] and "Next step" in detail["text"]
+
+
+def test_sales_performance_reports_the_return_on_every_promotions_fee(
+    world: dict[str, Any],
+) -> None:
+    """The Sales performance flow runs the ROI step after the compliance step it reads, and its
+    report says what to do with each agreement, with the calculation and evidence behind it."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "key-account-management")
+    subject = next(s for s in area["subjects"] if s["id"] == "sales-performance")
+    assert [b["id"] for b in subject["blocks"]] == ["sg-kpis", "sg-roi"]
+    assert {"sg-load", "sg-agreements", "sg-notes"} <= {
+        b["id"] for b in subject["needs"]
+    }
+    assert [r["id"] for r in subject["reports"]] == ["roi", "sales"]
+    spec = {
+        "kind": "process-automation", "area": "key-account-management", "values": {},
+        "touched": [], "subjects": ["sales-performance"], "subjectsPicked": True,
+        "title": "Sales performance", "owner": "",
+        "graph": _starter_flow(catalog, "key-account-management", "sales-performance"),
+        "createdAt": 21,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    plan = run["plan"]
+    assert "roi" in plan and plan.index("kpis") < plan.index("roi")
+    assert "rules" not in plan  # no finding is made or changed on the way
+
+    report = ok(admin.get("/api/studio/reports/roi"))
+    assert report["title"] == "Promotion ROI"
+    actions = next(s for s in report["sections"] if s["id"] == "actions")["rows"]
+    rows = next(s for s in report["sections"] if s["id"] == "agreements")["rows"]
+    assert rows and sum(a["agreements"] for a in actions) == len(rows)
+    assert {r["action"] for r in rows} <= {
+        "Extend", "Fix execution", "Renegotiate", "Keep", "Not enough data",
+    }  # fmt: skip
+    assert all(r["why"] and r["retailer"] for r in rows)
+    stats = {s["label"]: s["value"] for s in report["stats"]}
+    assert stats["Fees paid"] > 0 and stats["Agreements measured"] <= len(rows)
+    detail = ok(admin.get(f"/api/studio/reports/roi/detail?key={rows[0]['agreement']}"))
+    assert "incremental" in detail["text"]
+    assert any(e["source"] == "agreements" for e in detail["rows"])
+    available = ok(admin.get("/api/studio/reports/available"))["reports"]
+    assert "roi" in {r["id"] for r in available}
 
 
 def test_a_saved_starter_flow_without_a_prerequisite_gets_it_and_runs(

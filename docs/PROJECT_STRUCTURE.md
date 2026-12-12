@@ -59,7 +59,7 @@ Gradient-2026/
 │
 ├── usecase/
 │   ├── run.py                   organisers' runner                                            exists
-│   └── usecase.yaml             the chain of 20 steps, settings, results: mapping        B17  exists (empty template)
+│   └── usecase.yaml             the chain of 21 steps, settings, results: mapping        B17  exists (empty template)
 │
 ├── research/
 │   ├── eval.py                  runs the chain, scores, writes the scorecard; we add     R1   exists (organisers' frame)

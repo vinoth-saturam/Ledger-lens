@@ -623,6 +623,7 @@ def ingest(
     outputs = result.outputs
     run.agreements = _dump(outputs.get("agreements")).get("agreements", [])
     run.forecast = _forecast_rows(outputs)
+    run.roi = _dump(outputs.get("roi")).get("estimates", [])
     records = (
         [r.model_dump(mode="json") for r in results.records.get("deductions", [])]
         if results

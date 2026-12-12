@@ -980,6 +980,192 @@ def forecast_detail(ctx: Context, key: str) -> Row | None:
     return None
 
 
+# --- promotion ROI --------------------------------------------------------------------
+
+ACTIONS = {
+    "extend": (
+        "Extend",
+        "Paid back well, ran in most stores, measured with confidence: propose extending it.",
+    ),
+    "fix_execution": (
+        "Fix execution",
+        "Too few stores ran it; the ones that did sold more. Raise it with the retailer "
+        "(and check the deductions) before paying for more months.",
+    ),
+    "renegotiate": (
+        "Renegotiate",
+        "The extra margin did not cover the fee: lower the fee or change the mechanic.",
+    ),
+    "keep": ("Keep", "Paid back, or too close to call: keep watching."),
+    "not_enough_data": (
+        "Not enough data",
+        "Too few weeks without a promotion to compare with.",
+    ),
+}
+NO_ROI = (
+    "The latest run did not include the promotion ROI step. Run the Sales performance "
+    "canvas (a test run is enough) to fill this report."
+)
+
+
+def _roi_rows(ctx: Context) -> list[Row] | None:
+    """The run's estimates, or None when the run did not take the ROI step."""
+    if ctx.run is None:
+        return []
+    if "roi" not in (ctx.run.progress or {}).get("plan", []):
+        return None
+    return list(ctx.run.roi or [])
+
+
+def roi(ctx: Context) -> Row:
+    found = _roi_rows(ctx)
+    if found is None:
+        return _run_report(ctx, empty=NO_ROI)
+    rank = {code: i for i, code in enumerate(ACTIONS)}
+    found.sort(
+        key=lambda e: (
+            rank.get(e["recommendation"], len(rank)),
+            -abs(e["incremental_margin"] - e["fee_paid"]),
+            e["agreement_id"],
+        )
+    )
+    measured = [e for e in found if e["recommendation"] != "not_enough_data"]
+    fees = sum((Decimal(str(e["fee_paid"])) for e in measured), ZERO)
+    margin = sum((Decimal(str(e["incremental_margin"])) for e in measured), ZERO)
+    groups: list[Row] = []
+    for code, (label, meaning) in ACTIONS.items():
+        items = [e for e in found if e["recommendation"] == code]
+        if items:
+            groups.append(
+                {
+                    "action": label,
+                    "agreements": len(items),
+                    "fees": sum(e["fee_paid"] for e in items),
+                    "incremental": sum(e["incremental_revenue"] for e in items),
+                    "missed": sum(e["missed_revenue"] for e in items),
+                    "meaning": meaning,
+                }
+            )
+    rows: list[Row] = [
+        {
+            "_key": e["agreement_id"],
+            "agreement": e["agreement_id"],
+            "retailer": ctx.retailer(e["retailer_id"]),
+            "mechanic": words(e["mechanic"]),
+            "months": e["months"],
+            "fees": e["fee_paid"],
+            "incremental": e["incremental_revenue"],
+            "lift": e["lift_pct"],
+            "roi": e["roi_pct"],
+            "confidence": e["confidence"].capitalize(),
+            "compliance": e["compliance_pct"],
+            "missed": e["missed_revenue"],
+            "action": ACTIONS.get(e["recommendation"], (words(e["recommendation"]),))[
+                0
+            ],
+            "why": e["why"],
+        }
+        for e in found
+    ]
+    used = (ctx.run.settings_used or {}) if ctx.run else {}
+    gross = used.get("roi", {}).get("gross_margin_pct", 100.0)
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Agreements measured", len(measured)),
+            stat("Fees paid", money(fees), "money"),
+            stat(
+                "Incremental revenue",
+                round(sum(e["incremental_revenue"] for e in measured), 2),
+                "money",
+            ),
+            stat("Return on fees", pct(margin - fees, fees), "pct"),
+            stat(
+                "Missed by poor execution",
+                round(sum(e["missed_revenue"] for e in found), 2),
+                "money",
+            ),
+        ],
+        sections=[
+            section(
+                "actions",
+                "What to do",
+                [
+                    col("action", "Action"),
+                    col("agreements", "Agreements", "int"),
+                    col("fees", "Fees paid", "money"),
+                    col("incremental", "Incremental revenue", "money"),
+                    col("missed", "Missed revenue", "money"),
+                    col("meaning", "Why"),
+                ],
+                groups,
+            ),
+            section(
+                "agreements",
+                "Every agreement, by action and money at stake",
+                [
+                    col("agreement", "Agreement"),
+                    col("retailer", "Retailer"),
+                    col("mechanic", "Mechanic"),
+                    col("months", "Months", "int"),
+                    col("fees", "Fees paid", "money"),
+                    col("incremental", "Incremental revenue", "money"),
+                    col("lift", "Lift", "pct"),
+                    col("roi", "Return on fee", "pct"),
+                    col("confidence", "Confidence"),
+                    col("compliance", "Stores that ran it", "pct"),
+                    col("missed", "Missed revenue", "money"),
+                    col("action", "Action"),
+                    col("why", "Why"),
+                ],
+                rows,
+                "Incremental revenue is what the promoted store-product pairs sold above "
+                "their own weeks with no promotion, adjusted for the market. Return on fee "
+                f"is at a gross margin of {gross:g}% "
+                "(100% is revenue terms). Open an agreement for its calculation and evidence.",
+            ),
+        ]
+        if rows
+        else [],
+        note="An estimate to plan with, not a finding: it never changes a deduction, an "
+        "amount or a filing.",
+        empty=""
+        if rows
+        else NO_RUN
+        if ctx.run is None
+        else "No agreements to measure.",
+    )
+
+
+def roi_detail(ctx: Context, key: str) -> Row | None:
+    for e in _roi_rows(ctx) or []:
+        if e["agreement_id"] != key:
+            continue
+        fee = Decimal(str(e["fee_paid"]))
+        gain = Decimal(str(e["incremental_margin"]))
+        calc = (
+            f"Revenue {inr(e['revenue'])} - baseline {inr(e['baseline_revenue'])} = "
+            f"incremental {inr(e['incremental_revenue'])} over {e['weeks_measured']} "
+            f"store-product weeks; at the gross margin, {inr(gain)} against fees of "
+            f"{inr(fee)} for {e['months']} month(s)."
+        )
+        return {
+            "title": f"{key}: {ACTIONS.get(e['recommendation'], (words(e['recommendation']),))[0]}",
+            "text": f"{e['why']} {calc} "
+            f"{e['coverage_pct']:g}% of its store-product pairs have a baseline.",
+            "columns": [
+                col("source", "Source"),
+                col("id", "Id"),
+                col("quote", "Quote"),
+            ],
+            "rows": [
+                {"source": x["source"], "id": x["id"], "quote": x.get("quote") or ""}
+                for x in e.get("evidence", [])
+            ],
+        }
+    return None
+
+
 # --- one door -------------------------------------------------------------------------
 
 Build = Callable[[Context], Row]
@@ -992,6 +1178,7 @@ REPORTS: dict[str, tuple[Build, Detail]] = {
     "agreements": (agreements, agreement_detail),
     "sales": (sales, sales_detail),
     "forecast": (forecast, forecast_detail),
+    "roi": (roi, roi_detail),
 }
 
 

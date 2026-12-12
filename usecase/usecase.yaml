@@ -108,6 +108,13 @@ steps:
     block: forecast_recovery
     inputs: {records: $cap.records, agreements: $agreements.agreements}
 
+  # 21. Did each promotion earn back its fee? Sales against each store-product pair's own quiet weeks,
+  #     adjusted for the market, set against the fees. Supporting evidence only: changes no finding,
+  #     amount or route; nothing reads its output but the Studio's Promotion ROI report.
+  - id: roi
+    block: estimate_promo_roi
+    inputs: {agreements: $agreements.agreements, tables: $kpis.tables}
+
 # What goes into results.json (make eval): record type -> a list output of a step.
 results:
   deductions: $cap.records

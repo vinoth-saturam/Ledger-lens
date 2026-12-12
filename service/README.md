@@ -18,7 +18,7 @@ The pipeline never needs the database, the warehouse or Neo4j: `make check`, `da
 |---|---|
 | A route makes the `Run` row: `/studio/test-run`, `/studio/live-run`, a Sandbox or Go-live move in `PUT /studio/spec`, or the schedule (`main._clock`) | `studio_api.py` |
 | One worker thread runs one run at a time | `runner.Runner` |
-| `usecase/usecase.yaml` (20 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast) gets the 3 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved). `make eval` and `make demo` never run those 3 | `runner._execute` |
+| `usecase/usecase.yaml` (21 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast, roi) gets the 3 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved). `make eval` and `make demo` never run those 3 | `runner._execute` |
 | The saved canvas then rewrites the step list: cards not reached from the trigger are dropped, connections become success, failure, completion or yes/no triggers | `canvas_flow.flow_steps` |
 | Settings are merged: the use case's overrides, then what the database gives the insight steps (areas, ontology, KPIs approved or rejected) | `insights.run_settings` |
 | `run_usecase()` runs; a live run is not a dry run and writes to `outbox/app/<dataset>/`, with the ledger staged as `dispute_history.csv` so nothing is filed twice | `runner._execute` |
@@ -59,7 +59,7 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 |---|---|
 | New use case, "Draft it" | The model in `.env` keeps the picked kind (or picks one) and writes its fields from the description (`draft.py`). It never writes the filing limit, guardrails or rollback. With no usable model, simple rules draft it and the screen says why. 20 drafts per user in 5 minutes; each call's cost is in `audit_log` |
 | New use case | CPG, Commercial finance; the Process Automation fields are proposed from the dataset (the filing limit comes from `meta.json`) |
-| Design | The 20 pipeline steps, the 3 insight cards after KPIs (semantic layer, KPI suggestions, approved KPIs) and the analyst queue. A step's properties are its block's settings; empty means the default. Connections are typed: a step connects after another only if the data it takes (its manifest's inputs) is produced there or earlier; other steps are greyed out with the reason. Each connection also fires on success (default), failure or completion, as in Azure Data Factory, or on yes / no after a block that answers a question (`check_condition`); the trigger's connections fire on success only. Blocks that work in any use case (`blocks/layers.yaml`, for example `notify_email`) are offered in the library. The saved canvas is what runs (`service/canvas_flow.py`): each card is a step, each connection says when a step follows another, and a card not reached from the trigger does not run. A smaller flow (a subject area's starter flow) can be tested, but only the full pipeline can go live; pipeline steps follow each other on success only, and an Email notify card replaces the Trigger's email setting. Only Process Automation is offered, as it is the only kind with blocks behind it |
+| Design | The 21 pipeline steps, the 3 insight cards after KPIs (semantic layer, KPI suggestions, approved KPIs) and the analyst queue. A step's properties are its block's settings; empty means the default. Connections are typed: a step connects after another only if the data it takes (its manifest's inputs) is produced there or earlier; other steps are greyed out with the reason. Each connection also fires on success (default), failure or completion, as in Azure Data Factory, or on yes / no after a block that answers a question (`check_condition`); the trigger's connections fire on success only. Blocks that work in any use case (`blocks/layers.yaml`, for example `notify_email`) are offered in the library. The saved canvas is what runs (`service/canvas_flow.py`): each card is a step, each connection says when a step follows another, and a card not reached from the trigger does not run. A smaller flow (a subject area's starter flow) can be tested, but only the full pipeline can go live; pipeline steps follow each other on success only, and an Email notify card replaces the Trigger's email setting. Only Process Automation is offered, as it is the only kind with blocks behind it |
 | Upload file card | Wired between the Trigger and Load the data, it makes the run read an uploaded Statement 3 dataset instead of the active one (`canvas_flow.upload_dataset_id`; only one such card may be connected). Admin only. Files go up with `POST /studio/upload`, `PUT /studio/upload/{id}/file`, `POST /studio/upload/{id}/finish`; `upload_data.check` requires every CSV of `load_tables` with its columns, `meta.json` (statement 3, seed, `as_of_date`, `params.auto_file_limit_inr`), and at least 120 agreement originals `A001…` with no gaps, plus amendments numbered from 1. The folder is registered as dataset `import_<id>` |
 | Test run | A dry run on the active dataset; each card shows its real time. Refused if a pipeline step is off or missing |
 | Report, Overview | Figures from the latest run, by week, month or quarter (complete periods only); held cases to decide |
@@ -89,7 +89,7 @@ One use case and one pipeline. A subject area is a view of it: its tables, its s
 | | Recovery forecast | Recovery forecast, Analyst queue |
 | Key account management (key account manager) | Promotion agreements | Agreement register |
 | | Store execution | Store compliance |
-| | Sales performance | Promotion sales lift |
+| | Sales performance | Promotion ROI, Promotion sales lift |
 
 ### Business and subject areas people add
 
@@ -121,6 +121,7 @@ The Blocks tab lists, for each subject area, the steps that are its own and, in 
 | Agreement register | `consolidate_amendments`' output of the latest run | Each term, the file that set it and the line |
 | Store compliance | `kpi.agreement_month_compliance`, `kpi.store_month_compliance` | Each store, its visit ids and any rep note that overrode a tick |
 | Promotion sales lift | `kpi.promo_sales_lift` (supporting evidence only) | Week by week |
+| Promotion ROI | `estimate_promo_roi`'s estimates, kept on the run (`runs.roi`; supporting evidence only) | The calculation, and the agreement files and visits it cites |
 
 `reports.py` only counts, adds up and lays out what the blocks produced. Every table exports to CSV; text that a spreadsheet would run as a formula is escaped. Any signed-in role can read the reports.
 

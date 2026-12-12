@@ -68,7 +68,7 @@ COLUMNS = (
     ("load", "parse", "extract", "agreements", "graph", "notes", "kpis"),
     ("match", "refs", "rules", "agent", "final", "verify", "selfcheck"),
     ("route",),
-    ("cap", "file", "rollback", "outcomes", "forecast"),
+    ("cap", "file", "rollback", "outcomes", "forecast", "roi"),
     catalog.INSIGHT_IDS,
 )
 AREA_ID = "commercial-finance"
@@ -91,9 +91,10 @@ REPORT_TITLES = {
     "agreements": "Agreement register",
     "sales": "Promotion sales lift",
     "forecast": "Recovery forecast",
+    "roi": "Promotion ROI",
 }
 # Steps a canvas may leave out: nothing downstream reads them, so a run needs no card for them
-OPTIONAL_STEPS = ("forecast",)
+OPTIONAL_STEPS = ("forecast", "roi")
 APPROVER = "Deductions analyst"
 
 
@@ -501,9 +502,9 @@ def business_areas(
                 subject(
                     "sales-performance", "Sales performance",
                     ("sales_weekly", "products", "stores"),
-                    ("sales_lift",),
-                    ("kpis",),
-                    ("sales",),
+                    ("sales_lift", "promo_roi", "missed_promo_revenue"),
+                    ("kpis", "roi"),
+                    ("roi", "sales"),
                 ),
             ],
         },
@@ -680,8 +681,11 @@ def studio_catalog(
     )  # fmt: skip
     placed = {n["id"] for n in nodes}
     order = [s.id for s in spec.steps if s.block and s.id in placed]
-    chain = ["trigger", *order]
+    # Optional steps branch off the last required one rather than following each other, so a
+    # canvas without one of them (saved before it existed) never cuts another off the flow
+    chain = ["trigger", *[s for s in order if s not in OPTIONAL_STEPS]]
     edges = [{"from": a, "to": b} for a, b in zip(chain, chain[1:], strict=False)]
+    edges += [{"from": chain[-1], "to": s} for s in order if s in OPTIONAL_STEPS]
     edges.append({"from": "route", "to": "queue"})
     # The insight steps branch off the KPI step: the semantic layer, then the proposals, then the
     # KPIs a person approved. They are not part of the filing path.

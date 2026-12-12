@@ -95,6 +95,11 @@ run_kpis:
     block: forecast_recovery
     definition: One row for each case held for the analyst, with the amount likely to be recovered, the range it could fall in, how sure the rules are and the most likely reason.
     used_for: the Recovery forecast report; a planning estimate that never decides a finding or a filing
+  promo_roi:
+    table: kpi.promo_roi
+    block: estimate_promo_roi
+    definition: One row per agreement - revenue of the promoted products in its stores while it ran, the baseline those store-product pairs sell with no promotion (adjusted for the market), the incremental revenue, the fees paid for the same months, the return on fee, how sure that is, the revenue missed in stores that did not run it, and a recommendation.
+    used_for: the Promotion ROI report; supporting evidence only, it never decides a finding or a filing
   approved_kpis:
     table: kpi.approved_kpis
     block: compute_approved_kpis
@@ -147,3 +152,13 @@ area_kpis:
     unit: percent
     definition: Average weekly units while the promotion ran, against the average week before it started. Supporting evidence only.
     source: kpi.promo_sales_lift
+  promo_roi:
+    name: Return on promotion fees
+    unit: percent
+    definition: Incremental revenue at the brand's gross margin, less the fees paid, over the fees paid, across agreements with a baseline. Incremental revenue is what the promoted store-product pairs sold above their own market-adjusted baseline. Supporting evidence only.
+    source: kpi.promo_roi (estimate_promo_roi)
+  missed_promo_revenue:
+    name: Revenue missed by poor execution
+    unit: INR
+    definition: Revenue the promotion would have added in visited store-months that did not comply, at the lift the complying stores of the same agreement achieved.
+    source: kpi.promo_roi (estimate_promo_roi)

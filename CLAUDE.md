@@ -30,7 +30,7 @@ This folder is the git repository (`origin`: github.com/vinoth-saturam/Ledger-le
 | For | Read |
 |---|---|
 | Product, the 17 blocks, techniques, tasks in dependency order | `docs/BUILD_PLAN.md` |
-| Shared data shapes, value lists, store tables, how the 20 steps connect | `docs/INTERFACES.md` |
+| Shared data shapes, value lists, store tables, how the 21 steps connect | `docs/INTERFACES.md` |
 | The data layout, issued by the organisers (version 1, binding as written) | `data/SCHEMA.md` |
 | Every statement rule → block, task and check | `docs/STATEMENT_ALIGNMENT.md` |
 | Every handbook requirement → task and status | `docs/HANDBOOK_ALIGNMENT.md` |

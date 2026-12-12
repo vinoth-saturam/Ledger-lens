@@ -1,6 +1,6 @@
 # Interfaces: the shared data shapes (Statement 3, ShelfGuard)
 
-**Version 3, draft.** Task P2 in `docs/BUILD_PLAN.md`. Every block owner approves the pull request that changes this file. Value formats come from `data/SCHEMA.md` version 1 (the organisers' file); section 8 lists what blocks must take from it. Version 3 changes no model, field name or value list: it changes what blocks 2 to 4 read, the examples and section 8.
+**Version 4, draft.** Task P2 in `docs/BUILD_PLAN.md`. Every block owner approves the pull request that changes this file. Value formats come from `data/SCHEMA.md` version 1 (the organisers' file); section 8 lists what blocks must take from it. Version 3 changes no model, field name or value list: it changes what blocks 2 to 4 read, the examples and section 8. Version 4 adds step 21, `estimate_promo_roi` (`roi`), to section 5: a new step at the end that no other step reads, so no existing model or field changes.
 
 Blocks never import each other, so each block declares its own pydantic models. The runner links blocks by **field name**: it takes one step's output with `model_dump()` and validates it into the next block's `input_model` (`$step.field` in `usecase.yaml`). A renamed field fails at run time, not at review. So the names, types and values below are binding. Copy the models from section 3 into each block that uses them; do not import them.
 
@@ -338,6 +338,7 @@ Output fields of one step become input fields of the next; names are exact. `use
 | 16 | `record_dispute_rollback` (`rollback`) | none | `filed` | `rollback: list[RollbackRow]` | outbox only |
 | 17 | `record_dispute_outcomes` (`outcomes`) | `meta` | `records`, `filed` | `ledger: list[LedgerRow]`, `summary: str` (the runner prints the last step's `summary` at the end of `make demo`) | `kpi.dispute_ledger`; ledger file in the outbox |
 | 18 | `forecast_recovery` (`forecast`) | `clean.deductions`, `kpi.agreement_month_compliance` | `records: $cap.records`, `agreements` | `forecasts: list[Forecast]` (held cases only: likely amount, range, confidence, likely reason, why, next step), `held`, `likely_total`, `expected_total` | none |
+| 21 | `estimate_promo_roi` (`roi`) | `clean.sales_weekly`, `kpi.store_month_compliance` | `agreements`, `tables: $kpis.tables` (only to run after `kpis`) | `estimates: list[RoiEstimate]` (one per agreement: revenue, baseline, incremental revenue, fee paid, return on fee, confidence, compliance, missed revenue, recommendation, why, evidence), `fee_total`, `incremental_revenue_total`, `missed_revenue_total`, `recommendations` | `kpi.promo_roi`, `kpi.promo_roi_scope` |
 
 Notes on the wiring:
 
@@ -353,6 +354,7 @@ Notes on the wiring:
 - `route_by_limits` sets `auto_filed` only when `finding` is `invalid` or `partial`, `disputable_amount <= limit`, `exception` is empty and `decided_by != "fallback"`. A `valid` record is never `auto_filed`: it is `none`, or `analyst` if it carries an exception.
 - `cap_filings_per_run` is off (`cap: null`) in `make eval` and `make demo`.
 - `usecase.yaml` results: `deductions: $cap.records`.
+- `estimate_promo_roi` is supporting evidence only, like sales lift: nothing reads its output but the Studio's Promotion ROI report, and it never changes a finding, amount or route. `make eval` runs it; it adds about a second.
 
 ## 6. Example objects
 

@@ -150,6 +150,14 @@ STEPS: list[dict[str, Any]] = [
             "agreements": "$agreements.agreements",
         },
     },
+    {
+        "id": "roi",
+        "block": "estimate_promo_roi",
+        "inputs": {
+            "agreements": "$agreements.agreements",
+            "tables": "$kpis.tables",
+        },
+    },
 ]
 
 

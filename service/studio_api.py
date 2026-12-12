@@ -337,6 +337,7 @@ def available_reports(
         "agreements": "agreements",
         "sales": "kpis",
         "forecast": "forecast",
+        "roi": "roi",
     }
     plan = set((run.progress or {}).get("plan", []))
     available = []

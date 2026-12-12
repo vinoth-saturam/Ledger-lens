@@ -20,6 +20,8 @@ area:
     - record_dispute_outcomes
     - record_dispute_rollback
     - forecast_recovery
+  key-account-management:
+    - estimate_promo_roi
 subject:
   promotion-deductions:
     - load_tables

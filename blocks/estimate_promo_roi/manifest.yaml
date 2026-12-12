@@ -1,0 +1,94 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: estimate_promo_roi
+version: 1.0.0
+description: >-
+  Estimates whether each trade promotion earned back its fee. For every agreement it compares
+  what its stores sold of the promoted products while it ran with what the same store-product
+  pairs sell when no promotion covers them (their own baseline), scaled each week by a market
+  index from the pairs that were not on promotion, so a season or a market-wide rise is not
+  credited to the promotion. The extra revenue at the brand's gross margin is set against the
+  fees for the same months. Each agreement gets its return on fee with a confidence (high,
+  medium, low) from the weekly variation of its baselines, the revenue missed in visited stores
+  that did not run the promotion, and one recommendation - extend, keep, renegotiate,
+  fix_execution or not_enough_data - with a one-line reason and cited evidence (the agreement
+  files that set the fee and dates, and visits to stores that did not comply). It changes no
+  finding, amount or route, calls no model, and works every amount out with Decimal.
+use_when:
+  - A brand pays retailers for promotions and wants to know which ones paid back, which to extend and which to renegotiate.
+  - Weekly sales by store and product exist both during and outside the promotions.
+  - The answer must be explainable from the data and cite the agreement behind each figure.
+not_for:
+  - Deciding a deduction's finding or disputable amount; sales lift is supporting evidence only.
+  - Promotions whose stores sell the products only while promoted; there is no baseline (they come out not_enough_data).
+  - Profit ROI without a margin; at the default of 100% it is a return on fee in revenue terms.
+inputs:
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms; reads id, retailer, mechanic, dates, stores, products, monthly fee and the file that set each term.
+  - name: tables
+    type: dict[str, int]
+    description: The KPI tables already built in this run, with row counts. Used to run this step after the compliance step, whose kpi.store_month_compliance it reads.
+outputs:
+  - name: estimates
+    type: list[RoiEstimate]
+    description: One per agreement - revenue, baseline, incremental revenue and units, lift, fee paid, return on fee, confidence, compliance, missed revenue, recommendation, why and evidence.
+  - name: fee_total
+    type: float
+    description: Fees for the months measured, all agreements, in INR.
+  - name: incremental_revenue_total
+    type: float
+    description: Incremental revenue over the baselines, all agreements, in INR.
+  - name: missed_revenue_total
+    type: float
+    description: Revenue missed in visited store-months that did not run the promotion, all agreements, in INR.
+  - name: recommendations
+    type: dict[str, int]
+    description: How many agreements got each recommendation.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.sales_weekly
+  - kpi.store_month_compliance
+writes:
+  - kpi.promo_roi
+  - kpi.promo_roi_scope
+needs_approval: false
+settings:
+  gross_margin_pct:
+    default: 100.0
+    description: Share of incremental revenue the brand keeps. 100 gives a return on fee in revenue terms; set the brand's gross margin for a profit view.
+  min_baseline_weeks:
+    default: 4
+    description: A store-product pair needs at least this many weeks with no promotion to have a baseline; pairs with fewer are left out.
+  min_coverage_pct:
+    default: 50.0
+    description: Below this share of an agreement's store-product pairs with a baseline, the recommendation is not_enough_data.
+  adjust_for_market:
+    default: true
+    description: Scale each week's baseline by what pairs with no promotion sold that week, so a season or market-wide change is not credited to the promotion.
+  min_market_pairs:
+    default: 20
+    description: A week's market index is used only when at least this many pairs had no promotion that week; otherwise the baseline is not scaled.
+  market_passes:
+    default: 4
+    description: How many times the pair levels and week indexes are re-estimated in turn. One pass leaves a bias when the quiet pairs differ from week to week; each pass shrinks it.
+  extend_min_roi_pct:
+    default: 50.0
+    description: Return on fee at or above which a well-run, confidently measured promotion is proposed for extension.
+  execution_min_pct:
+    default: 80.0
+    description: Below this share of visited store-months that complied, and with revenue missed, the recommendation is fix_execution.
+  confident_z:
+    default: 2.0
+    description: How many standard errors the net return must be from zero for high confidence.
+  likely_z:
+    default: 1.0
+    description: How many standard errors for medium confidence; below it, low.
+  max_evidence:
+    default: 5
+    description: At most this many citations per agreement.
+use_case_types:
+  - analytics_automation
+  - decision_intelligence
+  - process_automation

@@ -412,6 +412,20 @@ export const GUIDES: Doc[] = [
     tags: "forecast recovery likely recover held cases expected",
     text: "The recovery forecast estimates what each held case is likely to recover and why, so the team can start with the ones worth most. It changes no finding or route.",
   }),
+  g({
+    id: "rule-promo-roi",
+    title: "Promotion ROI",
+    pages: ["report"],
+    tags: "roi return on fee promotion paid back incremental revenue baseline extend renegotiate fix execution missed revenue margin",
+    text: "Promotion ROI says whether each promotion earned back its fee. It compares what the promoted products sold in the agreement's stores with what the same store-product pairs sell when no promotion covers them, adjusted for the market, and sets that extra revenue against the fees for the same months. It changes no finding, amount or filing.",
+    points: [
+      "Extend: paid back well, ran in most stores, measured with confidence.",
+      "Fix execution: too few visited stores ran it; the report shows the revenue missed where it did not run.",
+      "Renegotiate: the extra margin did not cover the fee. Keep: paid back, or too close to call. Not enough data: too few weeks without a promotion to compare with.",
+      "The return is in revenue terms unless the step's gross margin setting is changed.",
+    ],
+    follow: ["Which promotions should we extend?"],
+  }),
 
   /* ---- Reports ---- */
   g({
