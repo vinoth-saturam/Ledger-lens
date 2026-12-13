@@ -1327,6 +1327,11 @@ def test_a_canvas_without_the_optional_steps_still_gives_findings_and_figures(
     assert not set(studio.OPTIONAL_STEPS) & set(run["plan"])
     report = activity(admin)["report"]
     assert report["periods"]["week"]["labels"], "no figures: the run kept no findings"
+    # The Overview's cards are the KPIs the service measured, named with the series, so they do not
+    # depend on which Subject Area the library lists first
+    for period in report["periods"].values():
+        assert period["kpis"] == list(studio.KPIS)
+        assert len(period["series"]) == len(period["compare"]) == len(studio.KPIS)
     assert report["decisions"] or report["waiting"] is not None
 
     # Without a required step it is a smaller flow

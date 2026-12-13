@@ -1251,6 +1251,8 @@ def _periods(
         latest = ordered[-1][1]
         earlier = ordered[-2][1] if len(ordered) > 1 else []
         out[period] = {
+            # The names the series are in, so the screen never has to guess which KPI is which
+            "kpis": list(KPIS),
             "labels": [ordered[i][0] for i in shown],
             "series": [[values[i][k] for i in shown] for k in range(len(KPIS))],
             "compare": [

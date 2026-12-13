@@ -3,6 +3,7 @@
  * summary), the cases waiting for a person, and its sandbox and live runs. The figures come from the service
  * (src/lib/backend.ts); this file shapes them for the screens.
  */
+import { kpis as catalogKpis } from "@/data/studio-mock";
 import { allSubjectAreas, areaOf } from "@/data/taxonomy";
 import { activity, api, type ServerDecision, type ServerSlotRun } from "@/lib/backend";
 import { runOrder, defOf, type FlowNode, type Graph } from "@/lib/flow";
@@ -129,15 +130,18 @@ export function reportOf(spec: Spec, graph: Graph, period: Period): Report {
   const subjects = (area?.subjectAreas ?? []).filter((s) => spec.subjects.includes(s.id));
   const server = activity().report;
   const data = server.periods[period];
-  const names = allSubjectAreas[0]?.kpis ?? [];
+  // The cards are the KPIs the service measured, in the order of its series: not the first Subject Area's list, which
+  // is whichever area the library happens to put first
+  const names = data?.kpis ?? catalogKpis.map((k) => k.title);
   const asked = kpisOf(spec);
+  const owner = (name: string) => allSubjectAreas.find((s) => s.kpis.includes(name))?.name ?? null;
 
   const kpis: KpiFigure[] = data
     ? names.map((name, i) => {
         const series = data.series[i];
         const compare = data.compare[i];
         const unit = unitOf(name);
-        const base = asked.find((k) => k.name === name) ?? { name, id: name.toLowerCase().replace(/ /g, "_"), from: allSubjectAreas[0].name, asked: false };
+        const base = asked.find((k) => k.name === name) ?? { name, id: name.toLowerCase().replace(/ /g, "_"), from: owner(name), asked: false };
         const now = series[series.length - 1];
         return { ...base, unit, value: fmtValue(now, unit, name), ...changeOf(now, compare[compare.length - 1], name), lowerIsBetter: lowerIsBetter(name), series, compare, labels: data.labels };
       })
