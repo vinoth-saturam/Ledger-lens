@@ -356,7 +356,7 @@ export function SubjectDetails({ area, areaName, covered, action, onClose }: {
       {area.custom && <p className="muted small subject-details__hint">This Subject Area has its own editable canvas. Use the blocks on the left or start from another area’s canvas.</p>}
       <section className="details__group" aria-label="KPIs">
         <h4 className="details__label">KPIs</h4>
-        {area.kpis.length ? <ul className="details__list">
+        {area.insights === false ? <p className="muted small details__empty">The statement's own use case: its report shows what the run decided and the checks behind the pass test. Business KPIs are in the other Subject Areas.</p> : area.kpis.length ? <ul className="details__list">
           {area.kpis.map((k) => {
             const asked = covers({ ...area, kpis: [k] }, covered).length > 0;
             return (
@@ -793,7 +793,7 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
                           <TableItem key={t} table={t} />
                         ))}
                       </div>
-                      <p className="muted small">{`KPIs: ${s.kpis.join(" · ")}`}</p>
+                      {s.kpis.length > 0 && <p className="muted small">{`KPIs: ${s.kpis.join(" · ")}`}</p>}
                       {s.reports && (
                         <div className="palette-group__reports">
                           {s.reports.map((r) => (

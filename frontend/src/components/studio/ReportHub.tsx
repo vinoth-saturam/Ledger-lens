@@ -7,7 +7,9 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { businessAreas } from "@/data/taxonomy";
 import { activity, api, onActivity } from "@/lib/backend";
 import { showReport, useReportSection } from "@/lib/reportSection";
+import { EmptyState } from "@/components/ui/empty-state";
 import { ClientReport } from "./ClientReport";
+import { CenterLoading } from "./Loading";
 import { SubjectReport, type ReportSubject } from "./SubjectReport";
 
 export function ReportHub({ useCase, area, subjects, overview }: { useCase: number | undefined; area: string; subjects: string[]; overview: ReactNode }) {
@@ -79,7 +81,11 @@ export function ReportHub({ useCase, area, subjects, overview }: { useCase: numb
       {!open ? (
         <p className="muted small">Pick a Subject Area on the canvas to see its reports.</p>
       ) : overviewless && open.id === home && !homeReport ? (
-        <p className="muted small">{asking ? "Loading the reports…" : "Nothing has run yet. Start a test run, then open this report."}</p>
+        asking ? (
+          <CenterLoading label="Loading the reports…" hint="Getting the latest run" />
+        ) : (
+          <EmptyState bare tall title="Nothing has run yet" text="Start a test run, then open this report." />
+        )
       ) : open.id === home ? (
         homeReport ? <ClientReport id={homeReport.id} title={homeReport.title} useCase={useCase} /> : open.id === "promotion-deductions" ? overview : subjectOverview
       ) : (
