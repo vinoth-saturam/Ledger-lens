@@ -83,8 +83,8 @@ Shape `act`. The closest template is `document_to_record`; ours reads rows and d
 
 | Platform rule | How we follow it |
 |---|---|
-| `<verb>_<object>` names, globally unique | All 17 block names checked against the platform's executors: none exists. `track_outcomes` **does** exist there (`executors/recommend.py`), so ours is `record_dispute_outcomes` |
-| An executor never calls a model | Every model call is in its own `model` or `agent` block: `extract_agreement_terms`, `read_deduction_references`, `review_unclear_cases`. The other 14 blocks have no model |
+| `<verb>_<object>` names, globally unique | All 29 block names checked against the platform's executors: none exists. `track_outcomes` **does** exist there (`executors/recommend.py`), so ours is `record_dispute_outcomes` |
+| An executor never calls a model | Every model call is in its own `model` or `agent` block: `extract_agreement_terms`, `read_deduction_references`, `review_unclear_cases`. Three more call the model for app-only or headline text (`build_semantic_layer`, `propose_kpis`, `rank_revenue_opportunities`) and change no finding; the other 23 blocks have no model |
 | Anything that permits or blocks is deterministic | Rules, evidence check, limit, cap: all code. The agent only proposes corrected inputs |
 | Below threshold is an exception, never a guess | `match_deductions` returns `unclear` with the closest candidates |
 | Guards hold, the run goes on | Every failing case becomes an exception with a closed reason; the other cases continue |
@@ -118,8 +118,7 @@ blocks/
   file_disputes/              block.py  manifest.yaml  test_block.py  pack_template.md
   record_dispute_rollback/    block.py  manifest.yaml  test_block.py
   record_dispute_outcomes/    block.py  manifest.yaml  test_block.py
-graph/        ontology.yaml (retailer, store, cluster, product, agreement and their relations)
-              kpis.yaml (compliance_rate, store_complies, promo_sales_lift, recovered_inr)
+graph/        ontology.yaml (retailer, store, cluster, product, agreement and their relations, and the KPI definitions: report_kpis, run_kpis, area_kpis)
 usecase/      usecase.yaml (the chain, settings, results: mapping)
 data/         generate.py  SCHEMA.md  gen/  templates/
 research/     eval.py  scorecard.md  decision_note.md  testset/  attacks/  experiments/

@@ -1,6 +1,6 @@
 # CLAUDE.md: Ledger-lens (ShelfGuard), Gradient 2026, Statement 3
 
-Gradient 2026 hackathon (Sat 5 – Fri 11 Dec 2026). Our team builds **Statement 3, CPG: dispute promotion deductions that were not earned** ("ShelfGuard") as tested blocks on the ROIzor block contract.
+Gradient 2026 hackathon (Sat 5 Dec 2026 to the hand-in cut-off, **Tue 15 Dec 2026, 11:59 PM**; the handbook's 11 Dec date was moved). Our team builds **Statement 3, CPG: dispute promotion deductions that were not earned** ("ShelfGuard") as tested blocks on the ROIzor block contract.
 
 **Use case type: Process Automation.** Limits and an analyst (exception) queue; **no approval step**. Users: the deductions analyst in commercial finance and the key account manager.
 
@@ -29,7 +29,7 @@ This folder is the git repository (`origin`: github.com/vinoth-saturam/Ledger-le
 
 | For | Read |
 |---|---|
-| Product, the 17 blocks, techniques, tasks in dependency order | `docs/BUILD_PLAN.md` |
+| Product, the blocks (17 built for the findings, 12 more for insight and flow steps), techniques, tasks in dependency order | `docs/BUILD_PLAN.md` |
 | Shared data shapes, value lists, store tables, how the 25 steps connect | `docs/INTERFACES.md` |
 | The data layout, issued by the organisers (version 1, binding as written) | `data/SCHEMA.md` |
 | Every statement rule → block, task and check | `docs/STATEMENT_ALIGNMENT.md` |
@@ -99,7 +99,7 @@ These decide the pass test. Full wording is in the statement.
 - Claude does not commit, push, merge or tag: give the user the exact commands.
 - No Claude attribution, co-author lines or mentions in commits, pushes or PR text.
 - Branches with `git checkout -b <name>` from an up-to-date `main`; `git checkout main` to switch back (not `git switch`).
-- `make check` must pass on `main`. Final hand-in is the tag `final`.
+- `make check` must pass on `main`. Final hand-in is the tag `final`, pushed by **Tue 15 Dec 2026, 11:59 PM**; nothing changes after it.
 
 ## Style
 

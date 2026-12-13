@@ -10,9 +10,9 @@ Retailers short-pay invoices and cite promotion fees: end-cap displays, shelf pl
 | Automatic filing | Only if the finding is invalid or partial and the disputable amount is at most **₹2,00,000** |
 | Users | Deductions analyst (commercial finance), key account manager |
 | Built as | Tested blocks on the ROIzor block contract (`contract/`) |
-| Hand-in | Tag `final` |
+| Hand-in | Tag `final`, by **Tue 15 Dec 2026, 11:59 PM** |
 
-**Status:** the generator, the 17 blocks and the evaluation are built and run offline. Results are in `research/scorecard.md`, the research decision in `research/decision_note.md`.
+**Status:** the generator, the 29 blocks (24 in the `make eval` chain, 3 insight-only, 2 flow helpers) and the evaluation are built and run offline. Results are in `research/scorecard.md`, the research decision in `research/decision_note.md`.
 
 ## Quick start
 

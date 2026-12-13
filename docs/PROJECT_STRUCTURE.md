@@ -1,6 +1,6 @@
 # Project structure: what goes where
 
-The target layout of the repo for Statement 3 (ShelfGuard). The architecture it serves is the six-stage flow in the README (§How it works) and the Flow Map artifact. Every planned folder and file, the task that creates it (`docs/BUILD_PLAN.md` §11), and its status today. Block names, kinds and wiring come from `docs/BUILD_PLAN.md` §3 and `docs/INTERFACES.md` §5; the ROIzor mapping is in `docs/ROIZOR_ALIGNMENT.md`.
+The target layout of the repo for Statement 3 (ShelfGuard). The architecture it serves is the six-stage flow in the README (§How it works) and the Flow Map artifact. Every folder and file, the task that created it (`docs/BUILD_PLAN.md` §11), and its status on 13 Dec 2026. Block names, kinds and wiring come from `docs/BUILD_PLAN.md` §3 and `docs/INTERFACES.md` §5; the ROIzor mapping is in `docs/ROIZOR_ALIGNMENT.md`.
 
 **Status:** `exists` = in the repo now · `stub` = folder with a README saying what goes there · `planned` = created by the task named.
 
@@ -46,32 +46,32 @@ Gradient-2026/
 │   │   └── references.json      reference_text words                                     D4   exists
 │   └── out/                     generated data, git-ignored                                   created by make data
 │
-├── blocks/                      17 blocks, one folder each (section 2)                  B1–B16, A3
-│   └── README.md                how to write a block; the planned list                        exists
+├── blocks/                      29 blocks, one folder each (section 2)                  B1–B16, A3, Y1–Y12
+│   ├── layers.yaml              which layer each block belongs to, for the Studio library      exists
+│   └── README.md                how to write a block; the list                                exists
 │
 ├── graph/
 │   ├── README.md                                                                               exists
-│   ├── ontology.yaml            entities and relations: retailer, store, cluster,        B5   planned
-│   │                            product, agreement
-│   └── kpis.yaml                KPI catalogue: compliance_rate, store_complies,          B7   planned
-│                                promo_sales_lift, recovered_inr (name, formula, grain,
-│                                source tables, owner)
+│   └── ontology.yaml            entities and relations (retailer, store, cluster,        B5   exists
+│                                product, agreement) and the KPI definitions (name,
+│                                formula, grain, source tables); tests keep it in step
+│                                with what the blocks compute. No separate kpis.yaml
 │
 ├── usecase/
 │   ├── run.py                   organisers' runner                                            exists
-│   └── usecase.yaml             the chain of 25 steps, settings, results: mapping        B17  exists (empty template)
+│   └── usecase.yaml             the chain of 25 steps, settings, results: mapping        B17  exists
 │
 ├── research/
 │   ├── eval.py                  runs the chain, scores, writes the scorecard; we add     R1   exists (organisers' frame)
 │   │                            the pass-test lines, per-tag table, ID_FIELDS
-│   ├── scorecard.md             written by make eval                                     R1   planned
-│   ├── results.json             written by make eval                                     R1   planned
-│   ├── decision_note.md         question, methods, numbers, decision, what failed        R5   exists (template)
+│   ├── scorecard.md             written by make eval                                     R1   exists
+│   ├── results.json             written by make eval (git-ignored)                       R1   exists
+│   ├── decision_note.md         question, methods, numbers, decision, what failed        R5   exists
 │   ├── hand_labels.py           picks the 100 deductions and compares labels with the key D8  exists
-│   ├── hand_labels.csv          the 100 hand labels and the generator's labels           D8   planned
+│   ├── hand_labels.csv          the 100 hand labels and the generator's labels           D8   exists
 │   ├── testset/                 small fixed hard cases for block tests (optional)             exists (README)
-│   ├── attacks/                 injection attack set (T1) and unsafe tool calls (T2)     T1, T2 stub
-│   └── experiments/             matching/ injection/ permissions/ context/ tracing/      R2, T1–T5 stub
+│   ├── attacks/                 injection attack set (T1) and unsafe tool calls (T2)     T1, T2 exists
+│   └── experiments/             matching/ injection/ permissions/ context/ tracing/      R2, T1–T5 exists
 │                                search/ : one per comparison, each writes a table
 │
 ├── demo/                        command-line demo notes                                  W3
@@ -92,11 +92,11 @@ Gradient-2026/
 └── notes/                       personal notes, git-ignored                                   optional, per person
 ```
 
-## 2. The 17 block folders
+## 2. The 29 block folders
 
 Every folder under `blocks/` is checked by the contract test (`find_block_dirs` in `contract/manifest.py`): it must hold a working `block.py`, `manifest.yaml` and `test_block.py`. So a block folder is created **by its owner when the task starts**, by copying a sample block from `examples/sample_reviews/blocks/` and renaming it. An empty placeholder folder would fail `make check`.
 
-Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras listed.
+Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras listed. Rows 1 to 17 are the blocks the statement's six stages need. Rows 18 to 24 run after the findings and change none of them (the Studio's report steps). Rows 25 to 27 are app-only insight steps (`usecase/insights.yaml`), and rows 28 and 29 are flow helpers the Studio canvas uses. `make eval` and `make demo` run 24 different blocks in 25 steps (`apply_finding_rules` runs twice).
 
 | # | Folder `blocks/<name>/` | Statement stage | ROIzor kind | Extra files | Task | Lane |
 |---|---|---|---|---|---|---|
@@ -117,6 +117,18 @@ Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras 
 | 15 | `file_disputes` | 5 File | executor | `pack_template.md` | B14 | PIPE |
 | 16 | `record_dispute_rollback` | 5 File | executor | none | B15 | PIPE |
 | 17 | `record_dispute_outcomes` | 6 Track outcomes | executor | none | B16 | PIPE |
+| 18 | `self_check_findings` | 4 Check the proof (second opinion before filing) | branch | none | Y1 | PROOF |
+| 19 | `forecast_recovery` | 6 Track outcomes (what held cases may recover) | executor | none | Y2 | PIPE |
+| 20 | `estimate_promo_roi` | report: did the promotion earn its fee | executor | none | Y3 | REPORT |
+| 21 | `detect_deduction_anomalies` | report: retailers whose deductions turned unusual | executor | none | Y4 | REPORT |
+| 22 | `plan_store_visits` | report: which stores to visit next month | executor | none | Y5 | REPORT |
+| 23 | `score_recovery` | report: win rate and worth of open disputes | executor | none | Y6 | REPORT |
+| 24 | `rank_revenue_opportunities` | report: one ranked list of what is worth acting on | model (headline only) | `prompt.md` | Y7 | REPORT |
+| 25 | `build_semantic_layer` | app only: vocabulary over the clean and KPI tables | model | `prompt.md`, `sqlguard.py` | Y8 | APP |
+| 26 | `propose_kpis` | app only: KPIs worth tracking, for a person to approve | model | `prompt.md`, `sqlguard.py` | Y9 | APP |
+| 27 | `compute_approved_kpis` | app only: computes only the KPIs a person approved | executor | `sqlguard.py` | Y10 | APP |
+| 28 | `check_condition` | flow helper: yes or no on a number or a list, so a flow can branch | branch | none | Y11 | APP |
+| 29 | `notify_email` | flow helper: writes an .eml to the outbox, never sends | executor | none | Y12 | APP |
 
 `prompt.md` follows ROIzor's 8-section skill shape (header, identity, inputs, phases, rules, output, worked example, refusal and uncertainty).
 
