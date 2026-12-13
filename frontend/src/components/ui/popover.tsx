@@ -76,16 +76,25 @@ export function Popover({
     showLayer(el);
     const update = () => {
       const a = anchorEl();
-      if (a) place(el, a.getBoundingClientRect(), side, align, offset);
+      if (!a) return;
+      // Placing clears the card's max height before measuring, which would throw its own scroll back to the top
+      const scrolled = el.scrollTop;
+      place(el, a.getBoundingClientRect(), side, align, offset);
+      el.scrollTop = scrolled;
+    };
+    // The card scrolling inside itself moves nothing: only a scroll elsewhere (the page, the canvas) moves the anchor
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && el.contains(e.target)) return;
+      update();
     };
     update();
     window.addEventListener("resize", update);
-    window.addEventListener("scroll", update, true);
+    window.addEventListener("scroll", onScroll, true);
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     ro?.observe(el);
     return () => {
       window.removeEventListener("resize", update);
-      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("scroll", onScroll, true);
       ro?.disconnect();
       hideLayer(el);
     };

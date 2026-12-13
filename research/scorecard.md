@@ -1,10 +1,10 @@
 # Scorecard
 
 - Data: `data/out`
-- Generated: 2026-12-11 21:36 UTC
-- Run: ok, 20 steps
+- Generated: 2026-12-12 20:29 UTC
+- Run: ok, 25 steps
 - Statement 3, seed 42; results statement 3
-- Cost $0.0000, 0 model calls, 6.5s
+- Cost $0.0074, 1 model calls, 7.8s
 
 | Record type | Measure | Value |
 |---|---|---|
@@ -75,15 +75,19 @@ Time and cost per step:
 
 | Step (block) | Seconds | Share of run | Model tokens | Cost (USD) |
 |---|---|---|---|---|
-| load (load_tables) | 2.00 | 36% | 0 | 0.0000 |
-| kpis (compute_compliance_kpis) | 1.44 | 26% | 0 | 0.0000 |
-| notes (classify_rep_notes) | 0.77 | 14% | 0 | 0.0000 |
-| outcomes (record_dispute_outcomes) | 0.30 | 5% | 0 | 0.0000 |
-| parse (parse_agreement_terms) | 0.18 | 3% | 0 | 0.0000 |
-| 15 other steps | 0.92 | 16% | 0 | 0.0000 |
-| **whole run** | 5.61 | 100% | | |
+| opportunities (rank_revenue_opportunities) | 3.21 | 44% | 935 | 0.0074 |
+| roi (estimate_promo_roi) | 0.96 | 13% | 0 | 0.0000 |
+| load (load_tables) | 0.88 | 12% | 0 | 0.0000 |
+| kpis (compute_compliance_kpis) | 0.79 | 11% | 0 | 0.0000 |
+| notes (classify_rep_notes) | 0.44 | 6% | 0 | 0.0000 |
+| 20 other steps | 1.03 | 14% | 0 | 0.0000 |
+| **whole run** | 7.31 | 100% | | |
 
-No model calls in this run, so there are no call or agent-step spans.
+1 model calls, 935 tokens, $0.0074.
+
+| Slowest calls | Seconds | Tokens | Cost (USD) |
+|---|---|---|---|
+| opportunities (rank_revenue_opportunities): revenue opportunities headline | n/a | 935 | 0.0074 |
 
 ## Research: matching methods
 
@@ -225,10 +229,10 @@ The first traces showed one step taking about three quarters of the run: compute
 
 | compute_compliance_kpis | Seconds | Rows written |
 |---|---|---|
-| before: row by row | 14.66 | 8106 |
-| after: bulk write | 1.45 | 8106 |
+| before: row by row | 12.16 | 8106 |
+| after: bulk write | 0.95 | 8106 |
 
-10.1x faster. Every table the step writes is identical (rows and column types).
+12.8x faster. Every table the step writes is identical (rows and column types).
 
 ## T5: self-check before filing
 

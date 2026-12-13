@@ -59,6 +59,8 @@ export type ServerDecision = {
 };
 
 export type ServerPeriod = {
+  /** The KPI each series is of, in order: the Overview's cards are these, whichever Subject Area is open */
+  kpis?: string[];
   labels: string[];
   series: number[][];
   compare: number[][];

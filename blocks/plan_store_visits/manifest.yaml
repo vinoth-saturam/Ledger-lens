@@ -1,0 +1,77 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: plan_store_visits
+version: 1.0.0
+description: >-
+  Plans which stores to visit next month so that future deductions can be checked. A deduction is
+  held as insufficient evidence when fewer than half of an agreement's stores were visited in its
+  month; visiting afterwards cannot change a closed month, so this block looks forward. For each
+  agreement whose recent months had too few visits it works out how many more stores must be
+  visited each month to reach half, picks the stores in scope that were visited least, and groups
+  them by cluster and region so one trip covers several. Each plan shows what the agreement's
+  cases have already cost (deductions held for too few visits), the monthly fee that cannot be
+  checked while coverage stays thin, a one-line reason and cited evidence. It changes no finding,
+  amount or route, calls no model, and works every amount out with Decimal.
+use_when:
+  - Field reps' time is limited and the team must choose which stores to visit.
+  - Cases are held for too few visit reports and the team wants to stop that happening next month.
+  - A visit plan must be explainable from the compliance figures and cite the agreement and stores.
+not_for:
+  - Recovering a deduction that is already held; a new visit cannot add evidence to a closed month.
+  - Deciding a deduction's finding or disputable amount; the finding rules do that.
+inputs:
+  - name: records
+    type: list[DeductionRecord]
+    description: Every deduction with its finding and agreements; those held as insufficient evidence in the recent months are counted per agreement.
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms; reads id, retailer, stores and monthly fee.
+  - name: tables
+    type: dict[str, int]
+    description: The KPI tables already built in this run, with row counts. Used to run this step after the compliance step.
+outputs:
+  - name: plans
+    type: list[VisitPlan]
+    description: One per agreement with too few visits - how many more stores a month, which stores, what its held cases cost so far, the fee exposed, a reason and evidence.
+  - name: clusters
+    type: list[ClusterNeed]
+    description: The same stores grouped by cluster and region, biggest fee exposed first, to plan trips.
+  - name: stores_to_visit
+    type: int
+    description: How many different stores are named across all plans.
+  - name: held_amount_total
+    type: float
+    description: Deducted amount already held for too few visits in the months checked, in INR. Not an amount a visit would recover.
+  - name: fee_exposed_total
+    type: float
+    description: Monthly fees of the agreements that need more visits, in INR. An upper bound on what cannot be checked while coverage stays thin.
+  - name: months_checked
+    type: list[str]
+    description: The months looked at, as YYYY-MM.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.deductions
+  - clean.stores
+  - kpi.agreement_month_compliance
+  - kpi.store_month_compliance
+writes:
+  - kpi.store_visit_plan
+needs_approval: false
+settings:
+  window_months:
+    default: 3
+    description: How many of the most recent months are looked at.
+  min_thin_months:
+    default: 1
+    description: How many of those months must have had too few visits for an agreement to be planned.
+  max_stores_per_agreement:
+    default: 10
+    description: Most stores named for one agreement.
+  max_evidence:
+    default: 5
+    description: At most this many deductions and stores cited per plan.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence

@@ -68,11 +68,21 @@ COLUMNS = (
     ("load", "parse", "extract", "agreements", "graph", "notes", "kpis"),
     ("match", "refs", "rules", "agent", "final", "verify", "selfcheck"),
     ("route",),
-    ("cap", "file", "rollback", "outcomes", "forecast"),
+    ("cap", "file", "rollback", "outcomes", "forecast", "roi"),
+    ("anomaly", "visitplan", "score", "opportunities"),
     catalog.INSIGHT_IDS,
 )
 AREA_ID = "commercial-finance"
 SUBJECT_ID = "promotion-deductions"
+# The statement's own use case as one Subject Area, first in the library: its canvas is the six
+# stages the statement lists (and nothing else), its reports are the run's results and the checks
+# that the pass test rests on. Every other Subject Area is a business view of the same pipeline.
+STATEMENT_ID = "shelfguard-report"
+STATEMENT_STEPS = (
+    "load", "parse", "extract", "agreements", "graph", "notes", "kpis",
+    "match", "refs", "rules", "agent", "final", "verify", "selfcheck",
+    "route", "cap", "file", "rollback", "outcomes",
+)  # fmt: skip
 KAM_AREA_ID = "key-account-management"
 ACCOUNT_MANAGER = "Key account manager"
 TITLE = "ShelfGuard: dispute unearned promotion deductions"
@@ -82,6 +92,14 @@ GOAL = (
 )
 KPIS = ("Deducted", "Disputable", "Auto-filed", "Held")
 ONTOLOGY = ROOT / "graph" / "ontology.yaml"
+STATEMENT_PROBLEM = (
+    "Dispute promotion deductions that were not earned: match each deduction to its agreement, check the "
+    "proof the promotion ran, file within the limit and send the rest to the analyst."
+)
+STATEMENT_ABOUT = (
+    "The statement's use case as it runs: load, read agreements, match, check the proof, file or hold, "
+    "track outcomes. Its reports are what the run decided and the checks behind the pass test."
+)
 # What each report is called on screen; service/reports.py builds them.
 REPORT_TITLES = {
     "retailers": "Retailer scorecard",
@@ -91,9 +109,15 @@ REPORT_TITLES = {
     "agreements": "Agreement register",
     "sales": "Promotion sales lift",
     "forecast": "Recovery forecast",
+    "roi": "Promotion ROI",
+    "opportunities": "Revenue opportunities",
+    "results": "Run results",
+    "validation": "Validation",
 }
 # Steps a canvas may leave out: nothing downstream reads them, so a run needs no card for them
-OPTIONAL_STEPS = ("forecast",)
+OPTIONAL_STEPS = ("forecast", "roi", "anomaly", "visitplan", "score", "opportunities")
+# A step that reads other optional steps is drawn after them, one connection from each
+FED_BY = {"opportunities": ("roi", "anomaly", "visitplan", "score")}
 APPROVER = "Deductions analyst"
 
 
@@ -230,7 +254,7 @@ def with_prerequisites(
         for step_id in present
         if not present[step_id].get("off")
         for m in needs.get(step_id, [])
-        if m not in present
+        if m not in present and m not in FED_BY.get(step_id, ())
     }
     if not missing:
         return graph
@@ -294,9 +318,50 @@ def with_prerequisites(
     return {**graph, "nodes": nodes, "edges": edges}
 
 
+def with_ranking(config: Config, graph: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A saved canvas drawn before the revenue ranking step existed, with at least one of the steps it
+    ranks on it, gets the ranking card, fed by each of them (the report reads only that card's output).
+    A canvas that already has the card, switched on or off, is left as it is: switch it off, not away."""
+    if not graph:
+        return graph
+    nodes = list(graph.get("nodes", []))
+    if PREFIX + "opportunities" in {n.get("type") for n in nodes}:
+        return graph
+    fed_by = {PREFIX + s for s in FED_BY["opportunities"]}
+    feeders = [n for n in nodes if n.get("type") in fed_by and not n.get("off")]
+    blocks = {s.id: s.block for s in catalog.usecase(config).steps if s.block}
+    # The ROI step alone is the Promotion ROI area's whole flow, which has no ranking step; the other
+    # three appear only in the Revenue opportunities area.
+    if (
+        not any(n.get("type") != PREFIX + "roi" for n in feeders)
+        or "opportunities" not in blocks
+    ):
+        return graph
+    manifest = load_block(ROOT / "blocks", str(blocks["opportunities"])).manifest
+    ids = {n.get("id") for n in nodes}
+    node_id = "opportunities" if "opportunities" not in ids else "opportunities-added"
+    nodes.append(
+        {
+            "id": node_id,
+            "type": PREFIX + "opportunities",
+            "title": catalog.STEP_INFO.get("opportunities", ("", "opportunities"))[1],
+            "description": _sentence(manifest.description),
+            "x": max(n.get("x", 0) for n in feeders) + COLUMN_W,
+            "y": min(n.get("y", 0) for n in feeders),
+            "config": {},
+        }
+    )
+    edges = list(graph.get("edges", []))
+    edges += [
+        {"id": f"e-{n['id']}-{node_id}", "from": n["id"], "to": node_id, "port": "out"}
+        for n in feeders
+    ]
+    return {**graph, "nodes": nodes, "edges": edges}
+
+
 def repaired(config: Config, graph: dict[str, Any] | None) -> dict[str, Any] | None:
     """A saved canvas brought up to the pipeline as it is now."""
-    return with_prerequisites(config, with_second_opinion(graph))
+    return with_prerequisites(config, with_ranking(config, with_second_opinion(graph)))
 
 
 def with_insights(
@@ -436,20 +501,41 @@ def business_areas(
         kpis: tuple[str, ...],
         steps: tuple[str, ...],
         reports: tuple[str, ...],
+        leave_out: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         wanted = {PREFIX + s for s in steps}
         before = {s for step in steps for s in needs.get(step, [])} - set(steps)
         first = {PREFIX + s for s in before}
+        skipped = {PREFIX + s for s in leave_out}
         return {
             "id": id_,
             "name": name,
             "goldTables": [f"raw.{t}" for t in tables],
             "kpis": [names.get(k, k) for k in kpis],
-            "blocks": [b for b in blocks if not steps or b["id"] in wanted],
+            "blocks": [
+                b
+                for b in blocks
+                if (b["id"] in wanted if steps else b["id"] not in skipped)
+            ],
             "needs": [b for b in blocks if b["id"] in first],
             "reports": [{"id": r, "title": REPORT_TITLES[r]} for r in reports],
         }
 
+    # The statement's use case: only its own steps, no KPI suggestions, no business overview.
+    statement = subject(
+        STATEMENT_ID,
+        "ShelfGuard Report",
+        ("deductions", "visits", "sales_weekly", "stores", "retailers", "products"),
+        (),
+        STATEMENT_STEPS,
+        ("results", "validation"),
+    )
+    statement.update(
+        insights=False,
+        overview=False,
+        description=STATEMENT_ABOUT,
+        problem=STATEMENT_PROBLEM,
+    )
     areas: list[dict[str, Any]] = [
         {
             "id": AREA_ID,
@@ -457,10 +543,14 @@ def business_areas(
             "approverRole": APPROVER,
             "breakdowns": ["retailer", "reason"],
             "subjects": [
+                statement,
                 subject(
                     SUBJECT_ID, "Promotion deductions",
                     ("deductions", "visits", "sales_weekly", "stores"), KPIS,
                     (), ("retailers", "queue"),
+                    # The whole pipeline for deductions. The recovery forecast, the promotion ROI and
+                    # the revenue opportunities steps have subject areas of their own, with their own reports.
+                    leave_out=OPTIONAL_STEPS,
                 ),
                 subject(
                     "dispute-recovery", "Dispute recovery",
@@ -475,6 +565,20 @@ def business_areas(
                     ("recoverable_forecast", "cases_waiting"),
                     ("forecast",),
                     ("forecast", "queue"),
+                ),
+                subject(
+                    "promotion-roi", "Promotion ROI",
+                    ("agreements", "sales_weekly", "visits", "stores"),
+                    ("promo_roi", "missed_promo_revenue"),
+                    ("roi",),
+                    ("roi",),
+                ),
+                subject(
+                    "revenue-opportunities", "Revenue opportunities",
+                    ("deductions", "visits", "agreements", "sales_weekly", "stores"),
+                    ("expected_recovery", "revenue_at_risk", "promo_roi"),
+                    ("forecast", "roi", "anomaly", "visitplan", "score", "opportunities"),
+                    ("opportunities",),
                 ),
             ],
         },
@@ -680,8 +784,16 @@ def studio_catalog(
     )  # fmt: skip
     placed = {n["id"] for n in nodes}
     order = [s.id for s in spec.steps if s.block and s.id in placed]
-    chain = ["trigger", *order]
+    # Optional steps branch off the last required one rather than following each other, so a
+    # canvas without one of them (saved before it existed) never cuts another off the flow
+    chain = ["trigger", *[s for s in order if s not in OPTIONAL_STEPS]]
     edges = [{"from": a, "to": b} for a, b in zip(chain, chain[1:], strict=False)]
+    for s in order:
+        if s not in OPTIONAL_STEPS:
+            continue
+        feeders = [f for f in FED_BY.get(s, ()) if f in order]
+        for source in feeders or [chain[-1]]:
+            edges.append({"from": source, "to": s})
     edges.append({"from": "route", "to": "queue"})
     # The insight steps branch off the KPI step: the semantic layer, then the proposals, then the
     # KPIs a person approved. They are not part of the filing path.
@@ -737,6 +849,8 @@ def studio_catalog(
         # The semantic layer, the KPI proposals and the approved KPIs: offered in the library as their own group
         "insightTypes": [PREFIX + s.id for s in catalog.insight_steps() if s.block],
         "kinds": list(SUPPORTED_KINDS),
+        # Steps the whole-pipeline canvas does not draw by default: each has a subject area of its own
+        "optionalSteps": list(OPTIONAL_STEPS),
         "outputs": outputs,
         "inputs": inputs,
         "graph": graph,
@@ -842,7 +956,11 @@ def _smaller_flow_problems(
             return [f"“{title(step_id)}” is not connected to the flow from the trigger"]
     needs = upstream(catalog.usecase(config))
     for step_id in [s for s in needs if s in ran]:
-        lost = [s for s in needs[step_id] if s not in ran]
+        lost = [
+            s
+            for s in needs[step_id]
+            if s not in ran and s not in FED_BY.get(step_id, ())
+        ]
         if lost:
             return [
                 f"“{title(step_id)}” needs “{title(lost[0])}”, which is off or missing"
@@ -851,11 +969,14 @@ def _smaller_flow_problems(
 
 
 def partial_flow(config: Config, graph: dict[str, Any] | None) -> bool:
-    """A flow without every pipeline step: it runs, but gives no findings and cannot file."""
+    """A flow without every required pipeline step: it runs, but gives no findings and cannot file.
+    The optional steps (the recovery forecast, the promotion ROI, the revenue opportunities steps) are not required."""
     if not graph:
         return False
     on = {n.get("type") for n in graph.get("nodes", []) if not n.get("off")}
-    return any(PREFIX + s not in on for s in pipeline_steps(config))
+    return any(
+        PREFIX + s not in on for s in pipeline_steps(config) if s not in OPTIONAL_STEPS
+    )
 
 
 def edge_problems(graph: dict[str, Any]) -> list[str]:
@@ -1130,6 +1251,8 @@ def _periods(
         latest = ordered[-1][1]
         earlier = ordered[-2][1] if len(ordered) > 1 else []
         out[period] = {
+            # The names the series are in, so the screen never has to guess which KPI is which
+            "kpis": list(KPIS),
             "labels": [ordered[i][0] for i in shown],
             "series": [[values[i][k] for i in shown] for k in range(len(KPIS))],
             "compare": [

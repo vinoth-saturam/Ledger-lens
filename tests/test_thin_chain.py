@@ -150,6 +150,43 @@ STEPS: list[dict[str, Any]] = [
             "agreements": "$agreements.agreements",
         },
     },
+    {
+        "id": "roi",
+        "block": "estimate_promo_roi",
+        "inputs": {
+            "agreements": "$agreements.agreements",
+            "tables": "$kpis.tables",
+        },
+    },
+    {
+        "id": "anomaly",
+        "block": "detect_deduction_anomalies",
+        "inputs": {"records": "$cap.records"},
+    },
+    {
+        "id": "visitplan",
+        "block": "plan_store_visits",
+        "inputs": {
+            "records": "$cap.records",
+            "agreements": "$agreements.agreements",
+            "tables": "$kpis.tables",
+        },
+    },
+    {
+        "id": "score",
+        "block": "score_recovery",
+        "inputs": {"records": "$cap.records"},
+    },
+    {
+        "id": "opportunities",
+        "block": "rank_revenue_opportunities",
+        "inputs": {
+            "scores": "$score.scores",
+            "plans": "$visitplan.plans",
+            "anomalies": "$anomaly.anomalies",
+            "estimates": "$roi.estimates",
+        },
+    },
 ]
 
 

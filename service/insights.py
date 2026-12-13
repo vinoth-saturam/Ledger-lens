@@ -52,6 +52,11 @@ STANDARD_TABLES = (
     "kpi.approved_kpis",
 )
 
+# The statement's own use case, as a Subject Area. It exists so a canvas, a Playground question and the
+# library can name it, but it is not a business view: no KPI is suggested or approved for it, so the semantic
+# layer and the KPI suggestions are never told to serve it (see `area_scopes`).
+STATEMENT_SUBJECT = "shelfguard-report"
+
 # The statement's two users and the subject areas each looks at (ids match service/studio.py).
 BUILTIN: tuple[dict[str, Any], ...] = (
     {
@@ -60,6 +65,22 @@ BUILTIN: tuple[dict[str, Any], ...] = (
         "user": "Deductions analyst",
         "description": "Recover promotion fees that retailers deducted without earning them.",
         "subjects": (
+            {
+                "key": "shelfguard-report",
+                "name": "ShelfGuard Report",
+                "problem": "Dispute promotion deductions that were not earned: match each deduction to its agreement, check the proof the promotion ran, file within the limit and send the rest to the analyst.",
+                "tables": [
+                    "clean.deductions",
+                    "clean.retailers",
+                    "clean.stores",
+                    "clean.products",
+                    "clean.visits",
+                    "clean.sales_weekly",
+                    "kpi.store_month_compliance",
+                    "kpi.agreement_month_compliance",
+                    "kpi.dispute_ledger",
+                ],
+            },
             {
                 "key": "promotion-deductions",
                 "name": "Promotion deductions",
@@ -89,6 +110,27 @@ BUILTIN: tuple[dict[str, Any], ...] = (
                     "clean.deductions",
                     "clean.retailers",
                     "kpi.agreement_month_compliance",
+                ],
+            },
+            {
+                "key": "promotion-roi",
+                "name": "Promotion ROI",
+                "problem": "See whether each promotion earned back its fee: which to extend, which to renegotiate and where poor execution cost revenue. Supporting evidence only: it never decides a deduction.",
+                "tables": [
+                    "kpi.promo_roi",
+                    "clean.sales_weekly",
+                    "kpi.store_month_compliance",
+                ],
+            },
+            {
+                "key": "revenue-opportunities",
+                "name": "Revenue opportunities",
+                "problem": "See where the money is: which open disputes are worth working and how likely each is to be won, which retailers' deductions turned unusual, which stores to visit next month, and which promotions to extend or renegotiate. Estimates to plan with: it never decides a deduction.",
+                "tables": [
+                    "kpi.recovery_scores",
+                    "kpi.deduction_anomalies",
+                    "kpi.store_visit_plan",
+                    "kpi.promo_roi",
                 ],
             },
         ),
@@ -156,6 +198,16 @@ def seed_areas(db: Session) -> None:
             )
             db.add(row)
             db.flush()
+        # A built-in subject area that moved to another business area is removed from this one
+        listed = {s["key"] for s in area["subjects"]}
+        for stale in db.scalars(
+            select(SubjectArea).where(
+                SubjectArea.business_area_id == row.id,
+                SubjectArea.builtin.is_(True),
+                SubjectArea.key.not_in(listed),
+            )
+        ):
+            db.delete(stale)
         for subject in area["subjects"]:
             have = db.scalar(
                 select(SubjectArea).where(
@@ -481,6 +533,8 @@ def area_scopes(db: Session, scope: Scope | None = None) -> list[dict[str, Any]]
             .where(SubjectArea.business_area_id == ba.id)
             .order_by(SubjectArea.id)
         ):
+            if sa.builtin and sa.key == STATEMENT_SUBJECT:
+                continue
             if not _in_scope(ba, sa, scope):
                 continue
             found.append(

@@ -1,0 +1,104 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: score_recovery
+version: 1.0.0
+description: >-
+  Estimates how likely each open dispute is to be won and what that is worth. For every invalid or
+  partial deduction not yet settled, the chance of winning is learned from disputes already settled
+  (won and lost, the optional dispute history): per reason, shrunk towards a starting rate while
+  outcomes are few, then per retailer within the reason. Each case says what its rate rests on, how
+  many outcomes it saw, its expected amount (disputable amount times the rate), a one-line reason
+  and cited deductions. Learned rates are backtested first: each settled dispute is predicted from
+  all the others and the squared error compared with the flat starting rate's; they are used only if
+  they win. With no history every case uses the starting rate and says so. It changes no finding,
+  amount or route, calls no model, and works every amount out with Decimal.
+use_when:
+  - A team wants to know what its open and queued disputes are really worth and which retailers pay.
+  - Disputes are being settled (won or lost) and the plan should learn from them.
+  - A recovery estimate must show whether it is learned or assumed.
+not_for:
+  - Deciding a deduction's finding, amount or route; the finding rules do that.
+  - Held cases that have no finding amount (no agreement, not enough evidence); see forecast_recovery for those.
+inputs:
+  - name: records
+    type: list[DeductionRecord]
+    description: Every deduction with its retailer, month, finding, reason, disputable amount and route.
+outputs:
+  - name: scores
+    type: list[CaseScore]
+    description: One per open invalid or partial deduction, largest expected amount first - win rate, expected amount, what the rate rests on, outcomes seen, explanation and evidence.
+  - name: rates
+    type: list[ReasonRate]
+    description: The win rate per reason, with the outcomes behind it and the starting rate.
+  - name: outcomes_used
+    type: int
+    description: How many settled (won or lost) disputes the rates were learned from.
+  - name: learned
+    type: bool
+    description: True when at least one case rests on settled disputes rather than the starting rate.
+  - name: calibration
+    type: Calibration | null
+    description: The backtest - settled disputes used, leave-one-out squared error of the learned and starting rates, whether learning won and was used. Null with too few outcomes.
+  - name: amount_total
+    type: float
+    description: Disputable amount of all scored cases, in INR.
+  - name: expected_total
+    type: float
+    description: Expected amount of all scored cases, in INR.
+  - name: expected_held
+    type: float
+    description: Expected amount of the cases held for the analyst, in INR.
+  - name: expected_filed
+    type: float
+    description: Expected amount of the cases filed automatically, in INR.
+  - name: held_cases
+    type: int
+    description: How many scored cases are held for the analyst.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - raw.dispute_history (optional)
+writes:
+  - kpi.recovery_scores
+needs_approval: false
+settings:
+  history_table:
+    default: raw.dispute_history
+    description: The table of settled disputes, with deduction_id and status. Missing is fine.
+  won_statuses:
+    default: [won]
+    description: Statuses that count as a win.
+  lost_statuses:
+    default: [lost]
+    description: Statuses that count as a loss. Withdrawn and written off are neither, unless listed here.
+  settled_statuses:
+    default: [won, lost, withdrawn, written_off]
+    description: Statuses after which a dispute is no longer open and is not scored.
+  prior_win_rate:
+    default: 0.7
+    description: The starting win rate, used until a reason has enough outcomes. An assumption, not a measurement.
+  prior_win_rate_by_reason:
+    default: {}
+    description: A starting rate for one reason, by name, that replaces the one above.
+  reason_strength:
+    default: 5.0
+    description: How many outcomes the starting rate is worth when it meets a reason's own outcomes.
+  retailer_strength:
+    default: 5.0
+    description: How many outcomes the reason's rate is worth when it meets one retailer's outcomes.
+  min_outcomes:
+    default: 3
+    description: Fewest outcomes for a reason, or a retailer within it, to be named as the basis.
+  min_backtest_outcomes:
+    default: 10
+    description: Fewest settled disputes needed to backtest the learned rates against the starting rate.
+  require_backtest_win:
+    default: true
+    description: Use the learned rates only if they beat the starting rate in the backtest.
+  max_evidence:
+    default: 3
+    description: How many past settled deductions a retailer-based score cites besides the case itself.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence

@@ -182,7 +182,25 @@ def flow_steps(
         step_id = str(sid[c])
         after = [d for d in follows[c] if d["step"] in placed]
         if step_id in by_id:
-            out.append({**by_id[step_id], "after": after})
+            # An input that reads a step this flow does not run is left out: a block that can do without
+            # it (the revenue ranking, when one of the steps it ranks is not drawn) uses its default
+            given = {
+                k: v
+                for k, v in (by_id[step_id].get("inputs") or {}).items()
+                if not (
+                    isinstance(v, str)
+                    and v.startswith("$")
+                    and v[1:].split(".")[0] in by_id
+                    and v[1:].split(".")[0] not in placed
+                )
+            }
+            out.append(
+                {
+                    **by_id[step_id],
+                    **({"inputs": given} if "inputs" in by_id[step_id] else {}),
+                    "after": after,
+                }
+            )
         else:
             block = str(card[c]["type"])[len(CORE) :]
             out.append(

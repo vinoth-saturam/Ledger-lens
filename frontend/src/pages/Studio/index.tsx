@@ -30,7 +30,7 @@ import { DeploymentsView, KpisView, MonitorView, OverviewView } from "@/componen
 import { StageToast, watchFor, type Watch } from "@/components/studio/StageToast";
 import { api } from "@/lib/backend";
 import { clearProgress, useProgress } from "@/lib/progress";
-import { takePlace } from "@/lib/place";
+import { OVERVIEW_KEY, takePlace } from "@/lib/place";
 import { PageLoading } from "@/components/studio/Loading";
 import { showReport } from "@/lib/reportSection";
 import { openUseCase, refresh } from "@/lib/workspace";
@@ -98,9 +98,9 @@ function Studio({ spec }: { spec: Spec }) {
   /** A use case is being opened from the Overview: say so until its screen replaces this one */
   const [opening, setOpening] = useState(false);
   /** The Optimization studio opens on its Overview: the use cases to switch between and their reports */
-  const [overview, setOverview] = useState(() => sessionStorage.getItem("roizor-studio-overview") === "1");
+  const [overview, setOverview] = useState(() => sessionStorage.getItem(OVERVIEW_KEY) === "1");
   const showOverview = (on: boolean) => {
-    sessionStorage.setItem("roizor-studio-overview", on ? "1" : "0");
+    sessionStorage.setItem(OVERVIEW_KEY, on ? "1" : "0");
     setOverview(on);
   };
   const setMode = (m: Mode) => {

@@ -51,6 +51,7 @@ from service.models import (
     UseCase,
     utcnow,
 )
+from service.studio import OPTIONAL_STEPS
 from service.warehouse import Warehouse
 from usecase.run import RunResult, run_usecase
 
@@ -228,6 +229,9 @@ class Runner:
             if canvas:
                 # What is drawn is what runs: the cards, and when each connection fires
                 every = set(original)
+                # The recovery forecast and the promotion ROI are Subject Areas of their own: a canvas
+                # without them still runs the whole pipeline, with its findings
+                required = every - set(OPTIONAL_STEPS)
                 spec["steps"] = canvas_flow.flow_steps(
                     spec["steps"], canvas, run.until_step or None
                 )
@@ -235,8 +239,12 @@ class Runner:
                 core = [i for i in ids if i in every]
                 # A flow without every pipeline step (a subject area's starter flow) runs,
                 # but its steps give no findings to file, so there are no results to write
-                partial = bool(every - set(core)) and not run.until_step
-                if core != original and not run.until_step:
+                partial = bool(required - set(core)) and not run.until_step
+                if partial or (
+                    not run.until_step
+                    and [i for i in core if i in required]
+                    != [i for i in original if i in required]
+                ):
                     flow_note = (
                         f"Flow: your canvas ({len(core)} steps), not the evaluated "
                         f"pipeline ({len(original)} steps). The scorecard's numbers "
@@ -530,6 +538,30 @@ def _forecast_rows(outputs: dict[str, BaseModel]) -> list[dict[str, Any]]:
     ]
 
 
+def _opportunity_rows(outputs: dict[str, BaseModel]) -> dict[str, Any]:
+    """What the revenue opportunities steps found, read from their own outputs, so the report
+    never depends on findings a smaller flow does not keep. A step that did not run is left out."""
+    found: dict[str, Any] = {}
+    if "score" in outputs:
+        scored = _dump(outputs["score"])
+        found["scores"] = {
+            "rates": scored.get("rates", []),
+            "outcomes_used": scored.get("outcomes_used", 0),
+            "learned": scored.get("learned", False),
+            "calibration": scored.get("calibration"),
+            "expected_total": scored.get("expected_total", 0.0),
+        }
+    if "opportunities" in outputs:
+        ranked = _dump(outputs["opportunities"])
+        found["ranked"] = ranked.get("opportunities", [])
+        found["headline"] = ranked.get("headline", "")
+        found["headline_by"] = ranked.get("headline_by", "template")
+        found["totals"] = ranked.get("totals", {})
+        found["themes"] = ranked.get("themes", [])
+        found["portfolio"] = ranked.get("portfolio", {})
+    return found
+
+
 def _dump(output: BaseModel | None) -> dict[str, Any]:
     return {} if output is None else output.model_dump(mode="json")
 
@@ -623,6 +655,8 @@ def ingest(
     outputs = result.outputs
     run.agreements = _dump(outputs.get("agreements")).get("agreements", [])
     run.forecast = _forecast_rows(outputs)
+    run.roi = _dump(outputs.get("roi")).get("estimates", [])
+    run.opportunities = _opportunity_rows(outputs)
     records = (
         [r.model_dump(mode="json") for r in results.records.get("deductions", [])]
         if results

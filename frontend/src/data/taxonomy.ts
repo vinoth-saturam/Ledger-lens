@@ -190,6 +190,10 @@ export type SubjectArea = {
   needs?: SubjectBlock[];
   /** The client reports that show this area's data */
   reports?: { id: string; title: string }[];
+  /** False: the statement's own Subject Area. Its canvas holds only the statement's steps, with no KPI-suggestion cards */
+  insights?: boolean;
+  /** False: the Report screen has no business Overview for it, only its own reports */
+  overview?: boolean;
   /** Added by a person: it lists every block to drag on, and starts from a small template */
   custom?: boolean;
   description?: string;

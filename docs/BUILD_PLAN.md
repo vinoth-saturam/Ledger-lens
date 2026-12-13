@@ -2,9 +2,9 @@
 
 **Problem:** retailers deduct promotion fees (end-cap displays, shelf placement, price cuts) straight from the brand's invoices. Many of those deductions were never earned. ShelfGuard checks each deduction against the signed agreement and against proof that the promotion ran, files a dispute with an evidence pack when it was not earned, and sends everything it cannot settle to the analyst.
 
-This plan has no calendar. It lists tasks with their dependencies; the team assigns owners and dates. The only fixed point is the hand-in: the repo tagged `final`.
+This plan has no calendar. It lists tasks with their dependencies; the team assigns owners and dates. The only fixed point is the hand-in: the repo tagged `final` by **Tue 15 Dec 2026, 11:59 PM** (moved from the handbook's 11 Dec).
 
-**Status, Tue 8 Dec 2026:** generator D1–D7 merged and passing its own checks; the labelling tool for D8 exists (`research/hand_labels.py`) but no labels yet; no block is built; `usecase.yaml` has no steps. **Next:** P2 sign-off, then B0 and R1.
+**Status, Sun 13 Dec 2026:** the generator, all 29 blocks, `usecase.yaml` (25 steps), `make eval`, the scorecard, the 100 hand labels, T1–T5 and the decision note are built; `make check` passes (685 tests). **Open:** the trial on the other team's data folder, the video, the fresh-copy run of every `make` command, and the `final` tag, all by Tue 15 Dec 2026, 11:59 PM (see `docs/SUBMISSION_CHECKLIST.md`).
 
 Sources of truth, in order: `problem-statement/Statement_3_CPG.md` (binding rules), `problem-statement/Gradient_Handbook.md` (contract, gate, scoring), `problem-statement/agentic-ai-15-challenges.md` (how each technique is built and proven).
 
@@ -273,7 +273,7 @@ Live demo (handbook §10, 10 minutes + 5 for questions), from the `final` tag:
 
 ## 10. Repository layout
 
-The full tree, the task that creates each file and its status today are in `docs/PROJECT_STRUCTURE.md`. It is the one place the layout is kept, so it cannot drift from this plan. In short: 17 block folders under `blocks/`, the generator in `data/`, the KPI catalogue and ontology in `graph/`, the chain in `usecase/usecase.yaml`, evaluation and experiments in `research/`, the demo notes in `demo/`, and CI in `.github/workflows/`.
+The full tree, the task that creates each file and its status today are in `docs/PROJECT_STRUCTURE.md`. It is the one place the layout is kept, so it cannot drift from this plan. In short: 29 block folders under `blocks/`, the generator in `data/`, the KPI catalogue and ontology in `graph/`, the chain in `usecase/usecase.yaml`, evaluation and experiments in `research/`, the demo notes in `demo/`, and CI in `.github/workflows/`.
 
 ### 10.1 Using it month after month
 
@@ -296,7 +296,7 @@ Pick any task whose dependencies are done. "Done when" is the acceptance check.
 | ID | Task | Depends on | Done when |
 |---|---|---|---|
 | P1 | Switch workspace docs to Statement 3: `CLAUDE.md`, `README.md`, notes | – | No Statement 5 text left; README states problem, users, flow, commands |
-| P2 | Agree `docs/INTERFACES.md` (v3 drafted): shared models (EffectiveTerms with per-term `source_file`, Match, Finding, DeductionRecord, Evidence), value lists, clean/KPI table columns, the wiring table for the 17 blocks | – | Models import and validate in a scratch script; every block owner signs off |
+| P2 | Agree `docs/INTERFACES.md` (v3 drafted): shared models (EffectiveTerms with per-term `source_file`, Match, Finding, DeductionRecord, Evidence), value lists, clean/KPI table columns, the wiring table for the blocks | – | Models import and validate in a scratch script; every block owner signs off |
 | P3 | Commit the organisers' `data/SCHEMA.md` v1 unchanged; settle any §12 switch with the other team; sign-off table | – | Same file in both repos (committed; §13 sign-off still empty) |
 | P4 | Make the repo private (or confirm with mentor that public is fine) | – | `gh repo view --json visibility` says PRIVATE |
 | P5 | Everyone reads the handbook and Statement 3 and runs the organisers' sample (handbook §2, §3) | – | Each member's `make sample-eval` passes |
@@ -328,7 +328,7 @@ D1–D7 are done (merged; self-checks pass). D8 is open.
 | B4 | `consolidate_amendments` with provenance and cluster expansion | B1, B2, B3 | Tests: two amendments on one term, highest wins; source file per term |
 | B5 | `build_graph` + `graph/ontology.yaml` | B1, B4 | All 5 entity types; tests on neighbors/path |
 | B6 | `classify_rep_notes` | B1 | Phrase rules tested on the notes pool; one-way override; shelf share untouched; unclear flagged |
-| B7 | `compute_compliance_kpis` + `graph/kpis.yaml` | B4, B6 | Tests: exactly half, empty values, out of stock above half, notes override, visit ids kept |
+| B7 | `compute_compliance_kpis` (KPI definitions are in `graph/ontology.yaml`) | B4, B6 | Tests: exactly half, empty values, out of stock above half, notes override, visit ids kept |
 | B8 | `match_deductions` (exact, fuzzy, fit; method setting) | B4 | Tests: each naming form, no-code fit, name found nowhere → no agreement with no fit fallback, other retailer's code → no agreement, two names, ties → unclear, unreadable agreement |
 | B9 | `read_deduction_references` (model, prompt.md) | B8 | Fake-model tests; answer limited to the candidate list |
 | B10 | `apply_finding_rules` | B7, B8, B9 | Test per rule and per order conflict; two_promotions; Decimal; duplicates on the whole set |
@@ -339,7 +339,7 @@ D1–D7 are done (merged; self-checks pass). D8 is open.
 | B15 | `record_dispute_rollback` | B14 | One row per filed dispute with its withdraw action; nothing for a dry run |
 | B16 | `record_dispute_outcomes` | B14 | `kpi.dispute_ledger` every run; ledger file only with `--no-dry-run` |
 | B0 | **Thin chain:** every block folder created from the interfaces with its simplest version (rules only, no model, the agent step passing cases to the analyst), wired in `usecase.yaml` | P2, D7 | `make demo` runs end to end; every block passes the contract test |
-| B17 | `usecase/usecase.yaml` chain of 20 steps + `results:` mapping | B1–B16, A3, A4 | `make demo` and `make eval` run end to end with no model key |
+| B17 | `usecase/usecase.yaml` chain of 25 steps + `results:` mapping | B1–B16, A3, A4 | `make demo` and `make eval` run end to end with no model key |
 
 ### A: agent and judgement
 

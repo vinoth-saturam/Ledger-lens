@@ -337,6 +337,11 @@ def available_reports(
         "agreements": "agreements",
         "sales": "kpis",
         "forecast": "forecast",
+        "roi": "roi",
+        "opportunities": "opportunities",
+        # The statement's own report: the run's results and the checks behind the pass test
+        "results": "route",
+        "validation": "verify",
     }
     plan = set((run.progress or {}).get("plan", []))
     available = []

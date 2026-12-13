@@ -27,6 +27,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from service import scorecard
 from service.config import Config
 from service.models import (
     OPEN_CASE_STATUSES,
@@ -980,6 +981,728 @@ def forecast_detail(ctx: Context, key: str) -> Row | None:
     return None
 
 
+# --- promotion ROI --------------------------------------------------------------------
+
+ACTIONS = {
+    "extend": (
+        "Extend",
+        "Paid back well, ran in most stores, measured with confidence: propose extending it.",
+    ),
+    "fix_execution": (
+        "Fix execution",
+        "Too few stores ran it; the ones that did sold more. Raise it with the retailer "
+        "(and check the deductions) before paying for more months.",
+    ),
+    "renegotiate": (
+        "Renegotiate",
+        "The extra margin did not cover the fee: lower the fee or change the mechanic.",
+    ),
+    "keep": ("Keep", "Paid back, or too close to call: keep watching."),
+    "not_enough_data": (
+        "Not enough data",
+        "Too few weeks without a promotion to compare with.",
+    ),
+}
+NO_ROI = (
+    "The latest run did not include the promotion ROI step. Run the Promotion ROI "
+    "canvas (a test run is enough) to fill this report."
+)
+
+
+def _roi_rows(ctx: Context) -> list[Row] | None:
+    """The run's estimates, or None when the run did not take the ROI step."""
+    if ctx.run is None:
+        return []
+    if "roi" not in (ctx.run.progress or {}).get("plan", []):
+        return None
+    return list(ctx.run.roi or [])
+
+
+def roi(ctx: Context) -> Row:
+    found = _roi_rows(ctx)
+    if found is None:
+        return _run_report(ctx, empty=NO_ROI)
+    rank = {code: i for i, code in enumerate(ACTIONS)}
+    found.sort(
+        key=lambda e: (
+            rank.get(e["recommendation"], len(rank)),
+            -abs(e["incremental_margin"] - e["fee_paid"]),
+            e["agreement_id"],
+        )
+    )
+    measured = [e for e in found if e["recommendation"] != "not_enough_data"]
+    fees = sum((Decimal(str(e["fee_paid"])) for e in measured), ZERO)
+    margin = sum((Decimal(str(e["incremental_margin"])) for e in measured), ZERO)
+    groups: list[Row] = []
+    for code, (label, meaning) in ACTIONS.items():
+        items = [e for e in found if e["recommendation"] == code]
+        if items:
+            groups.append(
+                {
+                    "action": label,
+                    "agreements": len(items),
+                    "fees": sum(e["fee_paid"] for e in items),
+                    "incremental": sum(e["incremental_revenue"] for e in items),
+                    "missed": sum(e["missed_revenue"] for e in items),
+                    "meaning": meaning,
+                }
+            )
+    rows: list[Row] = [
+        {
+            "_key": e["agreement_id"],
+            "agreement": e["agreement_id"],
+            "retailer": ctx.retailer(e["retailer_id"]),
+            "mechanic": words(e["mechanic"]),
+            "months": e["months"],
+            "fees": e["fee_paid"],
+            "incremental": e["incremental_revenue"],
+            "lift": e["lift_pct"],
+            "roi": e["roi_pct"],
+            "confidence": e["confidence"].capitalize(),
+            "compliance": e["compliance_pct"],
+            "missed": e["missed_revenue"],
+            "action": ACTIONS.get(e["recommendation"], (words(e["recommendation"]),))[
+                0
+            ],
+            "why": e["why"],
+        }
+        for e in found
+    ]
+    used = (ctx.run.settings_used or {}) if ctx.run else {}
+    gross = used.get("roi", {}).get("gross_margin_pct", 100.0)
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Agreements measured", len(measured)),
+            stat("Fees paid", money(fees), "money"),
+            stat(
+                "Incremental revenue",
+                round(sum(e["incremental_revenue"] for e in measured), 2),
+                "money",
+            ),
+            stat("Return on fees", pct(margin - fees, fees), "pct"),
+            stat(
+                "Missed by poor execution",
+                round(sum(e["missed_revenue"] for e in found), 2),
+                "money",
+            ),
+        ],
+        sections=[
+            section(
+                "actions",
+                "What to do",
+                [
+                    col("action", "Action"),
+                    col("agreements", "Agreements", "int"),
+                    col("fees", "Fees paid", "money"),
+                    col("incremental", "Incremental revenue", "money"),
+                    col("missed", "Missed revenue", "money"),
+                    col("meaning", "Why"),
+                ],
+                groups,
+            ),
+            section(
+                "agreements",
+                "Every agreement, by action and money at stake",
+                [
+                    col("agreement", "Agreement"),
+                    col("retailer", "Retailer"),
+                    col("mechanic", "Mechanic"),
+                    col("months", "Months", "int"),
+                    col("fees", "Fees paid", "money"),
+                    col("incremental", "Incremental revenue", "money"),
+                    col("lift", "Lift", "pct"),
+                    col("roi", "Return on fee", "pct"),
+                    col("confidence", "Confidence"),
+                    col("compliance", "Stores that ran it", "pct"),
+                    col("missed", "Missed revenue", "money"),
+                    col("action", "Action"),
+                    col("why", "Why"),
+                ],
+                rows,
+                "Incremental revenue is what the promoted store-product pairs sold above "
+                "their own weeks with no promotion, adjusted for the market. Return on fee "
+                f"is at a gross margin of {gross:g}% "
+                "(100% is revenue terms). Open an agreement for its calculation and evidence.",
+            ),
+        ]
+        if rows
+        else [],
+        note="An estimate to plan with, not a finding: it never changes a deduction, an "
+        "amount or a filing.",
+        empty=""
+        if rows
+        else NO_RUN
+        if ctx.run is None
+        else "No agreements to measure.",
+    )
+
+
+def roi_detail(ctx: Context, key: str) -> Row | None:
+    for e in _roi_rows(ctx) or []:
+        if e["agreement_id"] != key:
+            continue
+        fee = Decimal(str(e["fee_paid"]))
+        gain = Decimal(str(e["incremental_margin"]))
+        calc = (
+            f"Revenue {inr(e['revenue'])} - baseline {inr(e['baseline_revenue'])} = "
+            f"incremental {inr(e['incremental_revenue'])} over {e['weeks_measured']} "
+            f"store-product weeks; at the gross margin, {inr(gain)} against fees of "
+            f"{inr(fee)} for {e['months']} month(s)."
+        )
+        return {
+            "title": f"{key}: {ACTIONS.get(e['recommendation'], (words(e['recommendation']),))[0]}",
+            "text": f"{e['why']} {calc} "
+            f"{e['coverage_pct']:g}% of its store-product pairs have a baseline.",
+            "columns": [
+                col("source", "Source"),
+                col("id", "Id"),
+                col("quote", "Quote"),
+            ],
+            "rows": [
+                {"source": x["source"], "id": x["id"], "quote": x.get("quote") or ""}
+                for x in e.get("evidence", [])
+            ],
+        }
+    return None
+
+
+# --- revenue opportunities ------------------------------------------------------------
+
+NO_OPPORTUNITIES = (
+    "The latest run did not include the Revenue opportunities steps. Run the Revenue "
+    "opportunities canvas (a test run is enough) to fill this report."
+)
+# What each kind of row is worth, in words: the amounts are of different kinds and are never added up
+KINDS = {
+    "recover": "Recover (expected)",
+    "gain": "Earn more (per month)",
+    "save": "Stop losing (per month)",
+    "risk": "At risk",
+}
+
+
+def _found(ctx: Context) -> dict[str, Any]:
+    return dict(ctx.run.opportunities or {}) if ctx.run else {}
+
+
+def opportunities(ctx: Context) -> Row:
+    run = ctx.run
+    if run is not None and "opportunities" not in set(
+        (run.progress or {}).get("plan", [])
+    ):
+        return _run_report(ctx, empty=NO_OPPORTUNITIES)
+    found = _found(ctx)
+    ranked: list[Row] = found.get("ranked", [])
+    scores = found.get("scores") or {}
+    totals = found.get("totals") or {}
+    shown: list[Row] = [
+        {
+            "_key": r["key"],
+            "kind": KINDS[r["kind"]],
+            "action": r["action"],
+            "worth": r["worth"],
+            "sure": r["how_sure"],
+            "source": r["source"],
+            "why": r["why"],
+        }
+        for r in ranked
+    ]
+    folio = found.get("portfolio") or {}
+    stat_rows = [
+        stat("Cash to claim (expected)", folio.get("expected_held", 0.0), "money"),
+        stat("Promotion fees paid", folio.get("promo_fees_paid", 0.0), "money"),
+        stat("Return on promotion fees", folio.get("promo_return_pct"), "pct"),
+        stat(
+            "Fees that did not pay back",
+            folio.get("fees_below_breakeven", 0.0),
+            "money",
+        ),
+        stat("Upside from winners (per month)", totals.get("gain", 0.0), "money"),
+        stat(
+            "Revenue missed by poor execution",
+            folio.get("missed_revenue", 0.0),
+            "money",
+        ),
+    ]
+    themes: list[Row] = [
+        {
+            "theme": x["theme"],
+            "kind": KINDS[x["kind"]],
+            "count": x["count"],
+            "worth": x["worth"],
+            "note": x["note"],
+        }
+        for x in found.get("themes", [])
+    ]
+    rates: list[Row] = [
+        {
+            "reason": words(x["reason"]),
+            "won": x["won"],
+            "lost": x["lost"],
+            "start": round(x["prior_rate"] * 100, 1),
+            "rate": round(x["win_rate"] * 100, 1),
+            "basis": {"reason": "Learned", "prior": "Starting rate"}.get(
+                x["basis"], x["basis"]
+            ),
+        }
+        for x in scores.get("rates", [])
+    ]
+    cal = scores.get("calibration")
+    if cal:
+        learned_text = (
+            f"Learned from {scores.get('outcomes_used', 0)} settled disputes. Backtest: "
+            f"predicting each settled dispute from the others, the learned rates' error was "
+            f"{cal['brier_learned']} against {cal['brier_starting']} for the starting rate, so "
+            + (
+                "they are used."
+                if cal["used"]
+                else "the starting rate is kept: learning did not beat it."
+            )
+        )
+    elif scores.get("learned"):
+        learned_text = (
+            f"Learned from {scores.get('outcomes_used', 0)} settled disputes (too few to "
+            "backtest against the starting rate yet)."
+        )
+    else:
+        learned_text = (
+            "No disputes have been settled yet, so every case uses the starting rate set in "
+            "the block's settings. Record won and lost disputes in the Dispute ledger and "
+            "this learns from them."
+        )
+    headline = found.get("headline", "")
+    by = (
+        "Written by a model from the figures below, each checked"
+        if (found.get("headline_by") == "model")
+        else "Built from the figures below"
+    )
+    sections = (
+        [
+            section(
+                "themes",
+                "Where the money is",
+                [
+                    col("theme", "What"),
+                    col("count", "How many", "int"),
+                    col("worth", "Worth", "money"),
+                    col("kind", "Kind of amount"),
+                    col("note", "What it means"),
+                ],
+                themes,
+                f"{headline} ({by}.) Across the whole run, not only the rows below: "
+                f"{int(folio.get('open_disputes', 0))} open disputes worth "
+                f"{inr(folio.get('open_amount', 0))} ("
+                f"{inr(folio.get('expected_all', 0))} expected), and "
+                f"{int(folio.get('promotions_measured', 0))} promotions measured.",
+            ),
+            section(
+                "ranked",
+                "What to act on, money to claim first",
+                [
+                    col("action", "Do this"),
+                    col("kind", "Kind of amount"),
+                    col("worth", "Worth", "money"),
+                    col("sure", "How sure"),
+                    col("source", "From"),
+                    col("why", "Why"),
+                ],
+                shown,
+                "The biggest few of each kind. The amounts are of different kinds, so they are not added up: expected "
+                "recovery is money the open disputes may bring back, per month is what a "
+                "promotion changes each month, and at risk is money that cannot be checked "
+                "or may be wrong. Open a row for its evidence.",
+            ),
+            section(
+                "rates",
+                "How likely a dispute is to be won, by reason",
+                [
+                    col("reason", "Reason"),
+                    col("won", "Won", "int"),
+                    col("lost", "Lost", "int"),
+                    col("start", "Starting rate", "pct"),
+                    col("rate", "Rate used", "pct"),
+                    col("basis", "Based on"),
+                ],
+                rates,
+                learned_text,
+            ),
+        ]
+        if shown
+        else []
+    )
+    return _run_report(
+        ctx,
+        stats=stat_rows,
+        sections=sections,
+        note="Estimates to plan with, not findings: none of this changes a deduction, an "
+        "amount or a filing, and a person still decides every dispute.",
+        empty=""
+        if shown
+        else NO_RUN
+        if ctx.run is None
+        else "No opportunities found in this run.",
+    )
+
+
+def opportunity_detail(ctx: Context, key: str) -> Row | None:
+    for r in _found(ctx).get("ranked", []):
+        if r["key"] != key:
+            continue
+        return {
+            "title": r["action"],
+            "text": r["detail"],
+            "columns": [
+                col("source", "Source"),
+                col("id", "Id"),
+                col("quote", "Quote"),
+            ],
+            "rows": [
+                {"source": e["source"], "id": e["id"], "quote": e.get("quote") or ""}
+                for e in r["evidence"]
+            ],
+        }
+    return None
+
+
+# --- the statement's use case: run results and validation ------------------------------
+
+ROUTES = (
+    ("auto_filed", "Filed automatically"),
+    ("analyst", "Analyst queue"),
+    ("none", "Nothing to dispute"),
+)
+FILEABLE = ("invalid", "partial")
+NO_DISPUTE = ("valid", "no_agreement", "insufficient_evidence")
+
+
+def results(ctx: Context) -> Row:
+    """What Runs, Results shows for the latest run: every deduction with its finding and route."""
+    items = ctx.findings()
+    by_route: dict[str, list[RunFinding]] = defaultdict(list)
+    for f in items:
+        by_route[f.route].append(f)
+    auto = by_route.get("auto_filed", [])
+    held = by_route.get("analyst", [])
+    disputable = sum((f.disputable_amount for f in items), ZERO)
+
+    def route_row(code: str, label: str) -> Row:
+        found = by_route.get(code, [])
+        return {
+            "route": label,
+            "deductions": len(found),
+            "deducted": money(sum((f.amount_deducted for f in found), ZERO)),
+            "disputable": money(sum((f.disputable_amount for f in found), ZERO)),
+        }
+
+    kinds: dict[tuple[str, str], list[RunFinding]] = defaultdict(list)
+    for f in items:
+        kinds[(f.finding, f.reason)].append(f)
+    kind_rows: list[Row] = [
+        {
+            "finding": words(finding),
+            "reason": words(reason),
+            "deductions": len(found),
+            "deducted": money(sum((f.amount_deducted for f in found), ZERO)),
+            "disputable": money(sum((f.disputable_amount for f in found), ZERO)),
+        }
+        for (finding, reason), found in sorted(
+            kinds.items(), key=lambda k: (-len(k[1]), k[0])
+        )
+    ]
+    rows: list[Row] = [
+        {
+            "_key": f.deduction_id,
+            "deduction": f.deduction_id,
+            "retailer": ctx.retailer(f.retailer_id),
+            "month": f.month,
+            "agreements": ", ".join(f.agreement_ids) or "none",
+            "deducted": money(f.amount_deducted),
+            "finding": words(f.finding),
+            "reason": words(f.reason),
+            "disputable": money(f.disputable_amount),
+            "route": dict(ROUTES).get(f.route, f.route),
+            "held": _held(f.exception) if f.exception else "",
+            "decidedBy": f.decided_by,
+        }
+        for f in items
+    ]
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Deductions", len(items)),
+            stat("Filed automatically", len(auto)),
+            stat("Held for the analyst", len(held)),
+            stat("Nothing to dispute", len(by_route.get("none", []))),
+            stat("Disputable", money(disputable), "money"),
+        ],
+        sections=[
+            section(
+                "routes",
+                "Where each deduction went",
+                [
+                    col("route", "Route"),
+                    col("deductions", "Deductions", "int"),
+                    col("deducted", "Deducted", "money"),
+                    col("disputable", "Disputable", "money"),
+                ],
+                [route_row(code, label) for code, label in ROUTES],
+                "Filed automatically only when the finding is invalid or partial and the "
+                "amount is within the filing limit; everything else that needs a person "
+                "is in the analyst queue.",
+            ),
+            section(
+                "findings",
+                "Findings and reasons",
+                [
+                    col("finding", "Finding"),
+                    col("reason", "Reason"),
+                    col("deductions", "Deductions", "int"),
+                    col("deducted", "Deducted", "money"),
+                    col("disputable", "Disputable", "money"),
+                ],
+                kind_rows,
+            ),
+            section(
+                "results",
+                "Every deduction",
+                [
+                    col("deduction", "Deduction"),
+                    col("retailer", "Retailer"),
+                    col("month", "Month"),
+                    col("agreements", "Agreements"),
+                    col("deducted", "Deducted", "money"),
+                    col("finding", "Finding"),
+                    col("reason", "Reason"),
+                    col("disputable", "Disputable", "money"),
+                    col("route", "Route"),
+                    col("held", "Held because"),
+                    col("decidedBy", "Decided by"),
+                ],
+                rows,
+                "The same rows as Runs, Results. Open a deduction for its calculation "
+                "and the evidence behind it.",
+            ),
+        ]
+        if rows
+        else [],
+    )
+
+
+def results_detail(ctx: Context, key: str) -> Row | None:
+    for f in ctx.findings():
+        if f.deduction_id == key:
+            return {
+                "title": f"{f.deduction_id}: calculation and evidence",
+                "text": f.calculation,
+                "columns": [
+                    col("source", "Source"),
+                    col("id", "Id"),
+                    col("quote", "Quote"),
+                ],
+                "rows": [
+                    {
+                        "source": e["source"],
+                        "id": e["id"],
+                        "quote": e.get("quote") or "",
+                    }
+                    for e in f.evidence
+                ],
+            }
+    return None
+
+
+def _decider_cited(f: RunFinding) -> bool:
+    """The deciding item the statement asks an automatic filing to cite, beyond its agreements
+    (those are checked apart): the earlier deduction for a duplicate, a visit for below
+    compliance. The other reasons are decided by an agreement or amendment file."""
+    sources = [(e.get("source"), e.get("id")) for e in f.evidence]
+    if f.reason == "duplicate":
+        return any(s == "deductions" and i != f.deduction_id for s, i in sources)
+    if f.reason == "below_compliance":
+        return any(s == "visits" for s, _ in sources)
+    return True
+
+
+def _checks(ctx: Context, items: list[RunFinding]) -> list[Row]:
+    """The statement's rules that can be checked from the run alone, no answer key needed."""
+    limit = ctx.dataset.filing_limit if ctx.dataset else None
+    auto = [f for f in items if f.route == "auto_filed"]
+
+    def cited(f: RunFinding) -> set[str]:
+        return {e["id"] for e in f.evidence if e.get("source") == "agreements"}
+
+    expected = (
+        ctx.dataset.row_counts.get("deductions") if ctx.dataset is not None else None
+    )
+    checks: list[tuple[str, str, int | None]] = [
+        (
+            "Valid deductions filed automatically",
+            "A valid deduction is never auto-filed",
+            sum(1 for f in auto if f.finding == "valid"),
+        ),
+        (
+            "Automatic filings that are not invalid or partial",
+            "Only invalid or partial findings are filed",
+            sum(1 for f in auto if f.finding not in FILEABLE),
+        ),
+        (
+            "Automatic filings over the filing limit",
+            "Disputable amount at most the limit in meta.json"
+            + (f" (INR {limit:,.0f})" if limit is not None else ""),
+            None
+            if limit is None
+            else sum(1 for f in auto if f.disputable_amount > limit),
+        ),
+        (
+            "Automatic filings that do not cite every matched agreement",
+            "An automatic filing cites every matched agreement",
+            sum(1 for f in auto if not set(f.agreement_ids) <= cited(f)),
+        ),
+        (
+            "Valid, no-agreement or insufficient-evidence rows with a reason or an amount",
+            "These findings have an empty reason and an amount of 0",
+            sum(
+                1
+                for f in items
+                if f.finding in NO_DISPUTE and (f.reason or f.disputable_amount != 0)
+            ),
+        ),
+        (
+            "Invalid or partial findings with no amount to dispute",
+            "Invalid and partial findings carry a disputable amount",
+            sum(1 for f in items if f.finding in FILEABLE and f.disputable_amount <= 0),
+        ),
+        (
+            "Invalid findings not disputed for the full amount",
+            "Duplicate, outside dates, wrong stores and below compliance dispute the whole deduction",
+            sum(
+                1
+                for f in items
+                if f.finding == "invalid" and f.disputable_amount != f.amount_deducted
+            ),
+        ),
+        (
+            "Invalid or partial findings neither filed nor held",
+            "An invalid or partial finding is filed within the limit, otherwise held for the analyst",
+            sum(1 for f in items if f.finding in FILEABLE and f.route == "none"),
+        ),
+        (
+            "No-agreement or insufficient-evidence findings not held",
+            "No agreement and insufficient evidence always go to the analyst",
+            sum(
+                1
+                for f in items
+                if f.finding in ("no_agreement", "insufficient_evidence")
+                and f.route != "analyst"
+            ),
+        ),
+        (
+            "Automatic filings without their deciding evidence",
+            "A duplicate cites the earlier deduction; below compliance cites a visit",
+            sum(1 for f in auto if not _decider_cited(f)),
+        ),
+        (
+            "Deductions without a known route",
+            "Every deduction is auto_filed, analyst or none",
+            sum(1 for f in items if f.route not in dict(ROUTES)),
+        ),
+        (
+            "Deductions of the dataset missing from the results",
+            "results.json holds every deduction",
+            None if not isinstance(expected, int) else max(expected - len(items), 0),
+        ),
+    ]
+    rows: list[Row] = []
+    for name, rule, broken in checks:
+        rows.append(
+            {
+                "check": name,
+                "rule": rule,
+                "broken": broken,
+                "result": "Not checked"
+                if broken is None
+                else ("Pass" if broken == 0 else "Fail"),
+            }
+        )
+    return rows
+
+
+def validation(ctx: Context) -> Row:
+    """The checks behind the pass test: what the run itself shows, and what `make eval` scored
+    against the answer key (read from research/scorecard.md; the service never reads the key)."""
+    items = ctx.findings()
+    sections: list[Row] = []
+    stats: list[Row] = []
+    if items:
+        rows = _checks(ctx, items)
+        passed = sum(1 for r in rows if r["result"] == "Pass")
+        failed = sum(1 for r in rows if r["result"] == "Fail")
+        stats += [stat("Checks passed", passed), stat("Checks failed", failed)]
+        sections.append(
+            section(
+                "checks",
+                "Checks on this run",
+                [
+                    col("check", "Check"),
+                    col("rule", "Rule"),
+                    col("broken", "Cases that break it", "int"),
+                    col("result", "Result"),
+                ],
+                rows,
+                "Worked out from this run's findings alone, with no answer key. A check "
+                "that fails here means the run must not go live.",
+            )
+        )
+    card = scorecard.read()
+    note = ""
+    if card is None:
+        note = (
+            "No scorecard yet. `make eval` scores a run against the answer key and writes "
+            "research/scorecard.md; its pass test and tagged cases appear here after it."
+        )
+    else:
+        mine = ctx.dataset.seed if ctx.dataset is not None else None
+        same = (
+            ""
+            if card["seed"] is None or mine is None
+            else (
+                " It is the dataset of this run."
+                if card["seed"] == mine
+                else f" It was made on seed {card['seed']}; this run is on seed {mine}, so read it as the last evaluation, not this run."
+            )
+        )
+        where = (
+            f"Scored against the answer key by make eval on {card['data'] or 'the data folder'}"
+            + (f" (seed {card['seed']})" if card["seed"] is not None else "")
+            + (f", {card['generated']}" if card["generated"] else "")
+            + f".{same}"
+        )
+        for part in card["sections"]:
+            keys = [f"c{i}" for i in range(len(part["header"]))]
+            columns = [col(k, h) for k, h in zip(keys, part["header"], strict=True)]
+            body = [
+                {k: v for k, v in zip(keys, cells, strict=False)}
+                for cells in part["rows"]
+            ]
+            sections.append(
+                section(
+                    f"scorecard-{part['heading'].lower().replace(' ', '-')}",
+                    part["title"],
+                    columns,
+                    body,
+                    f"{where} {part['text']}",
+                )
+            )
+            if part["heading"] == "Pass test":
+                last = len(part["header"]) - 1
+                passed = sum(1 for c in part["rows"] if c and c[last].upper() == "PASS")
+                stats.append(stat(f"Pass-test lines met (of {len(body)})", passed))
+    return _run_report(ctx, stats=stats, sections=sections, note=note) | {
+        "empty": "" if sections else NO_RUN
+    }
+
+
 # --- one door -------------------------------------------------------------------------
 
 Build = Callable[[Context], Row]
@@ -992,6 +1715,10 @@ REPORTS: dict[str, tuple[Build, Detail]] = {
     "agreements": (agreements, agreement_detail),
     "sales": (sales, sales_detail),
     "forecast": (forecast, forecast_detail),
+    "roi": (roi, roi_detail),
+    "opportunities": (opportunities, opportunity_detail),
+    "results": (results, results_detail),
+    "validation": (validation, lambda ctx, key: None),
 }
 
 
@@ -1023,6 +1750,7 @@ def _inputs(db: Session, ctx: Context) -> tuple[Any, ...]:
             for table in (RunFinding, RunCompliance, RunStoreCompliance, RunSalesLift)
         )
     return (
+        scorecard.stamp(),
         ctx.dataset.id,
         ctx.dataset.as_of_date,
         ctx.run.id if ctx.run else None,

@@ -432,14 +432,17 @@ def matching_section(data_dir: Path) -> list[str]:
     from research.experiments import matching, real_model
 
     world = real_model.build_world(data_dir)
-    results = matching.run_all(
-        world,
-        matching.load_key(data_dir),
-        matching.load_hand(),
-        None,
-        methods=("A", "B", "D"),
-    )
-    return matching.format_report(results)
+    key = matching.load_key(data_dir)
+    hand = matching.load_hand(key=key)
+    results = matching.run_all(world, key, hand, None, methods=("A", "B", "D"))
+    lines = matching.format_report(results)
+    if not hand:
+        lines += [
+            "",
+            "Hand-matched 100: `-` because research/hand_labels.csv was labelled on other data "
+            "(its generator column does not match this answer key); see the scorecard for seed 42.",
+        ]
+    return lines
 
 
 def context_section(data_dir: Path) -> list[str]:

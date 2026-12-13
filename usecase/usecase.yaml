@@ -1,5 +1,5 @@
 # ShelfGuard (Statement 3, CPG). Process Automation: limits and an analyst queue, no approval step.
-# The 20 steps (the table numbers them 1 to 18, plus 10b and 12b) and their wiring are in docs/INTERFACES.md section 5. Step ids are short names
+# The 25 steps (24 different blocks; apply_finding_rules runs twice) and their wiring are in docs/INTERFACES.md section 5. Step ids are short names
 # for each step's output: later steps read them as $<id>.<field>.
 name: shelfguard
 statement: 3
@@ -107,6 +107,39 @@ steps:
   - id: forecast
     block: forecast_recovery
     inputs: {records: $cap.records, agreements: $agreements.agreements}
+
+  # 21. Did each promotion earn back its fee? Sales against each store-product pair's own quiet weeks,
+  #     adjusted for the market, set against the fees. Supporting evidence only: changes no finding,
+  #     amount or route; nothing reads its output but the Studio's Promotion ROI report.
+  - id: roi
+    block: estimate_promo_roi
+    inputs: {agreements: $agreements.agreements, tables: $kpis.tables}
+
+  # 22-24. The Revenue opportunities steps. Each reads what the rules already decided and changes no
+  #        finding, amount or route; nothing reads their output but the Studio's Revenue opportunities
+  #        report, so they come last and each can fail alone.
+  #  22. Retailers whose invalid share or disputable amount jumped against their own earlier months.
+  - id: anomaly
+    block: detect_deduction_anomalies
+    inputs: {records: $cap.records}
+  #  23. Which stores to visit next month so fewer cases are held for too few visits.
+  - id: visitplan
+    block: plan_store_visits
+    inputs: {records: $cap.records, agreements: $agreements.agreements, tables: $kpis.tables}
+  #  24. What each open dispute is likely to recover, learned from settled disputes when there are any.
+  - id: score
+    block: score_recovery
+    inputs: {records: $cap.records}
+  #  25. One ranked list of what is worth acting on, from steps 21-24 (every amount worked out here
+  #      with Decimal), and a headline: a model writes it from the top rows when one is available and
+  #      every number in it is checked against what it was given; otherwise a template is used.
+  - id: opportunities
+    block: rank_revenue_opportunities
+    inputs:
+      scores: $score.scores
+      plans: $visitplan.plans
+      anomalies: $anomaly.anomalies
+      estimates: $roi.estimates
 
 # What goes into results.json (make eval): record type -> a list output of a step.
 results:

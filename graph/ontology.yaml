@@ -95,6 +95,26 @@ run_kpis:
     block: forecast_recovery
     definition: One row for each case held for the analyst, with the amount likely to be recovered, the range it could fall in, how sure the rules are and the most likely reason.
     used_for: the Recovery forecast report; a planning estimate that never decides a finding or a filing
+  promo_roi:
+    table: kpi.promo_roi
+    block: estimate_promo_roi
+    definition: One row per agreement - revenue of the promoted products in its stores while it ran, the baseline those store-product pairs sell with no promotion (adjusted for the market), the incremental revenue, the fees paid for the same months, the return on fee, how sure that is, the revenue missed in stores that did not run it, and a recommendation.
+    used_for: the Promotion ROI report; supporting evidence only, it never decides a finding or a filing
+  deduction_anomalies:
+    table: kpi.deduction_anomalies
+    block: detect_deduction_anomalies
+    definition: One row for each retailer-month in the last few months whose invalid share, or disputable amount, is several times the same retailer's own earlier months - the numbers behind it, the amount that could be disputed and how sure that is.
+    used_for: the Revenue opportunities report; a prompt to look at a retailer, never a finding
+  store_visit_plan:
+    table: kpi.store_visit_plan
+    block: plan_store_visits
+    definition: One row for each agreement whose recent months had fewer than half its stores visited - how many more stores a month to visit, what its cases held for too few visits have cost, and the monthly fee that cannot be checked while coverage stays thin.
+    used_for: the Revenue opportunities report; a plan for next month, never a finding
+  recovery_scores:
+    table: kpi.recovery_scores
+    block: score_recovery
+    definition: One row for each open invalid or partial deduction with its disputable amount, the chance of winning it learned from settled disputes (or the starting rate when there are none) and the expected amount.
+    used_for: the Revenue opportunities report; a planning estimate that never decides a finding or a filing
   approved_kpis:
     table: kpi.approved_kpis
     block: compute_approved_kpis
@@ -147,3 +167,23 @@ area_kpis:
     unit: percent
     definition: Average weekly units while the promotion ran, against the average week before it started. Supporting evidence only.
     source: kpi.promo_sales_lift
+  promo_roi:
+    name: Return on promotion fees
+    unit: percent
+    definition: Incremental revenue at the brand's gross margin, less the fees paid, over the fees paid, across agreements with a baseline. Incremental revenue is what the promoted store-product pairs sold above their own market-adjusted baseline. Supporting evidence only.
+    source: kpi.promo_roi (estimate_promo_roi)
+  expected_recovery:
+    name: Expected recovery from open disputes
+    unit: INR
+    definition: The disputable amount of every open invalid or partial deduction times the chance of winning it, learned from the disputes already won and lost (a starting rate until there are some).
+    source: kpi.recovery_scores (score_recovery)
+  revenue_at_risk:
+    name: Revenue at risk
+    unit: INR
+    definition: Disputable amount in retailer-months that turned unusual against the retailer's own history, plus the monthly fees that cannot be checked while store visits stay thin.
+    source: kpi.deduction_anomalies (detect_deduction_anomalies), kpi.store_visit_plan (plan_store_visits)
+  missed_promo_revenue:
+    name: Revenue missed by poor execution
+    unit: INR
+    definition: Revenue the promotion would have added in visited store-months that did not comply, at the lift the complying stores of the same agreement achieved.
+    source: kpi.promo_roi (estimate_promo_roi)

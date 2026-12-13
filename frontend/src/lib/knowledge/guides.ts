@@ -95,7 +95,8 @@ export const GUIDES: Doc[] = [
     points: [
       "Approved KPIs: every KPI a person approved for this Subject Area, with its latest value.",
       "Client reports: tables with the figures behind each number; open a row to see its evidence. Every table exports to CSV.",
-      "Promotion deductions also has the Overview: figures by week, month or quarter and the held cases to decide.",
+      "ShelfGuard Report is the statement's own use case: Results (every deduction, as in Runs, Results) and Validation (checks on the run, and the pass test from research/scorecard.md). It has no Overview.",
+      "Promotion deductions has the Overview: figures by week, month or quarter and the held cases to decide.",
       "A Subject Area you added shows its approved KPIs, KPI suggestions and the latest run's results.",
     ],
     follow: ["What are the approved KPIs and their values?", "Why were cases held?"],
@@ -412,6 +413,34 @@ export const GUIDES: Doc[] = [
     tags: "forecast recovery likely recover held cases expected",
     text: "The recovery forecast estimates what each held case is likely to recover and why, so the team can start with the ones worth most. It changes no finding or route.",
   }),
+  g({
+    id: "rule-promo-roi",
+    title: "Promotion ROI",
+    pages: ["report"],
+    tags: "roi return on fee promotion paid back incremental revenue baseline extend renegotiate fix execution missed revenue margin",
+    text: "Promotion ROI says whether each promotion earned back its fee. It compares what the promoted products sold in the agreement's stores with what the same store-product pairs sell when no promotion covers them, adjusted for the market, and sets that extra revenue against the fees for the same months. It changes no finding, amount or filing.",
+    points: [
+      "Extend: paid back well, ran in most stores, measured with confidence.",
+      "Fix execution: too few visited stores ran it; the report shows the revenue missed where it did not run.",
+      "Renegotiate: the extra margin did not cover the fee. Keep: paid back, or too close to call. Not enough data: too few weeks without a promotion to compare with.",
+      "The return is in revenue terms unless the step's gross margin setting is changed.",
+    ],
+    follow: ["Which promotions should we extend?"],
+  }),
+  g({
+    id: "rule-revenue-opportunities",
+    title: "Revenue opportunities",
+    pages: ["report"],
+    tags: "revenue opportunities expected recovery win rate anomaly unusual retailer store visits plan at risk learned outcomes won lost",
+    text: "Revenue opportunities ranks what the latest run found that is worth acting on. The Rank revenue opportunities step feeds it, from the steps before it, and puts them in one list with a headline (a model writes the headline from figures the step already worked out, and a reply with a number it was not given is thrown away; the amounts are never computed by a model). Score expected recovery (how likely each open dispute is to be won, learned from disputes already won and lost), Plan store visits (which stores to visit next month so fewer cases are held for too few visits) and Flag unusual retailer deductions (a retailer whose invalid share or disputable amount jumped against its own earlier months). The Recovery forecast and Promotion ROI steps add their rows too. It changes no finding, amount or filing.",
+    points: [
+      "The amounts are of different kinds (expected recovery, per month, at risk), so they are never added together.",
+      "Until some disputes are marked won or lost, every case uses the starting rate from the step's settings and the report says so; after that the rate is learned per reason, then per retailer, but only if a backtest on the settled disputes shows it predicts better than the starting rate.",
+      "A store visit cannot change a month that has closed: the plan is for next month, and the fee shown is the most that cannot be checked while visits stay thin.",
+      "Open a row for its evidence: the deductions, agreements and stores behind it.",
+    ],
+    follow: ["Which retailer should we talk to first?"],
+  }),
 
   /* ---- Reports ---- */
   g({
@@ -462,10 +491,11 @@ export const GUIDES: Doc[] = [
     id: "concept-subject-area",
     title: "Business Areas and Subject Areas",
     pages: ["design", "report", "kpis", "overview"],
-    tags: "business area subject area commercial finance key account management promotion deductions dispute recovery agreements store execution sales performance recovery forecast",
+    tags: "business area subject area commercial finance key account management shelfguard report validation results promotion deductions dispute recovery agreements store execution sales performance promotion roi recovery forecast",
     text: "A Business Area is the function that owns an outcome (Commercial finance, Key account management). A Subject Area is a view of the pipeline for one problem: its tables, steps, KPIs and reports.",
     points: [
-      "Commercial finance: Promotion deductions (the whole pipeline), Dispute recovery, Recovery forecast.",
+      "Commercial finance: ShelfGuard Report (the statement's use case, first), Promotion deductions, Dispute recovery, Recovery forecast, Promotion ROI, Revenue opportunities.",
+      "ShelfGuard Report holds only the statement's steps and reports what the run decided and checked; every other Subject Area is a business view with its KPIs.",
       "Key account management: Promotion agreements, Store execution, Sales performance.",
       "The Blocks tab lists each Subject Area's own steps and, collapsed, “Needs these steps first”.",
     ],

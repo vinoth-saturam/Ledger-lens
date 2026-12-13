@@ -56,3 +56,16 @@ export function ReportLoading({ label = "Loading the report…" }: { label?: str
     </div>
   );
 }
+
+/** A report area that is still coming: one spinner and what is happening, centred in the space it will fill */
+export function CenterLoading({ label, hint }: { label: string; hint?: string }) {
+  return (
+    <div className="centerload" role="status" aria-live="polite">
+      <span className="centerload__spin">
+        <Spinner size={28} />
+      </span>
+      <p className="centerload__label">{label}</p>
+      {hint && <p className="centerload__hint">{hint}</p>}
+    </div>
+  );
+}

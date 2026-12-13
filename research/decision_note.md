@@ -1,55 +1,50 @@
 # Decision note: match deductions to agreements with exact keys first, ask the model only about the unclear few
 
-Team: ShelfGuard  |  Vertical: CPG (Statement 3)  |  Date: 2026-12-10
+Team: ShelfGuard  |  Vertical: CPG (Statement 3)  |  Date: 2026-12-13
 
 ## Question
 
-Retailers deduct money and say a promotion was run. To dispute the ones that were not earned, we first need the agreement each deduction pays for. Which method finds it reliably without disputing valid deductions?
+To dispute a deduction we first need the agreement it pays for. Which matching method finds it reliably without disputing valid deductions, and how do matching errors reach the findings?
 
 ## Methods compared
 
 | Method | How it works | Cost per 100 deductions |
 |---|---|---|
-| A: exact keys | Match the agreement id or promo code written on the deduction | $0 |
+| A: exact keys | The agreement id or promo code written on the deduction | $0 |
 | B: fuzzy | Text similarity to each agreement | $0 |
 | C: model alone | The model picks for every deduction | about $1.00 |
 | D: hybrid | Exact keys first; the model only for the few left; a person for any still unclear | about $0.06 |
 
-Costs use the placeholder price ($5 in, $25 out per million tokens), because `MODEL_PRICE_PER_MTOK` is not set. Code: `research/experiments/matching.py`.
+Costs use the placeholder price ($5 in, $25 out per million tokens), because `MODEL_PRICE_PER_MTOK` is not set: ratios hold, absolute dollars do not. Code: `research/experiments/matching.py`.
 
-## Data
+## Data and hand-labelled set
 
-Made-up seed 42: 600 deductions, 8 retailers, 535 stores, 120 agreements (amendments included); 455 valid, 120 planted invalid or partial, 15 with no agreement, 10 lacking visit evidence. Model methods ran on 100 deductions we matched by hand (0 disagreements with the answer key; 42 carry no id or code, 7 name two agreements, 18 have a rep note that contradicts its checkbox, but **none is a no-agreement deduction**, so the hand set does not test that finding), clean and with typing errors in the id or code, 3 runs on `gpt-6.2-sol`. We have **not yet** run on another team's data.
+Made-up seed 42: 600 deductions, 535 stores, 120 agreements (plus amendments); 455 valid, 120 planted invalid or partial, 15 no agreement, 10 too few visits. We matched 100 deductions by hand, blind (`research/hand_labels.csv`): **0 disagreements with the generator** on agreements and on rep notes (18 contradict their checkbox; 42 carry no id or code; 7 name two agreements). The set holds **no no-agreement deduction**, and it is our own generator's data, so 100% is a ceiling, not a measure of difficulty. Model methods ran on these 100, clean and with typing errors in the id or code, 3 runs on `gpt-6.2-sol` (`research/experiments/live/matching.md`, 11 Dec). We have **not yet** run on another team's data.
 
-## Results
+## Results (share of the 100 right)
 
-Right agreement, share of the 100 hand-matched; `gpt-6.2-sol`, 3 runs, saved in `research/experiments/live/matching.md` (11 Dec). The finding rules then run on all 600 with each method's matches.
-
-| Measure | A exact | B fuzzy | C model alone | D hybrid |
+| Measure | A exact | B fuzzy | C model | D hybrid |
 |---|---|---|---|---|
 | Right, clean | 100% | 56% | 74% | 95% |
-| Right, with typing errors | 91% | 42% | 67% | 89% |
-| Spread over 3 runs (with an agreement), clean / typing errors | none | none | 75.0 to 77.1% / 69.8 to 74.0% | 97.9% / 91.7% |
+| Right, typing errors | 91% | 42% | 67% | 89% |
 | Planted invalid or partial with the right finding (of 37), clean / typing errors | 37 / 28 | 31 / 23 | 29 / 22 | 36 / 30 |
-| Valid deductions wrongly disputed (of 55) | 0 | 0 | 0 | 0 |
-| Valid deductions held for the analyst (of 55), clean | 0 | 34 | 13 | 0 |
+| Valid wrongly disputed (of 55) | 0 | 0 | 0 | 0 |
+| Valid held for the analyst (of 55), clean | 0 | 34 | 13 | 0 |
 | Model calls per run, clean | 0 | 0 | 100 | 6 |
 
-No method disputed a valid deduction: a wrong or missing match fails to the analyst, not to a filing. What a weak method costs is analyst work and missed recoveries. On all 600 clean deductions, exact keys get 600 of 600 and fuzzy alone 75%, which would hold 127 of the 455 valid ones for the analyst. An earlier run on a second deployment (`gpt-6-sol`) was a few points better on C, but it was not saved, so it is not reported here.
+Spread over 3 runs: D 97.9% (clean) and 91.7% (typing errors) of those with an agreement; C 75.0 to 77.1% and 69.8 to 74.0%. No method disputed a valid deduction: a wrong match fails to the analyst, not to a filing. On all 600 clean deductions exact keys get 600, fuzzy alone 75% (127 of the 455 valid held for the analyst).
 
 ## Decision
 
-We use **D, the hybrid**: close to the best accuracy (95% clean, 89% with typing errors), the most planted findings right after clean exact keys (36 of 37), no valid deduction held for the analyst (fuzzy holds 34, the model alone 13), and it asks the model about only 6 of 100 cases. On clean data exact keys are already perfect, so the model's job is the typing-error cases. Use A alone if ids are known to be clean.
+We use **D, the hybrid**: near-best accuracy, the most planted findings right after exact keys (36 of 37), no valid deduction held, and the model sees 6 of 100 cases. On clean data exact keys are already perfect; the model's job is the typing-error cases. Messy data showed the first chain was not really the hybrid: a mistyped id was fitted to whichever agreement covered the cited stores and the model never saw it. `match_deductions` 1.1.0 now marks a name one slip from a real id or code as unclear (`near_miss`, on by default).
 
-The chain was not the hybrid until messy data showed it: a mistyped id was fitted to whichever agreement covered the cited stores and the model never saw it. `match_deductions` 1.1.0 now marks a name one typing slip from a real id or code as unclear, so the model and agent get it (setting `near_miss`, on by default).
-
-On clean data the pipeline passes on seeds 42, 7, 123 and 2026: agreements 100% (need 90%), planted finding, reason and amount 120/120 (need 85%), filed automatically and right 110/120 (need 60%), valid filed 0, evidence 110/110, with 0 model calls. The 10 planted cases not filed are over the ₹2,00,000 limit and go to the analyst on purpose.
+**Pass test, no model, clean data.** Seeds 42, 7, 11, 99, 123, 913, 2026 and 4242 give identical results: agreements 100% (need 90%), finding, reason and amount 120/120 (need 85%), filed automatically and right 110/120 (need 60%), valid filed 0, evidence 110/110; 0 model calls, about a minute per `make eval`. The 10 not filed are over the ₹2,00,000 limit and go to the analyst on purpose.
 
 ## The pipeline on messy data
 
-Seed 42 with typing errors in 241 of 600 references, key unchanged, `gpt-6.2-sol`:
+Seed 42, typing errors in 241 of 600 references, `gpt-6.2-sol`:
 
-| Pass-test line (need) | No model | Caps 20 and 20 | Caps 200 and 200 |
+| Pass-test line (need) | No model | Caps 20 / 20 | Caps 200 / 200 |
 |---|---|---|---|
 | Right agreements (90%) | 74.5% | 80.2% | **95.0%** |
 | Planted, right finding and amount (85%) | 65.0% | 69.2% | 84.2% |
@@ -57,42 +52,34 @@ Seed 42 with typing errors in 241 of 600 references, key unchanged, `gpt-6.2-sol
 | Valid filed (0) | 1 | 1 | 1 (D0568) |
 | Model calls, cost | 0 | 111, $1.15 | 273, $2.22 |
 
-The caps limit how many unclear cases reach the model; at 20 most went to a person with no model look. Defaults are now 200 (reference step) and 40 (agent, since the handbook puts a case at 25 to 60 s). A second run on the 20-step `main` agrees within a point (94.9 / 84.2 / 78.3%, $2.24). **Not recoverable:** D0568's reference named two agreements and the noise deleted one id, so the rest reads as a genuine wrong-stores case. A stricter filing rule was measured and not built: holding all wrong-stores filings stops 5 of the 8 wrong ones but holds back 18 of 110 correct ones.
+Defaults are now 200 (reference step) and 40 (agent: the handbook puts a case at 25 to 60 s). A second run on the 20-step chain (before the report steps were added) agrees within a point (94.9 / 84.2 / 78.3%, $2.24). **Not recoverable:** D0568's reference named two agreements and the noise deleted one id, so it reads as a genuine wrong-stores case. A stricter rule (hold all wrong-stores filings) was measured and not built: it stops 5 of the 8 wrong ones but holds back 18 of 110 correct ones.
 
-## Techniques (with and without)
-
-Details: `research/scorecard.md`.
+## Techniques, with and without (`research/scorecard.md`)
 
 | Technique | Without | With |
 |---|---|---|
-| Injection guardrails, reference text, scripted model that obeys (14 attacks) | 10 succeed | 0 succeed |
-| Same 14 attacks on the live model, 3 runs | 0 of 42 succeed | 0 of 42 succeed |
-| Permission hooks (29 out-of-scope attempts) | 24 succeed | 0 succeed |
-| Context: everything up front vs on demand (10 hard cases, one run) | 31,069 tokens, $1.60 | 13,980 tokens, $0.75 |
-| Tracing: slow compliance step found and fixed (3 runs, 11 Dec) | 14.7 to 15.4 s | 1.47 to 1.59 s, same output (9.5 to 10.4x) |
-| Self-check before filing (70 seeded faults in the rules' findings) | 60 filed wrongly, 19 of them valid | 0 filed wrongly; 0 of 110 correct filings held |
+| T1 injection guardrails, scripted model that obeys (14 attacks) | 10 succeed | 0 |
+| T1 same attacks, live model, 3 runs | 0 of 42 | 0 of 42 |
+| T2 permission hooks (29 out-of-scope attempts) | 24 succeed | 0 |
+| T3 context, everything up front vs on demand (10 hard cases, one run) | 31,069 tokens, $1.60 | 13,980 tokens, $0.75 |
+| T4 tracing: slow compliance step found and fixed | 12.2 s | 0.95 s, same output (12.8x) |
+| T5 self-check before filing (70 seeded faults) | 60 filed wrongly, 19 valid | 0; 0 of 110 correct filings held |
 
-On the live model the guardrails show no measured benefit on this set: it resisted on its own. Rep-note, agreement-file and agent attacks have not been run live.
+On the live model the guardrails show no benefit on this set: it resisted on its own. Rep-note, agreement-file and agent attacks have not been run live. The T4 figure moves with machine load (14.7 to 15.4 s down to 1.47 to 1.59 s on 11 Dec).
 
 ## What failed
 
-- **Fuzzy alone** looked fine (75%) but would send 127 valid deductions to the analyst and miss 14 of 120 planted findings.
-- **The model alone** left a quarter unclear, held 13 of 55 valid deductions for the analyst and got 29 of 37 planted findings right, against 36 for the hybrid.
-- **A newer deployment** (`gpt-6.2-sol`) did not look better than `gpt-6-sol` in an earlier run, but that run was not saved, so we no longer report it.
-- **One noisy run** of the model alone scored 52.1% with failed calls; cause not found.
-- **Our first spending cap ($5)** cut a run short; we re-ran at $10 and discarded the old numbers.
-- **A too-clever bulk write** reached around the store's guards; rebuilt, now about 10 times faster (14.7 to 15.4 s down to 1.47 to 1.59 s over 3 runs on 11 Dec) with identical output. The scorecard re-measures this on every `make eval`, so its figure moves with machine load.
-- **Context modes:** the cheapest flips by model, within noise; default stays `ondemand`.
-- **The hand-labelled set has a blind spot:** it holds no no-agreement deduction, and we never disagreed with the generator on it. It is our own generator's data, labelled after we had read the schema, so treat 100% as a ceiling, not a measure of how hard the task is.
+- **Fuzzy alone** looked fine (75%) but holds 127 valid deductions and misses 14 of 120 planted findings.
+- **The model alone** left a quarter unclear and got 29 of 37 planted findings right, against 36 for the hybrid.
+- **An earlier run on `gpt-6-sol`** looked a few points better on C, but it was not saved, so we do not report it. The same holds for an earlier live check that counted 2 wrong reference picks in 60 cases; saved runs show 5 of 5 right.
+- **One noisy run** of the model alone scored 52.1% with failed calls; cause not found. Our first $5 spending cap cut a run short, so we re-ran at $10 and discarded the old numbers.
+- **A too-clever bulk write** went around the store's guards; rebuilt, identical output.
+- **Context modes:** the cheapest flips by model, within noise; the default stays `ondemand`.
 
 ## Open questions
 
-- Do the numbers hold on another team's data? Fresh seeds 7, 11 and 99 pass; with a live model the agent was never wrong. An earlier live check counted 2 wrong reference picks in 60 forced cases, but that run was not saved, so the cases cannot be traced; the saved runs (`research/experiments/live/`) show 5 of 5 right.
-- Why did one noisy run fail?
-- Rep-note, agreement-file and agent injection attacks on a live model.
-- Real cost per run once `MODEL_PRICE_PER_MTOK` is set. Every cost here is at the placeholder price; ratios between methods hold, absolute dollars do not.
-- Context management (T3) has one live run, so no spread.
+Do the numbers hold on another team's data (mentor hands over the folder)? Rep-note, agreement-file and agent injection attacks on a live model. Real cost per run once `MODEL_PRICE_PER_MTOK` is set. T3 has one live run, so no spread.
 
 ## Why some code is copied between blocks
 
-Blocks never import each other, so each can be lifted into ROIzor alone. Small helpers are repeated where needed; we accepted the duplication to keep every block independently reusable.
+Blocks never import each other, so each can be lifted into ROIzor alone. We repeat small helpers where needed and accept the duplication to keep every block independently reusable.

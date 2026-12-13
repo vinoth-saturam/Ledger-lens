@@ -31,7 +31,7 @@ import { ArrowRightIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, SparklesI
 import { ownArea, ownSubject } from "@/lib/catalog";
 import { countStates, draftFromText, draftWithModel, groupFields, resolvedValues, starterGraph, statusOf, suggestedSubjects, titleFrom, valueOf } from "@/lib/intake";
 import { navigate } from "@/lib/router";
-import { askFor } from "@/lib/place";
+import { askFor, askForCanvas } from "@/lib/place";
 import { useRailOpen } from "@/lib/rail";
 import { answerSetup, exampleDescription, setupSnapshot, setupSuggestions, type SetupAction } from "@/lib/setupAssistant";
 import { askModel } from "@/lib/knowledge/ask";
@@ -353,10 +353,12 @@ export default function OnboardingPage() {
       owner: "",
       graph: starterGraph({ kind: kind.id, values }),
     });
+    askForCanvas();
     navigate("/");
   };
   const openSample = () => {
     startUseCase(sampleSpec());
+    askForCanvas();
     navigate("/");
   };
 
@@ -441,7 +443,7 @@ export default function OnboardingPage() {
             <IconButton variant="ghost" icon={SparklesIcon} label="Assistant" aria-expanded={assistantOpen} pressed={assistantOpen} onClick={() => setAssistantOpen((o) => !o)} />
           </Tooltip>
           {spec && (
-            <Button variant="ghost" size="sm" iconRight={<Icon icon={ArrowRightIcon} />} onClick={() => navigate("/")}>
+            <Button variant="ghost" size="sm" iconRight={<Icon icon={ArrowRightIcon} />} onClick={() => { askForCanvas(); navigate("/"); }}>
               {`Back to “${spec.title}”`}
             </Button>
           )}

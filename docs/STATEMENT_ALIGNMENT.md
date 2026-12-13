@@ -93,6 +93,16 @@ Settled by `data/SCHEMA.md` §6: the naming forms are a closed list, and a refer
 | Research: exact keys vs fuzzy vs model; accuracy on all 600, cost, error flow to findings | matching comparison | R2 |
 | Hand-match 100 blind, record contradicting notes, report disagreement, fix generator | hand-labelled set | D8 |
 
+### Where the statement shows in the web app
+
+The Studio's first Subject Area, **ShelfGuard Report** (`service/studio.py` `STATEMENT_ID`), is the statement's use case: its canvas is exactly the six stages, and its Report screen has two reports. Every other Subject Area is a business view of the same pipeline.
+
+| Statement item | Report | Where it comes from |
+|---|---|---|
+| Stage 4 and 5: finding, reason, amount, route, evidence for all 600 | Run results | `run_findings` of the latest run (the rows of Runs, Results) |
+| Stage 5 limits: never a valid deduction filed, within `auto_file_limit_inr`, every matched agreement cited | Validation, "Checks on this run" | `reports._checks`: from the findings alone, no answer key |
+| Pass test, tagged cases, cases we got wrong, run health | Validation, scorecard sections | `research/scorecard.md` written by `make eval` (`service/scorecard.py` reads the file, never `_key/`) |
+
 ## 8. Pass test
 
 | Line | Threshold | Where we protect it |

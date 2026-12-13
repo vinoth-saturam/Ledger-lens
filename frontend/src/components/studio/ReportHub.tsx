@@ -1,19 +1,22 @@
-/* Reports follow the selected Subject Area. Promotion deductions has the run overview;
- * other subjects show their own KPIs and report sections. */
+/* Reports follow the selected Subject Area. ShelfGuard Report (the statement's use case) has only its own reports,
+ * Results and Validation; Promotion deductions has the run overview; the other subjects show their own KPIs and
+ * report sections. */
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { businessAreas } from "@/data/taxonomy";
 import { activity, api, onActivity } from "@/lib/backend";
 import { showReport, useReportSection } from "@/lib/reportSection";
+import { EmptyState } from "@/components/ui/empty-state";
 import { ClientReport } from "./ClientReport";
+import { CenterLoading } from "./Loading";
 import { SubjectReport, type ReportSubject } from "./SubjectReport";
 
 export function ReportHub({ useCase, area, subjects, overview }: { useCase: number | undefined; area: string; subjects: string[]; overview: ReactNode }) {
   const selection = useReportSection();
   const home = subjects[0];
   const scope = `${useCase ?? "new"}:${area}:${home ?? "none"}`;
-  const section = selection.scope === scope ? selection.id : home;
+  const selected = selection.scope === scope ? selection.id : home;
   const [loaded, setLoaded] = useState<{ scope: string; reports: { id: string; title: string }[] }>({ scope: "", reports: [] });
   const available = loaded.scope === scope ? loaded.reports : [];
   // Until the service says which reports have rows, the Subject Area's reports show as loading
@@ -40,7 +43,11 @@ export function ReportHub({ useCase, area, subjects, overview }: { useCase: numb
   const picked = subjects.map(named).filter((s): s is ReportSubject => !!s);
   const list = picked;
   const homeSubject = list.find((s) => s.id === home);
-  const reports = available.filter((r) => homeSubject?.reports?.some((own) => own.id === r.id));
+  // In the subject's own order (Results, then Validation), whatever order the service lists them in
+  const reports = (homeSubject?.reports ?? []).map((own) => available.find((r) => r.id === own.id)).filter((r): r is { id: string; title: string } => !!r);
+  // A subject with no business Overview opens on its first report
+  const overviewless = businessAreas.find((a) => a.id === area)?.subjectAreas.find((s) => s.id === home)?.overview === false;
+  const section = overviewless && selected === home ? (reports[0]?.id ?? home) : selected;
 
   // A report id (the library opens "ledger" or "agreements") opens the Subject Area that holds it
   const open = list.find((s) => s.id === section) ?? list.find((s) => reports.some((r) => r.id === section) && s.id === home) ?? homeSubject ?? list[0];
@@ -65,14 +72,20 @@ export function ReportHub({ useCase, area, subjects, overview }: { useCase: numb
             aria-label={`${open.name} reports`}
             kind="tabs"
             size="sm"
-            value={homeReport?.id ?? "overview"}
+            value={homeReport?.id ?? (overviewless ? (reports[0]?.id ?? "") : "overview")}
             onChange={(v) => showReport(v === "overview" ? open.id : v, scope)}
-            options={[{ value: "overview", label: "Overview" }, ...reports.map((r) => ({ value: r.id, label: r.title }))]}
+            options={[...(overviewless ? [] : [{ value: "overview", label: "Overview" }]), ...reports.map((r) => ({ value: r.id, label: r.title }))]}
           />
         </div>
       )}
       {!open ? (
         <p className="muted small">Pick a Subject Area on the canvas to see its reports.</p>
+      ) : overviewless && open.id === home && !homeReport ? (
+        asking ? (
+          <CenterLoading label="Loading the reports…" hint="Getting the latest run" />
+        ) : (
+          <EmptyState bare tall title="Nothing has run yet" text="Start a test run, then open this report." />
+        )
       ) : open.id === home ? (
         homeReport ? <ClientReport id={homeReport.id} title={homeReport.title} useCase={useCase} /> : open.id === "promotion-deductions" ? overview : subjectOverview
       ) : (

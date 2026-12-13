@@ -25,7 +25,15 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import delete, select, text  # noqa: E402
 
 from contract.model import FakeModel, ModelError  # noqa: E402
-from service import canvas_flow, notify, reports, security, studio, studio_api  # noqa: E402
+from service import (
+    canvas_flow,
+    notify,
+    reports,
+    scorecard,
+    security,
+    studio,
+    studio_api,
+)  # noqa: E402
 from service.config import ROOT, Config, Email, from_env  # noqa: E402
 from service.db import make_engine, make_sessions  # noqa: E402
 from service.main import create_app  # noqa: E402
@@ -451,8 +459,9 @@ def test_kpi_definitions_match_what_is_computed() -> None:
         for path in (ROOT / "blocks").glob("*/block.py")
         for table in re.findall(r'"(kpi\.[a-z_]+)"', path.read_text("utf-8"))
     }
-    # agreement_scope is a working table for the sales lift, not a KPI
-    assert {k["table"] for k in kpis["run"]} == written - {"kpi.agreement_scope"}
+    # agreement_scope and promo_roi_scope are working tables (sales lift, ROI), not KPIs
+    working = {"kpi.agreement_scope", "kpi.promo_roi_scope"}
+    assert {k["table"] for k in kpis["run"]} == written - working
     # every figure a subject area names has its wording
     named = {k["name"] for k in kpis["areas"]} | set(studio.KPIS)
     for area in studio.business_areas([]):
@@ -465,7 +474,8 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     areas = {a["id"]: [s["id"] for s in a["subjects"]] for a in catalog["areas"]}
     assert areas == {
         "commercial-finance": [
-            "promotion-deductions", "dispute-recovery", "recovery-forecast",
+            "shelfguard-report", "promotion-deductions", "dispute-recovery",
+            "recovery-forecast", "promotion-roi", "revenue-opportunities",
         ],
         "key-account-management": [
             "promotion-agreements", "store-execution", "sales-performance",
@@ -476,9 +486,34 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     assert all(
         s["blocks"] and {b["id"] for b in s["blocks"]} <= types for s in subjects
     )
-    # the first subject area is the whole pipeline, and every report has a home
-    assert len(subjects[0]["blocks"]) == 20 and subjects[0]["needs"] == []
+    # the first subject area is the whole pipeline for deductions: the recovery forecast, the
+    # promotion ROI and the revenue opportunities steps are subject areas of their own, so their
+    # steps are not offered here
+    optional = ["forecast", "roi", "anomaly", "visitplan", "score", "opportunities"]
+    assert len(subjects[0]["blocks"]) == 19 and subjects[0]["needs"] == []
+    assert not {f"sg-{s}" for s in optional} & {b["id"] for b in subjects[0]["blocks"]}
+    assert catalog["optionalSteps"] == optional
+    assert {f"sg-{s}" for s in optional} <= {
+        n["type"] for n in catalog["graph"]["nodes"]
+    }
     by_id = {x["id"]: x for x in subjects}
+    # ShelfGuard Report is the statement's use case as one Subject Area, first in the library:
+    # exactly the statement's steps, no KPI-insight cards, no business overview, and two reports
+    # of its own: what the run decided and the checks behind the pass test
+    statement = by_id["shelfguard-report"]
+    assert subjects[0] is statement and statement["name"] == "ShelfGuard Report"
+    assert [b["id"] for b in statement["blocks"]] == [
+        f"sg-{s}" for s in studio.STATEMENT_STEPS
+    ]
+    assert statement["insights"] is False and statement["overview"] is False
+    assert [r["id"] for r in statement["reports"]] == ["results", "validation"]
+    # every other Subject Area is a business view and keeps its own reports
+    assert "results" not in {
+        r["id"] for s in subjects[1:] for r in s["reports"]
+    } and "validation" not in {r["id"] for s in subjects[1:] for r in s["reports"]}
+    assert all(
+        s.get("insights", True) and s.get("overview", True) for s in subjects[1:]
+    )
 
     def ids(key: str, sid: str) -> list[str]:
         return [b["id"] for b in by_id[sid][key]]
@@ -498,6 +533,13 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
         "Store compliance"
     ]  # fmt: skip
     assert by_id["store-execution"]["kpis"] == ["Store compliance"]
+    assert ids("blocks", "sales-performance") == ["sg-kpis"]
+    assert [r["id"] for r in by_id["sales-performance"]["reports"]] == ["sales"]
+    assert ids("blocks", "promotion-roi") == ["sg-roi"]
+    assert [r["id"] for r in by_id["promotion-roi"]["reports"]] == ["roi"]
+    assert by_id["promotion-roi"]["kpis"] == [
+        "Return on promotion fees", "Revenue missed by poor execution",
+    ]  # fmt: skip
     shown = {r["id"] for s in subjects for r in s["reports"]}
     assert shown == set(reports.REPORTS) == set(studio.REPORT_TITLES)
 
@@ -1030,17 +1072,19 @@ def starter_graph(catalog: dict[str, Any], subject_id: str) -> dict[str, Any]:
     }
 
 
-def test_the_optional_forecast_step_never_blocks_going_live(
-    world: dict[str, Any],
+@pytest.mark.parametrize("card", ["sg-forecast", "sg-roi"])
+def test_an_optional_step_never_blocks_going_live(
+    world: dict[str, Any], card: str
 ) -> None:
-    """A canvas saved before the forecast step existed has no card for it: not a drawing mistake."""
+    """A canvas saved before an optional step existed has no card for it: not a drawing
+    mistake, and leaving it out cuts no other step off the flow."""
     catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
     config = world["app"].state.config
     graph = catalog["graph"]
     assert studio.graph_problems(config, graph) == []
 
-    gone = {n["id"] for n in graph["nodes"] if n["type"] == "sg-forecast"}
-    assert gone, "the default canvas draws the forecast step"
+    gone = {n["id"] for n in graph["nodes"] if n["type"] == card}
+    assert gone, f"the default canvas draws {card}"
     without = {
         "nodes": [n for n in graph["nodes"] if n["id"] not in gone],
         "edges": [
@@ -1206,7 +1250,9 @@ def _starter_flow(
     want = {b["id"] for b in subject["needs"] + subject["blocks"]}
     graph = catalog["graph"]
     kind = {n["id"]: n["type"] for n in graph["nodes"]}
-    ids = [e["to"] for e in graph["edges"] if kind.get(e["to"]) in want]
+    ids = list(
+        dict.fromkeys(e["to"] for e in graph["edges"] if kind.get(e["to"]) in want)
+    )
     nodes = [n for n in graph["nodes"] if n["id"] in ids or n["type"] == "trigger"]
     edges = [{"from": "trigger", "to": ids[0]}]
     edges += [{"from": a, "to": b} for a, b in zip(ids, ids[1:], strict=False)]
@@ -1243,6 +1289,464 @@ def test_a_subject_areas_starter_flow_includes_the_steps_whose_tables_it_reads(
         admin.get(f"/api/studio/reports/forecast/detail?key={cases[0]['deduction']}")
     )
     assert detail["rows"] and "Next step" in detail["text"]
+
+
+def test_a_canvas_without_the_optional_steps_still_gives_findings_and_figures(
+    world: dict[str, Any],
+) -> None:
+    """The recovery forecast and the promotion ROI are Subject Areas of their own, so a new use case's
+    canvas leaves them out. It is still the whole pipeline: its findings, KPIs, trend and breakdowns
+    reach the Report. A flow that lacks a required step is still a smaller flow, with no findings."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    graph = catalog["graph"]
+    optional = {
+        n["id"]
+        for n in graph["nodes"]
+        if n["type"].removeprefix("sg-") in studio.OPTIONAL_STEPS
+    }
+    assert optional == set(studio.OPTIONAL_STEPS)
+    default = {
+        "nodes": [n for n in graph["nodes"] if n["id"] not in optional],
+        "edges": [
+            e
+            for e in graph["edges"]
+            if e["from"] not in optional and e["to"] not in optional
+        ],
+    }
+    assert not studio.partial_flow(world["app"].state.config, default)
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "Promotion deductions", "owner": "", "graph": default, "createdAt": 22,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    assert not set(studio.OPTIONAL_STEPS) & set(run["plan"])
+    report = activity(admin)["report"]
+    assert report["periods"]["week"]["labels"], "no figures: the run kept no findings"
+    # The Overview's cards are the KPIs the service measured, named with the series, so they do not
+    # depend on which Subject Area the library lists first
+    for period in report["periods"].values():
+        assert period["kpis"] == list(studio.KPIS)
+        assert len(period["series"]) == len(period["compare"]) == len(studio.KPIS)
+    assert report["decisions"] or report["waiting"] is not None
+
+    # Without a required step it is a smaller flow
+    short = {
+        "nodes": [n for n in default["nodes"] if n["id"] != "verify"],
+        "edges": [
+            e for e in default["edges"] if e["from"] != "verify" and e["to"] != "verify"
+        ],
+    }
+    assert studio.partial_flow(world["app"].state.config, short)
+
+
+def test_shelfguard_report_runs_the_statements_steps_and_reports_the_run_and_its_checks(
+    world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first Subject Area is the statement's own use case: a run of exactly its steps, a Results
+    report that is what Runs, Results shows, and a Validation report that holds the checks made on the
+    run itself and the pass test `make eval` wrote to research/scorecard.md (never the answer key)."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["shelfguard-report"], "subjectsPicked": True,
+        "title": "ShelfGuard Report", "owner": "",
+        "graph": _starter_flow(catalog, "commercial-finance", "shelfguard-report"),
+        "createdAt": 31,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    # only the statement's six stages ran: no KPI-insight step, none of the report-only steps
+    assert set(run["plan"]) == set(studio.STATEMENT_STEPS)
+    assert not {"semantic", "proposals", "approved", *studio.OPTIONAL_STEPS} & set(
+        run["plan"]
+    )
+
+    # a scorecard as `make eval` writes it, for a dataset other than this run's
+    card = tmp_path / "scorecard.md"
+    card.write_text(
+        "# Scorecard\n\n- Data: `data/out`\n- Generated: 2026-12-12 20:29 UTC\n"
+        "- Statement 3, seed 7; results statement 3\n\n## Pass test\n\n"
+        "| Line | Value | Need | Result |\n|---|---|---|---|\n"
+        "| Right agreement_ids | 100.0% | >= 90% | PASS |\n"
+        "| Valid deductions filed automatically | 0 | 0 | PASS |\n"
+        "| Planted filed automatically | 40.0% | >= 60% | FAIL |\n",
+        "utf-8",
+    )
+    monkeypatch.setattr(scorecard, "SCORECARD", card)
+
+    available = {
+        r["id"] for r in ok(admin.get("/api/studio/reports/available"))["reports"]
+    }
+    assert {"results", "validation"} <= available
+
+    results = ok(admin.get("/api/studio/reports/results"))
+    assert results["title"] == "Run results"
+    stats = {s["label"]: s["value"] for s in results["stats"]}
+    every = rows_of(results, "results")
+    assert stats["Deductions"] == len(every) == 600
+    routes = {r["route"]: r["deductions"] for r in rows_of(results, "routes")}
+    assert sum(routes.values()) == 600
+    assert stats["Filed automatically"] == routes["Filed automatically"]
+    assert stats["Held for the analyst"] == routes["Analyst queue"]
+    assert {r["finding"] for r in every} <= {
+        "valid", "invalid", "partial", "no agreement", "insufficient evidence",
+    }  # fmt: skip
+    assert all(
+        r["finding"] == "valid" for r in every if r["route"] == "Nothing to dispute"
+    )
+    # an automatic filing has a calculation and cites its evidence, which the detail lays out
+    filed = next(r for r in every if r["route"] == "Filed automatically")
+    behind = ok(admin.get(f"/api/studio/reports/results/detail?key={filed['_key']}"))
+    assert behind["text"] and behind["rows"]
+    assert any(e["source"] == "agreements" for e in behind["rows"])
+    assert admin.get("/api/studio/reports/results/detail?key=D9999").status_code == 404
+
+    validation = ok(admin.get("/api/studio/reports/validation"))
+    assert validation["title"] == "Validation"
+    checks = rows_of(validation, "checks")
+    assert len(checks) >= 8
+    # a clean run breaks none of the statement's rules, and the check is not a stub
+    assert {c["result"] for c in checks} == {"Pass"}, checks
+    assert all(c["broken"] == 0 for c in checks)
+    names = " ".join(c["check"] for c in checks)
+    assert "Valid deductions filed automatically" in names and "filing limit" in names
+    # the scorecard's pass test is shown as written, and is plainly another dataset's
+    pass_test = rows_of(validation, "scorecard-pass-test")
+    assert [r["c3"] for r in pass_test] == ["PASS", "PASS", "FAIL"]
+    text = next(
+        s["text"] for s in validation["sections"] if s["id"] == "scorecard-pass-test"
+    )
+    assert "seed 7" in text and "this run is on seed 42" in text
+    stats = {s["label"]: s["value"] for s in validation["stats"]}
+    assert stats["Checks failed"] == 0 and stats["Pass-test lines met (of 3)"] == 2
+    # the research comparisons are not validation
+    assert not any("matching" in s["title"].lower() for s in validation["sections"])
+
+    # a missing scorecard is said, and the run's own checks still show
+    monkeypatch.setattr(scorecard, "SCORECARD", tmp_path / "none.md")
+    again = ok(admin.get("/api/studio/reports/validation"))
+    assert "make eval" in again["note"] and rows_of(again, "checks")
+    assert [s["id"] for s in again["sections"]] == ["checks"]
+
+    for name in ("results", "validation"):
+        reply = admin.get(f"/api/studio/reports/{name}.csv")
+        assert reply.status_code == 200, name
+    exported = admin.get("/api/studio/reports/results.csv").text
+    assert len(list(csv.reader(io.StringIO(exported)))) == 601
+
+
+def test_the_validation_checks_catch_a_run_that_breaks_the_statements_rules() -> None:
+    """Each check fires on exactly the finding that breaks its rule: none is a stub that always passes."""
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    def finding(**over: Any) -> RunFinding:
+        base: dict[str, Any] = {
+            "deduction_id": "D1", "finding": "invalid", "reason": "duplicate",
+            "disputable_amount": Decimal("1000"), "amount_deducted": Decimal("1000"),
+            "route": "auto_filed", "agreement_ids": ["A001"],
+            "evidence": [
+                {"source": "deductions", "id": "D1"},
+                {"source": "agreements", "id": "A001"},
+                {"source": "deductions", "id": "D0"},
+            ],
+        }  # fmt: skip
+        return RunFinding(**{**base, **over})
+
+    ctx: Any = SimpleNamespace(
+        dataset=SimpleNamespace(
+            filing_limit=Decimal("200000"), row_counts={"deductions": 9}
+        )
+    )
+
+    def broken(prefix: str, *items: RunFinding) -> int | None:
+        found = [
+            c
+            for c in reports._checks(ctx, list(items))
+            if c["check"].startswith(prefix)
+        ]
+        assert len(found) == 1, prefix
+        return found[0]["broken"]  # type: ignore[no-any-return]
+
+    clean = reports._checks(ctx, [finding()])
+    # only the dataset-size check fails (9 rows expected, 1 given); the other eleven pass
+    assert {c["check"]: c["result"] for c in clean}[
+        "Deductions of the dataset missing from the results"
+    ] == "Fail"
+    assert [c["broken"] for c in clean if "missing from" not in c["check"]] == [0] * 11
+    # invalid is the whole deduction; partial may be less
+    short = finding(disputable_amount=Decimal("900"))
+    assert broken("Invalid findings not disputed for the full", short) == 1
+    assert (
+        broken(
+            "Invalid findings not disputed for the full",
+            finding(
+                finding="partial", reason="over_fee", disputable_amount=Decimal("1")
+            ),
+        )
+        == 0
+    )
+    assert broken("Invalid or partial findings neither", finding(route="none")) == 1
+    assert broken("Invalid or partial findings neither", finding(route="analyst")) == 0
+    thin = finding(
+        finding="insufficient_evidence", reason="", disputable_amount=Decimal(0)
+    )
+    assert broken("No-agreement or insufficient-evidence", thin) == 1
+    assert broken("No-agreement or insufficient-evidence", finding(finding="no_agreement", route="analyst")) == 0  # fmt: skip
+    # the deciding item: the earlier deduction for a duplicate, a visit for below compliance
+    own_only = [{"source": "deductions", "id": "D1"}, {"source": "agreements", "id": "A001"}]  # fmt: skip
+    assert broken("Automatic filings without their deciding", finding(evidence=own_only)) == 1  # fmt: skip
+    low = finding(reason="below_compliance", evidence=own_only)
+    assert broken("Automatic filings without their deciding", low) == 1
+    seen = [*own_only, {"source": "visits", "id": "V1"}]
+    assert broken("Automatic filings without their deciding", finding(reason="below_compliance", evidence=seen)) == 0  # fmt: skip
+    over = finding(finding="partial", reason="over_fee", disputable_amount=Decimal("1"), evidence=own_only)  # fmt: skip
+    assert broken("Automatic filings without their deciding", over) == 0
+
+    valid = finding(finding="valid", reason="", disputable_amount=Decimal(0))
+    assert broken("Valid deductions filed automatically", valid) == 1
+    assert (
+        broken("Automatic filings over", finding(disputable_amount=Decimal("200001")))
+        == 1
+    )
+    assert (
+        broken("Automatic filings over", finding(disputable_amount=Decimal("200000")))
+        == 0
+    )
+    assert broken("Automatic filings that do not cite", finding(evidence=[])) == 1
+    assert broken("Automatic filings that are not", valid) == 1
+    none = finding(finding="no_agreement", route="analyst")
+    assert broken("Valid, no-agreement", none) == 1
+    zero = finding(finding="partial", disputable_amount=Decimal(0), route="analyst")
+    assert broken("Invalid or partial findings with no", zero) == 1
+    assert broken("Deductions without a known route", finding(route="elsewhere")) == 1
+    bare: Any = SimpleNamespace(
+        dataset=SimpleNamespace(filing_limit=None, row_counts={})
+    )
+    assert {c["result"] for c in reports._checks(bare, [finding()])} >= {"Not checked"}
+
+
+def test_promotion_roi_is_a_subject_area_with_its_own_flow_and_report(
+    world: dict[str, Any],
+) -> None:
+    """A Subject Area of Commercial finance: its flow repeats every step the ROI needs and runs
+    the ROI step after the compliance step it reads; its report says what to do with each
+    agreement, with the calculation and evidence behind it."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    subject = next(s for s in area["subjects"] if s["id"] == "promotion-roi")
+    assert [b["id"] for b in subject["blocks"]] == ["sg-roi"]
+    assert {"sg-load", "sg-agreements", "sg-kpis"} <= {
+        b["id"] for b in subject["needs"]
+    }
+    assert [r["id"] for r in subject["reports"]] == ["roi"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-roi"], "subjectsPicked": True,
+        "title": "Promotion ROI", "owner": "",
+        "graph": _starter_flow(catalog, "commercial-finance", "promotion-roi"),
+        "createdAt": 21,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    plan = run["plan"]
+    assert "roi" in plan and plan.index("kpis") < plan.index("roi")
+    assert "rules" not in plan  # no finding is made or changed on the way
+
+    report = ok(admin.get("/api/studio/reports/roi"))
+    assert report["title"] == "Promotion ROI"
+    actions = next(s for s in report["sections"] if s["id"] == "actions")["rows"]
+    rows = next(s for s in report["sections"] if s["id"] == "agreements")["rows"]
+    assert rows and sum(a["agreements"] for a in actions) == len(rows)
+    assert {r["action"] for r in rows} <= {
+        "Extend", "Fix execution", "Renegotiate", "Keep", "Not enough data",
+    }  # fmt: skip
+    assert all(r["why"] and r["retailer"] for r in rows)
+    stats = {s["label"]: s["value"] for s in report["stats"]}
+    assert stats["Fees paid"] > 0 and stats["Agreements measured"] <= len(rows)
+    detail = ok(admin.get(f"/api/studio/reports/roi/detail?key={rows[0]['agreement']}"))
+    assert "incremental" in detail["text"]
+    assert any(e["source"] == "agreements" for e in detail["rows"])
+    available = ok(admin.get("/api/studio/reports/available"))["reports"]
+    assert "roi" in {r["id"] for r in available}
+
+
+def test_revenue_opportunities_is_a_subject_area_that_ranks_what_its_steps_found(
+    world: dict[str, Any],
+) -> None:
+    """A Subject Area of Commercial finance rolling up the forecast, the ROI and the three revenue
+    opportunities steps: its flow runs them after the filing steps, and its report ranks the rows
+    with their evidence. Every amount is read from a step's output, none is made in the report."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    subject = next(s for s in area["subjects"] if s["id"] == "revenue-opportunities")
+    assert {b["id"] for b in subject["blocks"]} == {
+        "sg-forecast", "sg-roi", "sg-anomaly", "sg-visitplan", "sg-score",
+        "sg-opportunities",
+    }  # fmt: skip
+    assert {"sg-load", "sg-agreements", "sg-kpis", "sg-cap"} <= {
+        b["id"] for b in subject["needs"]
+    }
+    assert [r["id"] for r in subject["reports"]] == ["opportunities"]
+    # None of the five is drawn on the whole-pipeline canvas of Promotion deductions
+    first = area["subjects"][0]
+    assert not {"sg-anomaly", "sg-visitplan", "sg-score", "sg-opportunities"} & {
+        b["id"] for b in first["blocks"]
+    }
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["revenue-opportunities"], "subjectsPicked": True,
+        "title": "Revenue opportunities", "owner": "",
+        "graph": _starter_flow(catalog, "commercial-finance", "revenue-opportunities"),
+        "createdAt": 23,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    plan = run["plan"]
+    assert {"anomaly", "visitplan", "score", "roi", "forecast", "opportunities"} <= set(
+        plan
+    )
+    assert plan.index("cap") < plan.index("score") and plan.index("kpis") < plan.index(
+        "visitplan"
+    )
+
+    report = ok(admin.get("/api/studio/reports/opportunities"))
+    assert report["title"] == "Revenue opportunities"
+    ranked = next(s for s in report["sections"] if s["id"] == "ranked")["rows"]
+    assert ranked
+    # Cash that can be claimed comes first, upside last; within a kind, the larger amount first
+    order = [
+        "Recover (expected)",
+        "Stop losing (per month)",
+        "At risk",
+        "Earn more (per month)",
+    ]
+    positions = [order.index(r["kind"]) for r in ranked]
+    assert positions == sorted(positions)
+    for kind in order:
+        worth = [r["worth"] for r in ranked if r["kind"] == kind]
+        assert worth == sorted(worth, reverse=True)
+    assert len(ranked) <= 8 * 6  # a handful of each source, not a row per agreement
+    assert all(r["why"] and r["action"] and r["source"] and r["kind"] for r in ranked)
+    kinds = {r["kind"] for r in ranked}
+    assert "Recover (expected)" in kinds  # open disputes held for the analyst
+    stats = {s["label"]: s["value"] for s in report["stats"]}
+    assert stats["Cash to claim (expected)"] > 0
+    # No dispute has been won or lost in this data set: the report says the rate is the starting one
+    rates = next(s for s in report["sections"] if s["id"] == "rates")
+    assert "starting rate" in rates["text"]
+    # The headline is in the report, built from the rows; a model only writes it when one is set up
+    headline = next(s for s in report["sections"] if s["id"] == "themes")["text"]
+    assert "opportunities" in headline
+    assert (
+        "Built from the figures below" in headline or "Written by a model" in headline
+    )
+    assert all(r["basis"] == "Starting rate" for r in rates["rows"])
+    # Every row opens onto the evidence behind it
+    for row in ranked[:6]:
+        detail = ok(
+            admin.get(f"/api/studio/reports/opportunities/detail?key={row['_key']}")
+        )
+        assert detail["rows"], row["_key"]
+    available = ok(admin.get("/api/studio/reports/available"))["reports"]
+    assert "opportunities" in {r["id"] for r in available}
+
+
+def test_a_saved_revenue_opportunities_canvas_without_the_ranking_card_gets_it_and_reports(
+    world: dict[str, Any],
+) -> None:
+    """A canvas saved before the ranking step existed (the other four are on it): the card is added,
+    fed by each of them, the test run takes it, and the report has its figures, not an empty page."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    flow = _starter_flow(catalog, "commercial-finance", "revenue-opportunities")
+    old = {
+        "nodes": [n for n in flow["nodes"] if n["type"] != "sg-opportunities"],
+        "edges": [
+            e
+            for e in flow["edges"]
+            if e["to"] != "opportunities" and e["from"] != "opportunities"
+        ],
+    }
+    assert "sg-score" in {n["type"] for n in old["nodes"]}
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["revenue-opportunities"], "subjectsPicked": True,
+        "title": "Revenue opportunities (saved earlier)", "owner": "", "graph": old,
+        "createdAt": 24,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    shown = activity(admin)["spec"]["graph"]
+    added = next(n for n in shown["nodes"] if n["type"] == "sg-opportunities")
+    fed = {e["from"] for e in shown["edges"] if e["to"] == added["id"]}
+    assert {"score", "visitplan", "anomaly", "roi"} <= fed
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    assert "opportunities" in run["plan"]
+    report = ok(admin.get("/api/studio/reports/opportunities"))
+    stats = {s["label"]: s["value"] for s in report["stats"]}
+    assert stats["Cash to claim (expected)"] > 0
+    assert (
+        stats["Promotion fees paid"] > 0
+        and stats["Return on promotion fees"] is not None
+    )
+    themes = next(s for s in report["sections"] if s["id"] == "themes")["rows"]
+    assert themes and all(
+        r["worth"] > 0 and r["count"] > 0 and r["note"] for r in themes
+    )
+    # The first theme is the cash to claim; the upside comes last
+    assert (
+        themes[0]["kind"] == "Recover (expected)"
+        or themes[0]["kind"] == "Stop losing (per month)"
+    )
+    assert themes[-1]["kind"] in ("Earn more (per month)", "At risk")
+
+
+def test_a_ranking_card_that_is_off_is_left_off_and_a_missing_feeder_is_no_error(
+    world: dict[str, Any],
+) -> None:
+    """Switching the card off is the person's choice and is kept; a canvas with the ranking card but
+    only some of the steps it ranks still runs, the missing ones are simply not in the list."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    flow = _starter_flow(catalog, "commercial-finance", "revenue-opportunities")
+    drop = {"roi", "anomaly", "forecast"}
+    nodes = [n for n in flow["nodes"] if n["id"] not in drop]
+    ids = [n["id"] for n in nodes if n["type"] != "trigger"]
+    edges = [{"from": "trigger", "to": ids[0]}]
+    edges += [{"from": a, "to": b} for a, b in zip(ids, ids[1:], strict=False)]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["revenue-opportunities"], "subjectsPicked": True,
+        "title": "Some of the steps", "owner": "", "graph": {"nodes": nodes, "edges": edges},
+        "createdAt": 25,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    assert "opportunities" in run["plan"] and not drop & set(run["plan"])
+    report = ok(admin.get("/api/studio/reports/opportunities"))
+    kinds = {
+        r["kind"]
+        for r in next(s for s in report["sections"] if s["id"] == "ranked")["rows"]
+    }
+    assert "Earn more (per month)" not in kinds  # no ROI step, so no promotion rows
 
 
 def test_a_saved_starter_flow_without_a_prerequisite_gets_it_and_runs(

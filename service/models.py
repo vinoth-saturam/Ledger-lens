@@ -341,6 +341,11 @@ class Run(Base):
     # The recovery forecast step's held cases, with what each needs to be shown (a run of a smaller flow
     # keeps no findings, so the forecast cannot hang off them)
     forecast: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # The promotion ROI step's estimate per agreement, read from the step's own output (as the forecast is)
+    roi: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # What the revenue opportunities steps found: {"anomalies": [...], "visits": {...}, "scores": {...}}, each read from the
+    # step's own output (so a run of a smaller flow keeps it too)
+    opportunities: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
 
 
 class RunStep(Base):
