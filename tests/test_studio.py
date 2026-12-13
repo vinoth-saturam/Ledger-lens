@@ -1453,7 +1453,11 @@ def test_the_validation_checks_catch_a_run_that_breaks_the_statements_rules() ->
             "deduction_id": "D1", "finding": "invalid", "reason": "duplicate",
             "disputable_amount": Decimal("1000"), "amount_deducted": Decimal("1000"),
             "route": "auto_filed", "agreement_ids": ["A001"],
-            "evidence": [{"source": "agreements", "id": "A001"}],
+            "evidence": [
+                {"source": "deductions", "id": "D1"},
+                {"source": "agreements", "id": "A001"},
+                {"source": "deductions", "id": "D0"},
+            ],
         }  # fmt: skip
         return RunFinding(**{**base, **over})
 
@@ -1473,11 +1477,39 @@ def test_the_validation_checks_catch_a_run_that_breaks_the_statements_rules() ->
         return found[0]["broken"]  # type: ignore[no-any-return]
 
     clean = reports._checks(ctx, [finding()])
-    # only the dataset-size check fails (9 rows expected, 1 given); the other seven pass
+    # only the dataset-size check fails (9 rows expected, 1 given); the other eleven pass
     assert {c["check"]: c["result"] for c in clean}[
         "Deductions of the dataset missing from the results"
     ] == "Fail"
-    assert [c["broken"] for c in clean if "missing from" not in c["check"]] == [0] * 7
+    assert [c["broken"] for c in clean if "missing from" not in c["check"]] == [0] * 11
+    # invalid is the whole deduction; partial may be less
+    short = finding(disputable_amount=Decimal("900"))
+    assert broken("Invalid findings not disputed for the full", short) == 1
+    assert (
+        broken(
+            "Invalid findings not disputed for the full",
+            finding(
+                finding="partial", reason="over_fee", disputable_amount=Decimal("1")
+            ),
+        )
+        == 0
+    )
+    assert broken("Invalid or partial findings neither", finding(route="none")) == 1
+    assert broken("Invalid or partial findings neither", finding(route="analyst")) == 0
+    thin = finding(
+        finding="insufficient_evidence", reason="", disputable_amount=Decimal(0)
+    )
+    assert broken("No-agreement or insufficient-evidence", thin) == 1
+    assert broken("No-agreement or insufficient-evidence", finding(finding="no_agreement", route="analyst")) == 0  # fmt: skip
+    # the deciding item: the earlier deduction for a duplicate, a visit for below compliance
+    own_only = [{"source": "deductions", "id": "D1"}, {"source": "agreements", "id": "A001"}]  # fmt: skip
+    assert broken("Automatic filings without their deciding", finding(evidence=own_only)) == 1  # fmt: skip
+    low = finding(reason="below_compliance", evidence=own_only)
+    assert broken("Automatic filings without their deciding", low) == 1
+    seen = [*own_only, {"source": "visits", "id": "V1"}]
+    assert broken("Automatic filings without their deciding", finding(reason="below_compliance", evidence=seen)) == 0  # fmt: skip
+    over = finding(finding="partial", reason="over_fee", disputable_amount=Decimal("1"), evidence=own_only)  # fmt: skip
+    assert broken("Automatic filings without their deciding", over) == 0
 
     valid = finding(finding="valid", reason="", disputable_amount=Decimal(0))
     assert broken("Valid deductions filed automatically", valid) == 1

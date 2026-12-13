@@ -271,8 +271,15 @@ def load_key(data_dir: Path) -> dict[str, dict[str, Any]]:
     return {r["deduction_id"]: r for r in records}
 
 
-def load_hand(path: Path = HAND) -> dict[str, list[str]]:
+def load_hand(
+    path: Path = HAND, key: dict[str, dict[str, Any]] | None = None
+) -> dict[str, list[str]]:
+    """The hand-matched deductions. Given the data's answer key, the set is returned only if it
+    was labelled on this data: its generator column must equal the key on every labelled row.
+    On other data (a fresh seed, the judges' data) the same deduction ids mean other deductions,
+    so scoring against the hand labels there would be meaningless; the result is then empty."""
     out: dict[str, list[str]] = {}
+    generator: dict[str, list[str]] = {}
     with path.open(encoding="utf-8", newline="") as handle:
         for r in csv.DictReader(handle):
             text = (r["human_agreement_ids"] or "").strip()
@@ -280,6 +287,13 @@ def load_hand(path: Path = HAND) -> dict[str, list[str]]:
                 out[r["deduction_id"]] = (
                     [] if text.lower() == "none" else text.split("|")
                 )
+                gen = (r.get("generator_agreement_ids") or "").strip()
+                generator[r["deduction_id"]] = [g for g in gen.split("|") if g]
+    if key is not None and any(
+        did not in key or sorted(key[did]["agreement_ids"]) != sorted(ids)
+        for did, ids in generator.items()
+    ):
+        return {}
     return out
 
 
@@ -568,12 +582,16 @@ def main() -> None:
     args = parser.parse_args()
     data_dir = args.data_dir.resolve()
     world = build_world(data_dir)
-    hand = load_hand()
+    key = load_key(data_dir)
+    hand = load_hand(key=key)
+    if args.hand_only and not hand:
+        raise SystemExit(
+            "research/hand_labels.csv was labelled on other data than this"
+        )
     only = set(hand) if args.hand_only else None
     if args.plan:
         print("\n".join(plan(world, args.runs, only)))
         return
-    key = load_key(data_dir)
     model: Model | None = None
     if args.live:
         load_dotenv(ROOT / ".env")

@@ -62,6 +62,26 @@ def test_the_hand_matched_set_has_100_labelled_deductions() -> None:
     assert len(m.load_hand()) == 100
 
 
+def test_the_hand_matched_set_is_used_only_on_the_data_it_was_labelled_on() -> None:
+    hand = m.load_hand()
+    labelled_on = {d: {"agreement_ids": ids} for d, ids in _generator_column().items()}
+    assert m.load_hand(key=labelled_on) == hand
+    # Another seed: the same ids are other deductions, so the set is not scored there.
+    other = {d: {"agreement_ids": ["A999"]} for d in labelled_on}
+    assert m.load_hand(key=other) == {}
+
+
+def _generator_column() -> dict[str, list[str]]:
+    import csv
+
+    with m.HAND.open(encoding="utf-8", newline="") as handle:
+        return {
+            r["deduction_id"]: [g for g in r["generator_agreement_ids"].split("|") if g]
+            for r in csv.DictReader(handle)
+            if (r["human_agreement_ids"] or "").strip()
+        }
+
+
 def test_exact_keys_are_perfect_on_clean_data_and_worse_on_noisy(
     world: World,
     key: dict[str, dict[str, object]],

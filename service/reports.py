@@ -1512,6 +1512,18 @@ def results_detail(ctx: Context, key: str) -> Row | None:
     return None
 
 
+def _decider_cited(f: RunFinding) -> bool:
+    """The deciding item the statement asks an automatic filing to cite, beyond its agreements
+    (those are checked apart): the earlier deduction for a duplicate, a visit for below
+    compliance. The other reasons are decided by an agreement or amendment file."""
+    sources = [(e.get("source"), e.get("id")) for e in f.evidence]
+    if f.reason == "duplicate":
+        return any(s == "deductions" and i != f.deduction_id for s, i in sources)
+    if f.reason == "below_compliance":
+        return any(s == "visits" for s, _ in sources)
+    return True
+
+
 def _checks(ctx: Context, items: list[RunFinding]) -> list[Row]:
     """The statement's rules that can be checked from the run alone, no answer key needed."""
     limit = ctx.dataset.filing_limit if ctx.dataset else None
@@ -1560,6 +1572,35 @@ def _checks(ctx: Context, items: list[RunFinding]) -> list[Row]:
             "Invalid or partial findings with no amount to dispute",
             "Invalid and partial findings carry a disputable amount",
             sum(1 for f in items if f.finding in FILEABLE and f.disputable_amount <= 0),
+        ),
+        (
+            "Invalid findings not disputed for the full amount",
+            "Duplicate, outside dates, wrong stores and below compliance dispute the whole deduction",
+            sum(
+                1
+                for f in items
+                if f.finding == "invalid" and f.disputable_amount != f.amount_deducted
+            ),
+        ),
+        (
+            "Invalid or partial findings neither filed nor held",
+            "An invalid or partial finding is filed within the limit, otherwise held for the analyst",
+            sum(1 for f in items if f.finding in FILEABLE and f.route == "none"),
+        ),
+        (
+            "No-agreement or insufficient-evidence findings not held",
+            "No agreement and insufficient evidence always go to the analyst",
+            sum(
+                1
+                for f in items
+                if f.finding in ("no_agreement", "insufficient_evidence")
+                and f.route != "analyst"
+            ),
+        ),
+        (
+            "Automatic filings without their deciding evidence",
+            "A duplicate cites the earlier deduction; below compliance cites a visit",
+            sum(1 for f in auto if not _decider_cited(f)),
         ),
         (
             "Deductions without a known route",
