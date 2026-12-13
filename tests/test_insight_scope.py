@@ -76,6 +76,17 @@ def test_an_unknown_scope_falls_back_to_every_area(db: Session) -> None:
     assert len(insights.area_scopes(db, scope)) == 8
 
 
+def test_the_statements_own_subject_area_is_never_a_kpi_scope(db: Session) -> None:
+    """ShelfGuard Report is the statement's use case, not a business view: no KPI is suggested for it,
+    so a canvas that names only it is served every business area, as an unknown scope is."""
+    assert "ShelfGuard Report" not in names(insights.area_scopes(db, None))
+    only = insights.canvas_scope(
+        {"area": "commercial-finance", "subjects": [insights.STATEMENT_SUBJECT]}
+    )
+    served = insights.area_scopes(db, only)
+    assert len(served) == 8 and "ShelfGuard Report" not in names(served)
+
+
 def test_the_run_is_told_only_the_canvas_areas(db: Session) -> None:
     from service.models import Dataset
 

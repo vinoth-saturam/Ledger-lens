@@ -49,6 +49,10 @@ type CatalogSubject = {
   description?: string;
   problem?: string;
   starter?: string[];
+  /** False: the canvas carries no semantic layer or KPI cards (the statement's own Subject Area) */
+  insights?: boolean;
+  /** False: the Report screen shows only its own reports, no business Overview */
+  overview?: boolean;
   needs: { id: string; name: string; type: SubjectBlockType; description: string }[];
   reports: { id: string; title: string }[];
 };
@@ -92,8 +96,12 @@ let area = "";
 let subject = "";
 let areaIds = new Set<string>();
 let reports: { id: string; title: string }[] = [];
+/** The semantic layer, KPI proposals and approved KPIs: kept off a new use case's canvas when its home Subject Area has none */
+let insightNodes = new Set<string>();
+let homeInsights = true;
 const areaIcons: Record<string, IconData> = { "commercial-finance": LandmarkIcon, "key-account-management": UsersIcon };
 const subjectIcons: Record<string, IconData> = {
+  "shelfguard-report": ShieldCheckIcon,
   "promotion-deductions": BadgePercentIcon,
   "dispute-recovery": InboxIcon,
   "recovery-forecast": GaugeIcon,
@@ -105,9 +113,12 @@ const subjectIcons: Record<string, IconData> = {
 };
 
 /** A fresh copy of the pipeline as a new use case's canvas draws it: without the optional steps (the recovery forecast,
- *  the promotion ROI), which belong to Subject Areas of their own and are added from there */
+ *  the promotion ROI), which belong to Subject Areas of their own and are added from there, and without the KPI-insight
+ *  cards when the home Subject Area (ShelfGuard Report) is the statement's own use case, which has none */
 export const pipelineGraph = (): Graph => {
-  const dropped = new Set(pipeline.nodes.filter((n) => optional.has(n.type.replace(/^sg-/, ""))).map((n) => n.id));
+  const dropped = new Set(
+    pipeline.nodes.filter((n) => optional.has(n.type.replace(/^sg-/, "")) || (!homeInsights && insightNodes.has(n.type))).map((n) => n.id),
+  );
   const graph = structuredClone(pipeline);
   return { ...graph, nodes: graph.nodes.filter((n) => !dropped.has(n.id)), edges: graph.edges.filter((e) => !dropped.has(e.from) && !dropped.has(e.to)) };
 };
@@ -126,6 +137,8 @@ export function applyCatalog(c: Catalog) {
   const home = c.areas[0];
   area = home.id;
   subject = home.subjects[0].id;
+  homeInsights = home.subjects[0].insights !== false;
+  insightNodes = new Set(c.insightTypes ?? []);
   areaIds = new Set(c.areas.map((a) => a.id));
   reports = [...new Map(c.areas.flatMap((a) => a.subjects.flatMap((s) => s.reports)).map((r) => [r.id, r])).values()];
   setIndustry(c.industry);
@@ -184,8 +197,9 @@ export function applyCatalog(c: Catalog) {
   const forSubject = (areaId: string, s: CatalogSubject) => {
     const want = new Set(s.starter ?? [...s.needs, ...s.blocks].map((b) => b.id));
     const ids = order.filter((id) => want.has(`sg-${id}`) && !insightIds.has(id));
-    // The semantic layer, the KPI proposals and the approved KPIs branch off the KPI step: any flow that has it carries them
-    const insight = ids.includes("kpis") ? order.filter((id) => insightIds.has(id)) : [];
+    // The semantic layer, the KPI proposals and the approved KPIs branch off the KPI step: any flow that has it carries
+    // them, except the statement's own (ShelfGuard Report), which holds only the statement's steps
+    const insight = ids.includes("kpis") && s.insights !== false ? order.filter((id) => insightIds.has(id)) : [];
     const nodes = pipeline.nodes.filter((n) => ids.includes(n.id) || insight.includes(n.id) || (n.id === "queue" && ids.includes("route")));
     const steps: Template["steps"] = [...(trigger ? [stepOf(trigger)] : []), ...nodes.map(stepOf)];
     const edges: Template["edges"] = [...(trigger && ids.length ? [[trigger.id, ids[0]] as [string, string]] : []), ...ids.slice(1).map((id, k): [string, string] => [ids[k], id])];

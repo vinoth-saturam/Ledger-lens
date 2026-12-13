@@ -27,6 +27,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from service import scorecard
 from service.config import Config
 from service.models import (
     OPEN_CASE_STATUSES,
@@ -1364,6 +1365,303 @@ def opportunity_detail(ctx: Context, key: str) -> Row | None:
     return None
 
 
+# --- the statement's use case: run results and validation ------------------------------
+
+ROUTES = (
+    ("auto_filed", "Filed automatically"),
+    ("analyst", "Analyst queue"),
+    ("none", "Nothing to dispute"),
+)
+FILEABLE = ("invalid", "partial")
+NO_DISPUTE = ("valid", "no_agreement", "insufficient_evidence")
+
+
+def results(ctx: Context) -> Row:
+    """What Runs, Results shows for the latest run: every deduction with its finding and route."""
+    items = ctx.findings()
+    by_route: dict[str, list[RunFinding]] = defaultdict(list)
+    for f in items:
+        by_route[f.route].append(f)
+    auto = by_route.get("auto_filed", [])
+    held = by_route.get("analyst", [])
+    disputable = sum((f.disputable_amount for f in items), ZERO)
+
+    def route_row(code: str, label: str) -> Row:
+        found = by_route.get(code, [])
+        return {
+            "route": label,
+            "deductions": len(found),
+            "deducted": money(sum((f.amount_deducted for f in found), ZERO)),
+            "disputable": money(sum((f.disputable_amount for f in found), ZERO)),
+        }
+
+    kinds: dict[tuple[str, str], list[RunFinding]] = defaultdict(list)
+    for f in items:
+        kinds[(f.finding, f.reason)].append(f)
+    kind_rows: list[Row] = [
+        {
+            "finding": words(finding),
+            "reason": words(reason),
+            "deductions": len(found),
+            "deducted": money(sum((f.amount_deducted for f in found), ZERO)),
+            "disputable": money(sum((f.disputable_amount for f in found), ZERO)),
+        }
+        for (finding, reason), found in sorted(
+            kinds.items(), key=lambda k: (-len(k[1]), k[0])
+        )
+    ]
+    rows: list[Row] = [
+        {
+            "_key": f.deduction_id,
+            "deduction": f.deduction_id,
+            "retailer": ctx.retailer(f.retailer_id),
+            "month": f.month,
+            "agreements": ", ".join(f.agreement_ids) or "none",
+            "deducted": money(f.amount_deducted),
+            "finding": words(f.finding),
+            "reason": words(f.reason),
+            "disputable": money(f.disputable_amount),
+            "route": dict(ROUTES).get(f.route, f.route),
+            "held": _held(f.exception) if f.exception else "",
+            "decidedBy": f.decided_by,
+        }
+        for f in items
+    ]
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Deductions", len(items)),
+            stat("Filed automatically", len(auto)),
+            stat("Held for the analyst", len(held)),
+            stat("Nothing to dispute", len(by_route.get("none", []))),
+            stat("Disputable", money(disputable), "money"),
+        ],
+        sections=[
+            section(
+                "routes",
+                "Where each deduction went",
+                [
+                    col("route", "Route"),
+                    col("deductions", "Deductions", "int"),
+                    col("deducted", "Deducted", "money"),
+                    col("disputable", "Disputable", "money"),
+                ],
+                [route_row(code, label) for code, label in ROUTES],
+                "Filed automatically only when the finding is invalid or partial and the "
+                "amount is within the filing limit; everything else that needs a person "
+                "is in the analyst queue.",
+            ),
+            section(
+                "findings",
+                "Findings and reasons",
+                [
+                    col("finding", "Finding"),
+                    col("reason", "Reason"),
+                    col("deductions", "Deductions", "int"),
+                    col("deducted", "Deducted", "money"),
+                    col("disputable", "Disputable", "money"),
+                ],
+                kind_rows,
+            ),
+            section(
+                "results",
+                "Every deduction",
+                [
+                    col("deduction", "Deduction"),
+                    col("retailer", "Retailer"),
+                    col("month", "Month"),
+                    col("agreements", "Agreements"),
+                    col("deducted", "Deducted", "money"),
+                    col("finding", "Finding"),
+                    col("reason", "Reason"),
+                    col("disputable", "Disputable", "money"),
+                    col("route", "Route"),
+                    col("held", "Held because"),
+                    col("decidedBy", "Decided by"),
+                ],
+                rows,
+                "The same rows as Runs, Results. Open a deduction for its calculation "
+                "and the evidence behind it.",
+            ),
+        ]
+        if rows
+        else [],
+    )
+
+
+def results_detail(ctx: Context, key: str) -> Row | None:
+    for f in ctx.findings():
+        if f.deduction_id == key:
+            return {
+                "title": f"{f.deduction_id}: calculation and evidence",
+                "text": f.calculation,
+                "columns": [
+                    col("source", "Source"),
+                    col("id", "Id"),
+                    col("quote", "Quote"),
+                ],
+                "rows": [
+                    {
+                        "source": e["source"],
+                        "id": e["id"],
+                        "quote": e.get("quote") or "",
+                    }
+                    for e in f.evidence
+                ],
+            }
+    return None
+
+
+def _checks(ctx: Context, items: list[RunFinding]) -> list[Row]:
+    """The statement's rules that can be checked from the run alone, no answer key needed."""
+    limit = ctx.dataset.filing_limit if ctx.dataset else None
+    auto = [f for f in items if f.route == "auto_filed"]
+
+    def cited(f: RunFinding) -> set[str]:
+        return {e["id"] for e in f.evidence if e.get("source") == "agreements"}
+
+    expected = (
+        ctx.dataset.row_counts.get("deductions") if ctx.dataset is not None else None
+    )
+    checks: list[tuple[str, str, int | None]] = [
+        (
+            "Valid deductions filed automatically",
+            "A valid deduction is never auto-filed",
+            sum(1 for f in auto if f.finding == "valid"),
+        ),
+        (
+            "Automatic filings that are not invalid or partial",
+            "Only invalid or partial findings are filed",
+            sum(1 for f in auto if f.finding not in FILEABLE),
+        ),
+        (
+            "Automatic filings over the filing limit",
+            "Disputable amount at most the limit in meta.json"
+            + (f" (INR {limit:,.0f})" if limit is not None else ""),
+            None
+            if limit is None
+            else sum(1 for f in auto if f.disputable_amount > limit),
+        ),
+        (
+            "Automatic filings that do not cite every matched agreement",
+            "An automatic filing cites every matched agreement",
+            sum(1 for f in auto if not set(f.agreement_ids) <= cited(f)),
+        ),
+        (
+            "Valid, no-agreement or insufficient-evidence rows with a reason or an amount",
+            "These findings have an empty reason and an amount of 0",
+            sum(
+                1
+                for f in items
+                if f.finding in NO_DISPUTE and (f.reason or f.disputable_amount != 0)
+            ),
+        ),
+        (
+            "Invalid or partial findings with no amount to dispute",
+            "Invalid and partial findings carry a disputable amount",
+            sum(1 for f in items if f.finding in FILEABLE and f.disputable_amount <= 0),
+        ),
+        (
+            "Deductions without a known route",
+            "Every deduction is auto_filed, analyst or none",
+            sum(1 for f in items if f.route not in dict(ROUTES)),
+        ),
+        (
+            "Deductions of the dataset missing from the results",
+            "results.json holds every deduction",
+            None if not isinstance(expected, int) else max(expected - len(items), 0),
+        ),
+    ]
+    rows: list[Row] = []
+    for name, rule, broken in checks:
+        rows.append(
+            {
+                "check": name,
+                "rule": rule,
+                "broken": broken,
+                "result": "Not checked"
+                if broken is None
+                else ("Pass" if broken == 0 else "Fail"),
+            }
+        )
+    return rows
+
+
+def validation(ctx: Context) -> Row:
+    """The checks behind the pass test: what the run itself shows, and what `make eval` scored
+    against the answer key (read from research/scorecard.md; the service never reads the key)."""
+    items = ctx.findings()
+    sections: list[Row] = []
+    stats: list[Row] = []
+    if items:
+        rows = _checks(ctx, items)
+        passed = sum(1 for r in rows if r["result"] == "Pass")
+        failed = sum(1 for r in rows if r["result"] == "Fail")
+        stats += [stat("Checks passed", passed), stat("Checks failed", failed)]
+        sections.append(
+            section(
+                "checks",
+                "Checks on this run",
+                [
+                    col("check", "Check"),
+                    col("rule", "Rule"),
+                    col("broken", "Cases that break it", "int"),
+                    col("result", "Result"),
+                ],
+                rows,
+                "Worked out from this run's findings alone, with no answer key. A check "
+                "that fails here means the run must not go live.",
+            )
+        )
+    card = scorecard.read()
+    note = ""
+    if card is None:
+        note = (
+            "No scorecard yet. `make eval` scores a run against the answer key and writes "
+            "research/scorecard.md; its pass test and tagged cases appear here after it."
+        )
+    else:
+        mine = ctx.dataset.seed if ctx.dataset is not None else None
+        same = (
+            ""
+            if card["seed"] is None or mine is None
+            else (
+                " It is the dataset of this run."
+                if card["seed"] == mine
+                else f" It was made on seed {card['seed']}; this run is on seed {mine}, so read it as the last evaluation, not this run."
+            )
+        )
+        where = (
+            f"Scored against the answer key by make eval on {card['data'] or 'the data folder'}"
+            + (f" (seed {card['seed']})" if card["seed"] is not None else "")
+            + (f", {card['generated']}" if card["generated"] else "")
+            + f".{same}"
+        )
+        for part in card["sections"]:
+            keys = [f"c{i}" for i in range(len(part["header"]))]
+            columns = [col(k, h) for k, h in zip(keys, part["header"], strict=True)]
+            body = [
+                {k: v for k, v in zip(keys, cells, strict=False)}
+                for cells in part["rows"]
+            ]
+            sections.append(
+                section(
+                    f"scorecard-{part['heading'].lower().replace(' ', '-')}",
+                    part["title"],
+                    columns,
+                    body,
+                    f"{where} {part['text']}",
+                )
+            )
+            if part["heading"] == "Pass test":
+                last = len(part["header"]) - 1
+                passed = sum(1 for c in part["rows"] if c and c[last].upper() == "PASS")
+                stats.append(stat(f"Pass-test lines met (of {len(body)})", passed))
+    return _run_report(ctx, stats=stats, sections=sections, note=note) | {
+        "empty": "" if sections else NO_RUN
+    }
+
+
 # --- one door -------------------------------------------------------------------------
 
 Build = Callable[[Context], Row]
@@ -1378,6 +1676,8 @@ REPORTS: dict[str, tuple[Build, Detail]] = {
     "forecast": (forecast, forecast_detail),
     "roi": (roi, roi_detail),
     "opportunities": (opportunities, opportunity_detail),
+    "results": (results, results_detail),
+    "validation": (validation, lambda ctx, key: None),
 }
 
 
@@ -1409,6 +1709,7 @@ def _inputs(db: Session, ctx: Context) -> tuple[Any, ...]:
             for table in (RunFinding, RunCompliance, RunStoreCompliance, RunSalesLift)
         )
     return (
+        scorecard.stamp(),
         ctx.dataset.id,
         ctx.dataset.as_of_date,
         ctx.run.id if ctx.run else None,

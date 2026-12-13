@@ -52,6 +52,11 @@ STANDARD_TABLES = (
     "kpi.approved_kpis",
 )
 
+# The statement's own use case, as a Subject Area. It exists so a canvas, a Playground question and the
+# library can name it, but it is not a business view: no KPI is suggested or approved for it, so the semantic
+# layer and the KPI suggestions are never told to serve it (see `area_scopes`).
+STATEMENT_SUBJECT = "shelfguard-report"
+
 # The statement's two users and the subject areas each looks at (ids match service/studio.py).
 BUILTIN: tuple[dict[str, Any], ...] = (
     {
@@ -60,6 +65,22 @@ BUILTIN: tuple[dict[str, Any], ...] = (
         "user": "Deductions analyst",
         "description": "Recover promotion fees that retailers deducted without earning them.",
         "subjects": (
+            {
+                "key": "shelfguard-report",
+                "name": "ShelfGuard Report",
+                "problem": "Dispute promotion deductions that were not earned: match each deduction to its agreement, check the proof the promotion ran, file within the limit and send the rest to the analyst.",
+                "tables": [
+                    "clean.deductions",
+                    "clean.retailers",
+                    "clean.stores",
+                    "clean.products",
+                    "clean.visits",
+                    "clean.sales_weekly",
+                    "kpi.store_month_compliance",
+                    "kpi.agreement_month_compliance",
+                    "kpi.dispute_ledger",
+                ],
+            },
             {
                 "key": "promotion-deductions",
                 "name": "Promotion deductions",
@@ -512,6 +533,8 @@ def area_scopes(db: Session, scope: Scope | None = None) -> list[dict[str, Any]]
             .where(SubjectArea.business_area_id == ba.id)
             .order_by(SubjectArea.id)
         ):
+            if sa.builtin and sa.key == STATEMENT_SUBJECT:
+                continue
             if not _in_scope(ba, sa, scope):
                 continue
             found.append(

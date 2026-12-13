@@ -25,7 +25,15 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import delete, select, text  # noqa: E402
 
 from contract.model import FakeModel, ModelError  # noqa: E402
-from service import canvas_flow, notify, reports, security, studio, studio_api  # noqa: E402
+from service import (
+    canvas_flow,
+    notify,
+    reports,
+    scorecard,
+    security,
+    studio,
+    studio_api,
+)  # noqa: E402
 from service.config import ROOT, Config, Email, from_env  # noqa: E402
 from service.db import make_engine, make_sessions  # noqa: E402
 from service.main import create_app  # noqa: E402
@@ -466,8 +474,8 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     areas = {a["id"]: [s["id"] for s in a["subjects"]] for a in catalog["areas"]}
     assert areas == {
         "commercial-finance": [
-            "promotion-deductions", "dispute-recovery", "recovery-forecast",
-            "promotion-roi", "revenue-opportunities",
+            "shelfguard-report", "promotion-deductions", "dispute-recovery",
+            "recovery-forecast", "promotion-roi", "revenue-opportunities",
         ],
         "key-account-management": [
             "promotion-agreements", "store-execution", "sales-performance",
@@ -489,6 +497,23 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
         n["type"] for n in catalog["graph"]["nodes"]
     }
     by_id = {x["id"]: x for x in subjects}
+    # ShelfGuard Report is the statement's use case as one Subject Area, first in the library:
+    # exactly the statement's steps, no KPI-insight cards, no business overview, and two reports
+    # of its own: what the run decided and the checks behind the pass test
+    statement = by_id["shelfguard-report"]
+    assert subjects[0] is statement and statement["name"] == "ShelfGuard Report"
+    assert [b["id"] for b in statement["blocks"]] == [
+        f"sg-{s}" for s in studio.STATEMENT_STEPS
+    ]
+    assert statement["insights"] is False and statement["overview"] is False
+    assert [r["id"] for r in statement["reports"]] == ["results", "validation"]
+    # every other Subject Area is a business view and keeps its own reports
+    assert "results" not in {
+        r["id"] for s in subjects[1:] for r in s["reports"]
+    } and "validation" not in {r["id"] for s in subjects[1:] for r in s["reports"]}
+    assert all(
+        s.get("insights", True) and s.get("overview", True) for s in subjects[1:]
+    )
 
     def ids(key: str, sid: str) -> list[str]:
         return [b["id"] for b in by_id[sid][key]]
@@ -1312,6 +1337,164 @@ def test_a_canvas_without_the_optional_steps_still_gives_findings_and_figures(
         ],
     }
     assert studio.partial_flow(world["app"].state.config, short)
+
+
+def test_shelfguard_report_runs_the_statements_steps_and_reports_the_run_and_its_checks(
+    world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first Subject Area is the statement's own use case: a run of exactly its steps, a Results
+    report that is what Runs, Results shows, and a Validation report that holds the checks made on the
+    run itself and the pass test `make eval` wrote to research/scorecard.md (never the answer key)."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["shelfguard-report"], "subjectsPicked": True,
+        "title": "ShelfGuard Report", "owner": "",
+        "graph": _starter_flow(catalog, "commercial-finance", "shelfguard-report"),
+        "createdAt": 31,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    # only the statement's six stages ran: no KPI-insight step, none of the report-only steps
+    assert set(run["plan"]) == set(studio.STATEMENT_STEPS)
+    assert not {"semantic", "proposals", "approved", *studio.OPTIONAL_STEPS} & set(
+        run["plan"]
+    )
+
+    # a scorecard as `make eval` writes it, for a dataset other than this run's
+    card = tmp_path / "scorecard.md"
+    card.write_text(
+        "# Scorecard\n\n- Data: `data/out`\n- Generated: 2026-12-12 20:29 UTC\n"
+        "- Statement 3, seed 7; results statement 3\n\n## Pass test\n\n"
+        "| Line | Value | Need | Result |\n|---|---|---|---|\n"
+        "| Right agreement_ids | 100.0% | >= 90% | PASS |\n"
+        "| Valid deductions filed automatically | 0 | 0 | PASS |\n"
+        "| Planted filed automatically | 40.0% | >= 60% | FAIL |\n",
+        "utf-8",
+    )
+    monkeypatch.setattr(scorecard, "SCORECARD", card)
+
+    available = {
+        r["id"] for r in ok(admin.get("/api/studio/reports/available"))["reports"]
+    }
+    assert {"results", "validation"} <= available
+
+    results = ok(admin.get("/api/studio/reports/results"))
+    assert results["title"] == "Run results"
+    stats = {s["label"]: s["value"] for s in results["stats"]}
+    every = rows_of(results, "results")
+    assert stats["Deductions"] == len(every) == 600
+    routes = {r["route"]: r["deductions"] for r in rows_of(results, "routes")}
+    assert sum(routes.values()) == 600
+    assert stats["Filed automatically"] == routes["Filed automatically"]
+    assert stats["Held for the analyst"] == routes["Analyst queue"]
+    assert {r["finding"] for r in every} <= {
+        "valid", "invalid", "partial", "no agreement", "insufficient evidence",
+    }  # fmt: skip
+    assert all(
+        r["finding"] == "valid" for r in every if r["route"] == "Nothing to dispute"
+    )
+    # an automatic filing has a calculation and cites its evidence, which the detail lays out
+    filed = next(r for r in every if r["route"] == "Filed automatically")
+    behind = ok(admin.get(f"/api/studio/reports/results/detail?key={filed['_key']}"))
+    assert behind["text"] and behind["rows"]
+    assert any(e["source"] == "agreements" for e in behind["rows"])
+    assert admin.get("/api/studio/reports/results/detail?key=D9999").status_code == 404
+
+    validation = ok(admin.get("/api/studio/reports/validation"))
+    assert validation["title"] == "Validation"
+    checks = rows_of(validation, "checks")
+    assert len(checks) >= 8
+    # a clean run breaks none of the statement's rules, and the check is not a stub
+    assert {c["result"] for c in checks} == {"Pass"}, checks
+    assert all(c["broken"] == 0 for c in checks)
+    names = " ".join(c["check"] for c in checks)
+    assert "Valid deductions filed automatically" in names and "filing limit" in names
+    # the scorecard's pass test is shown as written, and is plainly another dataset's
+    pass_test = rows_of(validation, "scorecard-pass-test")
+    assert [r["c3"] for r in pass_test] == ["PASS", "PASS", "FAIL"]
+    text = next(
+        s["text"] for s in validation["sections"] if s["id"] == "scorecard-pass-test"
+    )
+    assert "seed 7" in text and "this run is on seed 42" in text
+    stats = {s["label"]: s["value"] for s in validation["stats"]}
+    assert stats["Checks failed"] == 0 and stats["Pass-test lines met (of 3)"] == 2
+    # the research comparisons are not validation
+    assert not any("matching" in s["title"].lower() for s in validation["sections"])
+
+    # a missing scorecard is said, and the run's own checks still show
+    monkeypatch.setattr(scorecard, "SCORECARD", tmp_path / "none.md")
+    again = ok(admin.get("/api/studio/reports/validation"))
+    assert "make eval" in again["note"] and rows_of(again, "checks")
+    assert [s["id"] for s in again["sections"]] == ["checks"]
+
+    for name in ("results", "validation"):
+        reply = admin.get(f"/api/studio/reports/{name}.csv")
+        assert reply.status_code == 200, name
+    exported = admin.get("/api/studio/reports/results.csv").text
+    assert len(list(csv.reader(io.StringIO(exported)))) == 601
+
+
+def test_the_validation_checks_catch_a_run_that_breaks_the_statements_rules() -> None:
+    """Each check fires on exactly the finding that breaks its rule: none is a stub that always passes."""
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    def finding(**over: Any) -> RunFinding:
+        base: dict[str, Any] = {
+            "deduction_id": "D1", "finding": "invalid", "reason": "duplicate",
+            "disputable_amount": Decimal("1000"), "amount_deducted": Decimal("1000"),
+            "route": "auto_filed", "agreement_ids": ["A001"],
+            "evidence": [{"source": "agreements", "id": "A001"}],
+        }  # fmt: skip
+        return RunFinding(**{**base, **over})
+
+    ctx: Any = SimpleNamespace(
+        dataset=SimpleNamespace(
+            filing_limit=Decimal("200000"), row_counts={"deductions": 9}
+        )
+    )
+
+    def broken(prefix: str, *items: RunFinding) -> int | None:
+        found = [
+            c
+            for c in reports._checks(ctx, list(items))
+            if c["check"].startswith(prefix)
+        ]
+        assert len(found) == 1, prefix
+        return found[0]["broken"]  # type: ignore[no-any-return]
+
+    clean = reports._checks(ctx, [finding()])
+    # only the dataset-size check fails (9 rows expected, 1 given); the other seven pass
+    assert {c["check"]: c["result"] for c in clean}[
+        "Deductions of the dataset missing from the results"
+    ] == "Fail"
+    assert [c["broken"] for c in clean if "missing from" not in c["check"]] == [0] * 7
+
+    valid = finding(finding="valid", reason="", disputable_amount=Decimal(0))
+    assert broken("Valid deductions filed automatically", valid) == 1
+    assert (
+        broken("Automatic filings over", finding(disputable_amount=Decimal("200001")))
+        == 1
+    )
+    assert (
+        broken("Automatic filings over", finding(disputable_amount=Decimal("200000")))
+        == 0
+    )
+    assert broken("Automatic filings that do not cite", finding(evidence=[])) == 1
+    assert broken("Automatic filings that are not", valid) == 1
+    none = finding(finding="no_agreement", route="analyst")
+    assert broken("Valid, no-agreement", none) == 1
+    zero = finding(finding="partial", disputable_amount=Decimal(0), route="analyst")
+    assert broken("Invalid or partial findings with no", zero) == 1
+    assert broken("Deductions without a known route", finding(route="elsewhere")) == 1
+    bare: Any = SimpleNamespace(
+        dataset=SimpleNamespace(filing_limit=None, row_counts={})
+    )
+    assert {c["result"] for c in reports._checks(bare, [finding()])} >= {"Not checked"}
 
 
 def test_promotion_roi_is_a_subject_area_with_its_own_flow_and_report(

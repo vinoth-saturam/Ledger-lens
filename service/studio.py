@@ -74,6 +74,15 @@ COLUMNS = (
 )
 AREA_ID = "commercial-finance"
 SUBJECT_ID = "promotion-deductions"
+# The statement's own use case as one Subject Area, first in the library: its canvas is the six
+# stages the statement lists (and nothing else), its reports are the run's results and the checks
+# that the pass test rests on. Every other Subject Area is a business view of the same pipeline.
+STATEMENT_ID = "shelfguard-report"
+STATEMENT_STEPS = (
+    "load", "parse", "extract", "agreements", "graph", "notes", "kpis",
+    "match", "refs", "rules", "agent", "final", "verify", "selfcheck",
+    "route", "cap", "file", "rollback", "outcomes",
+)  # fmt: skip
 KAM_AREA_ID = "key-account-management"
 ACCOUNT_MANAGER = "Key account manager"
 TITLE = "ShelfGuard: dispute unearned promotion deductions"
@@ -83,6 +92,14 @@ GOAL = (
 )
 KPIS = ("Deducted", "Disputable", "Auto-filed", "Held")
 ONTOLOGY = ROOT / "graph" / "ontology.yaml"
+STATEMENT_PROBLEM = (
+    "Dispute promotion deductions that were not earned: match each deduction to its agreement, check the "
+    "proof the promotion ran, file within the limit and send the rest to the analyst."
+)
+STATEMENT_ABOUT = (
+    "The statement's use case as it runs: load, read agreements, match, check the proof, file or hold, "
+    "track outcomes. Its reports are what the run decided and the checks behind the pass test."
+)
 # What each report is called on screen; service/reports.py builds them.
 REPORT_TITLES = {
     "retailers": "Retailer scorecard",
@@ -94,6 +111,8 @@ REPORT_TITLES = {
     "forecast": "Recovery forecast",
     "roi": "Promotion ROI",
     "opportunities": "Revenue opportunities",
+    "results": "Run results",
+    "validation": "Validation",
 }
 # Steps a canvas may leave out: nothing downstream reads them, so a run needs no card for them
 OPTIONAL_STEPS = ("forecast", "roi", "anomaly", "visitplan", "score", "opportunities")
@@ -502,6 +521,21 @@ def business_areas(
             "reports": [{"id": r, "title": REPORT_TITLES[r]} for r in reports],
         }
 
+    # The statement's use case: only its own steps, no KPI suggestions, no business overview.
+    statement = subject(
+        STATEMENT_ID,
+        "ShelfGuard Report",
+        ("deductions", "visits", "sales_weekly", "stores", "retailers", "products"),
+        (),
+        STATEMENT_STEPS,
+        ("results", "validation"),
+    )
+    statement.update(
+        insights=False,
+        overview=False,
+        description=STATEMENT_ABOUT,
+        problem=STATEMENT_PROBLEM,
+    )
     areas: list[dict[str, Any]] = [
         {
             "id": AREA_ID,
@@ -509,6 +543,7 @@ def business_areas(
             "approverRole": APPROVER,
             "breakdowns": ["retailer", "reason"],
             "subjects": [
+                statement,
                 subject(
                     SUBJECT_ID, "Promotion deductions",
                     ("deductions", "visits", "sales_weekly", "stores"), KPIS,

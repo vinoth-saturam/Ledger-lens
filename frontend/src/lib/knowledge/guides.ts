@@ -95,7 +95,8 @@ export const GUIDES: Doc[] = [
     points: [
       "Approved KPIs: every KPI a person approved for this Subject Area, with its latest value.",
       "Client reports: tables with the figures behind each number; open a row to see its evidence. Every table exports to CSV.",
-      "Promotion deductions also has the Overview: figures by week, month or quarter and the held cases to decide.",
+      "ShelfGuard Report is the statement's own use case: Results (every deduction, as in Runs, Results) and Validation (checks on the run, and the pass test from research/scorecard.md). It has no Overview.",
+      "Promotion deductions has the Overview: figures by week, month or quarter and the held cases to decide.",
       "A Subject Area you added shows its approved KPIs, KPI suggestions and the latest run's results.",
     ],
     follow: ["What are the approved KPIs and their values?", "Why were cases held?"],
@@ -490,10 +491,11 @@ export const GUIDES: Doc[] = [
     id: "concept-subject-area",
     title: "Business Areas and Subject Areas",
     pages: ["design", "report", "kpis", "overview"],
-    tags: "business area subject area commercial finance key account management promotion deductions dispute recovery agreements store execution sales performance promotion roi recovery forecast",
+    tags: "business area subject area commercial finance key account management shelfguard report validation results promotion deductions dispute recovery agreements store execution sales performance promotion roi recovery forecast",
     text: "A Business Area is the function that owns an outcome (Commercial finance, Key account management). A Subject Area is a view of the pipeline for one problem: its tables, steps, KPIs and reports.",
     points: [
-      "Commercial finance: Promotion deductions (the whole pipeline), Dispute recovery, Recovery forecast, Promotion ROI, Revenue opportunities.",
+      "Commercial finance: ShelfGuard Report (the statement's use case, first), Promotion deductions, Dispute recovery, Recovery forecast, Promotion ROI, Revenue opportunities.",
+      "ShelfGuard Report holds only the statement's steps and reports what the run decided and checked; every other Subject Area is a business view with its KPIs.",
       "Key account management: Promotion agreements, Store execution, Sales performance.",
       "The Blocks tab lists each Subject Area's own steps and, collapsed, “Needs these steps first”.",
     ],
