@@ -57,6 +57,8 @@ locals {
     "graph/**",
     "research/*.py",
     "research/*.md",
+    "docs/**",
+    "problem-statement/**",
     "data/generate.py",
     "data/gen/**",
     "data/templates/**",
