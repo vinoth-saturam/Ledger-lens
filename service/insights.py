@@ -159,6 +159,16 @@ BUILTIN: tuple[dict[str, Any], ...] = (
                 ],
             },
             {
+                "key": "promotion-reorder",
+                "name": "Promotion reorder",
+                "problem": "See how much to reorder for each promotion proposed for extension, and which stores ran out of stock. A quantity to plan with: it never decides a deduction.",
+                "tables": [
+                    "kpi.promo_reorder",
+                    "clean.sales_weekly",
+                    "clean.visits",
+                ],
+            },
+            {
                 "key": "sales-performance",
                 "name": "Sales performance",
                 "problem": "See whether promotions lift sales. Supporting evidence only: it never decides a deduction.",
@@ -309,6 +319,7 @@ def create_subject_area(
     problem: str,
     tables: list[str],
     dataset_id: int | None,
+    copied_from: str = "",
 ) -> SubjectArea:
     ba = db.scalar(select(BusinessArea).where(BusinessArea.key == business_key))
     if ba is None:
@@ -344,6 +355,7 @@ def create_subject_area(
         description=description.strip()[:1000],
         problem=problem.strip()[:2000],
         tables=chosen,
+        copied_from=copied_from if KEY.match(copied_from) else "",
         created_by=user.id,
     )
     db.add(row)

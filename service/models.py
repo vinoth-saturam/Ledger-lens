@@ -203,6 +203,9 @@ class SubjectArea(Base):
     problem: Mapped[str] = mapped_column(Text, default="")
     tables: Mapped[list[str]] = mapped_column(Json, default=list)
     builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The key of the subject area whose canvas this one was copied from ("" when it was not copied): it
+    # takes that subject area's reports
+    copied_from: Mapped[str] = mapped_column(String(60), default="")
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
@@ -329,6 +332,15 @@ class Run(Base):
     model: Mapped[str] = mapped_column(String(120), default="")
     model_calls: Mapped[int] = mapped_column(Integer, default=0)
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal(0))
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    price_in_per_mtok: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal(0)
+    )
+    price_out_per_mtok: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal(0)
+    )
+    price_is_placeholder: Mapped[bool] = mapped_column(Boolean, default=False)
     runtime_s: Mapped[float] = mapped_column(default=0.0)
     complete: Mapped[bool] = mapped_column(Boolean, default=False)
     errors: Mapped[list[str]] = mapped_column(Json, default=list)
@@ -343,6 +355,8 @@ class Run(Base):
     forecast: Mapped[list[Any]] = mapped_column(Json, default=list)
     # The promotion ROI step's estimate per agreement, read from the step's own output (as the forecast is)
     roi: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # The promotion reorder step's proposal per promotion proposed for extension, read from the step's own output
+    reorder: Mapped[list[Any]] = mapped_column(Json, default=list)
     # What the revenue opportunities steps found: {"anomalies": [...], "visits": {...}, "scores": {...}}, each read from the
     # step's own output (so a run of a smaller flow keeps it too)
     opportunities: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
@@ -363,6 +377,8 @@ class RunStep(Base):
     seconds: Mapped[float] = mapped_column(default=0.0)
     model_calls: Mapped[int] = mapped_column(Integer, default=0)
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal(0))
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     reads: Mapped[list[Any]] = mapped_column(Json, default=list)
     writes: Mapped[list[Any]] = mapped_column(Json, default=list)
     notes: Mapped[list[str]] = mapped_column(Json, default=list)

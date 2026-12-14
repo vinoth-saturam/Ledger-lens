@@ -102,8 +102,8 @@ export const insightsApi = {
   areas: () => api<{ areas: AreaTree }>(`/insights/areas${canvasQuery()}`),
   tables: () => api<{ tables: { name: string; description?: string }[] }>(`/insights/tables${canvasQuery()}`),
   newArea: (name: string, description: string) => api<{ key: string }>("/insights/areas", "POST", { name, description, user: "" }),
-  newSubject: (area: string, name: string, description: string, problem: string, tables: string[]) =>
-    api<{ key: string; next: string }>(`/insights/areas/${encodeURIComponent(area)}/subjects${canvasQuery()}`, "POST", { name, description, problem, tables }),
+  newSubject: (area: string, name: string, description: string, problem: string, tables: string[], copyFrom = "") =>
+    api<{ key: string; next: string }>(`/insights/areas/${encodeURIComponent(area)}/subjects${canvasQuery()}`, "POST", { name, description, problem, tables, copy_from: copyFrom }),
   editSubject: (area: string, subject: string, name: string, description: string, problem: string, tables: string[]) =>
     api<{ key: string; name: string; description: string; problem: string; tables: string[] }>(`/insights/areas/${encodeURIComponent(area)}/subjects/${encodeURIComponent(subject)}${canvasQuery()}`, "PATCH", { name, description, problem, tables }),
   deleteSubject: (area: string, subject: string) =>

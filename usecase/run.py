@@ -73,7 +73,7 @@ if str(ROOT) not in sys.path:
 from contract.block import Block, BlockContext  # noqa: E402
 from contract.graph import Graph  # noqa: E402
 from contract.manifest import Manifest, load_manifest  # noqa: E402
-from contract.model import Model, make_model  # noqa: E402
+from contract.model import Model  # noqa: E402
 from contract.record import (  # noqa: E402
     ApprovalRecord,
     RunRecord,
@@ -83,6 +83,7 @@ from contract.record import (  # noqa: E402
 )
 from contract.scoring import ResultRecord, Results, write_results  # noqa: E402
 from contract.store import Outbox, Store  # noqa: E402
+from usecase.model_guard import guarded_model  # noqa: E402
 
 ApproveMode = Literal["auto", "ask"]
 
@@ -171,6 +172,7 @@ class RunResult:
     record_path: Path | None = None
     results: Results | None = None
     results_path: Path | None = None
+    pricing: dict[str, object] = field(default_factory=dict)  # price used for the cost
 
 
 def load_usecase(path: Path) -> UseCase:
@@ -372,7 +374,7 @@ def run_usecase(
     data_dir = (data_dir if data_dir is not None else ROOT / usecase.data_dir).resolve()
     overrides = overrides or {}
     if model == "from_env":
-        model = make_model()
+        model = guarded_model()
 
     log(
         f"Use case: {usecase.name}  ({'DRY RUN, nothing is written' if dry_run else 'LIVE'})"
@@ -383,7 +385,10 @@ def run_usecase(
             "blocks that use a model fall back to their offline method."
         )
     else:
-        log(f"Model: {model.label}, budget ${model.budget.cap_usd:.2f}")
+        log(
+            f"Model: {model.label}, budget ${model.budget.cap_usd:.2f}, price "
+            f"${model.price_in_per_mtok:g} in / ${model.price_out_per_mtok:g} out per million tokens"
+        )
         if model.price_note:
             log(f"  note: {model.price_note}")
 
@@ -397,7 +402,7 @@ def run_usecase(
         model=model.label if model else "offline",
         data_dir=str(data_dir),
     )
-    result = RunResult(record=record)
+    result = RunResult(record=record, pricing=model_pricing(model))
 
     store = Store(dry_run=dry_run)
     loaded: list[str] = []
@@ -612,7 +617,7 @@ def _finish(
     if write_record:
         folder = runs_dir if runs_dir is not None else ROOT / usecase.runs_dir
         result.record_path = write_run_record(record, folder)
-        _log_spend(record, folder)
+        _log_spend(record, folder, result.pricing)
     log(
         f"Run {record.status}: {len(record.steps)}/{total} steps, "
         f"{record.total_model_calls} model calls, ${record.total_cost_usd:.4f}"
@@ -621,27 +626,82 @@ def _finish(
     return result
 
 
-SPEND_COLUMNS = ["run_id", "usecase", "model", "status", "model_calls", "cost_usd"]
+SPEND_COLUMNS = [
+    "run_id",
+    "usecase",
+    "model",
+    "status",
+    "model_calls",
+    "cost_usd",
+    "input_tokens",
+    "output_tokens",
+    "price_in_per_mtok",
+    "price_out_per_mtok",
+    "price_is_placeholder",
+]
 
 
-def _log_spend(record: RunRecord, runs_dir: Path) -> None:
-    """Add one line per run to runs/spend.csv: the team's running model spend."""
+def model_pricing(model: Model | None) -> dict[str, object]:
+    """The price a run counted its cost at: dollars per million tokens, and whether it
+    is the placeholder used when MODEL_PRICE_PER_MTOK is not set."""
+    if model is None:
+        return {
+            "price_in_per_mtok": 0.0,
+            "price_out_per_mtok": 0.0,
+            "placeholder": False,
+        }
+    return {
+        "price_in_per_mtok": model.price_in_per_mtok,
+        "price_out_per_mtok": model.price_out_per_mtok,
+        "placeholder": bool(model.price_note),
+    }
+
+
+def run_tokens(record: RunRecord) -> tuple[int, int]:
+    """Input and output tokens over every model call of a run."""
+    calls = [c for s in record.steps if s.record for c in s.record.model_calls]
+    return sum(c.input_tokens for c in calls), sum(c.output_tokens for c in calls)
+
+
+def append_spend_row(runs_dir: Path, row: list[object]) -> None:
+    """Add one line to runs/spend.csv. An older file with fewer columns is widened first."""
     path = runs_dir / "spend.csv"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        with path.open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.reader(handle))
+        if rows and rows[0] != SPEND_COLUMNS:
+            width = len(SPEND_COLUMNS)
+            rows = [SPEND_COLUMNS] + [r + [""] * (width - len(r)) for r in rows[1:]]
+            with path.open("w", newline="", encoding="utf-8") as handle:
+                csv.writer(handle).writerows(rows)
     new = not path.exists()
     with path.open("a", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         if new:
             writer.writerow(SPEND_COLUMNS)
-        writer.writerow(
-            [
-                record.run_id,
-                record.usecase,
-                record.model,
-                record.status,
-                record.total_model_calls,
-                f"{record.total_cost_usd:.6f}",
-            ]
-        )
+        writer.writerow(row)
+
+
+def _log_spend(record: RunRecord, runs_dir: Path, pricing: dict[str, object]) -> None:
+    """Add one line per run to runs/spend.csv: the team's running model spend."""
+    tokens_in, tokens_out = run_tokens(record)
+    append_spend_row(
+        runs_dir,
+        [
+            record.run_id,
+            record.usecase,
+            record.model,
+            record.status,
+            record.total_model_calls,
+            f"{record.total_cost_usd:.6f}",
+            tokens_in,
+            tokens_out,
+            pricing.get("price_in_per_mtok", 0.0),
+            pricing.get("price_out_per_mtok", 0.0),
+            "yes" if pricing.get("placeholder") else "no",
+        ],
+    )
 
 
 def _approval_status(answer: ApprovalRecord) -> Literal["ok", "denied", "pending"]:

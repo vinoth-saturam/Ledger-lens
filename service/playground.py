@@ -31,7 +31,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from contract.model import Model
-from service import assistant, insights, reports, studio
+from service import assistant, insights, reports, studio, usage
 from service.assistant import Body, Reply, Turn
 from service.config import Config
 from service.models import (
@@ -79,6 +79,9 @@ How to answer:
   items (KPIs with values, use cases, runs). Keep it readable; no filler.
 - Write Markdown: **bold** for names and values, `code` for ids and table names, `-` lists, `1.` steps, tables
   with a header row. No HTML, no headings above a short answer.
+- Tables: a blank line before the table, one row per line, and a `|---|` divider under the header. One value per
+  cell. When a KPI has values by month, agreement or store, give each its own row (KPI, Group, Value); never join
+  several values with `;` or `,` inside a cell. Write each number with its unit exactly as given.
 - You cannot change anything. Never say you did or will do something; tell the person which screen and button.
 - Do not mention document numbers, retrieval or "the documents" in the answer text; list the numbers you relied on
   in `used`.
@@ -729,4 +732,5 @@ def ask(
         "enoughContext": reply.enough_context,
         "model": model.label,
         "cost_usd": response.cost_usd,
+        **usage.fields(response, model, "playground"),
     }

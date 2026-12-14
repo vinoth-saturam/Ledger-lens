@@ -209,6 +209,12 @@ export function PlaygroundView({ current }: { current: number | null }) {
                         </ul>
                       )}
                       {t.reply.enoughContext === false && <p className="muted small pg__note">The application did not hold enough on this to answer fully.</p>}
+                      {t.reply.source === "model" && t.reply.input_tokens !== undefined && (
+                        <details className="muted small pg__usage" aria-label="Model usage">
+                          <summary>Model usage</summary>
+                          <p>{`${t.reply.model ?? "Model"}: ${t.reply.input_tokens.toLocaleString()} tokens in, ${(t.reply.output_tokens ?? 0).toLocaleString()} out · $${(t.reply.cost_usd ?? 0).toFixed(4)} at $${t.reply.price_in_per_mtok} / $${t.reply.price_out_per_mtok} per million tokens${t.reply.price_is_placeholder ? " (placeholder price)" : ""}`}</p>
+                        </details>
+                      )}
                       {(t.reply.sources ?? []).length > 0 && (
                         <p className="muted small pg__sources" aria-label="Sources">
                           {`Based on: ${[...new Set(t.reply.sources?.map((s) => s.title))].join(" · ")}`}

@@ -38,8 +38,24 @@ const NUMBER = /^(\s*)\d+[.)]\s+(.*)$/;
 const cells = (row: string) => row.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((c) => c.trim());
 const isDivider = (row: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(row);
 
+/** A model sometimes runs a table together on one line ("text | A | B | |---|---| | x | y |"): put each row back on its own line. */
+function mendTables(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      // only a line that carries a divider and does not itself start as a table row (those are already one row)
+      if (/^\s*\|/.test(line) || !/\|\s*:?-{3,}:?\s*\|/.test(line)) return line;
+      const at = line.indexOf("|");
+      const lead = line.slice(0, at).trim();
+      // a row ends where a pipe is followed by space and the next row's pipe: "| |"
+      const rows = line.slice(at).replace(/\|\s+\|/g, "|\n|");
+      return (lead ? `${lead}\n\n` : "") + rows;
+    })
+    .join("\n");
+}
+
 export function Markdown({ text }: { text: string }) {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const lines = mendTables(text.replace(/\r\n?/g, "\n")).split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
   let b = 0;

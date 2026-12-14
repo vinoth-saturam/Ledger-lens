@@ -125,4 +125,4 @@ The Studio's first Subject Area, **ShelfGuard Report** (`service/studio.py` `STA
 
 ## 10. Optional extensions
 
-Only after our own evaluation meets the pass test: propose a promotion extension and reorder (X1). Photo checks and distributor claims are not planned.
+Only after our own evaluation meets the pass test: the extension is proposed by `estimate_promo_roi` and the reorder quantity by `propose_promo_reorder` (X1, step 26); neither changes a finding, amount or route. Photo checks and distributor claims are not planned.

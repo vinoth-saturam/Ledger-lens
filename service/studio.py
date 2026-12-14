@@ -69,7 +69,7 @@ COLUMNS = (
     ("match", "refs", "rules", "agent", "final", "verify", "selfcheck"),
     ("route",),
     ("cap", "file", "rollback", "outcomes", "forecast", "roi"),
-    ("anomaly", "visitplan", "score", "opportunities"),
+    ("anomaly", "visitplan", "score", "opportunities", "reorder"),
     catalog.INSIGHT_IDS,
 )
 AREA_ID = "commercial-finance"
@@ -83,6 +83,20 @@ STATEMENT_STEPS = (
     "match", "refs", "rules", "agent", "final", "verify", "selfcheck",
     "route", "cap", "file", "rollback", "outcomes",
 )  # fmt: skip
+# The reports each built-in subject area shows. A subject area someone copies from one of them shows
+# the same reports, named after itself.
+SUBJECT_REPORTS: dict[str, tuple[str, ...]] = {
+    STATEMENT_ID: ("results", "validation"),
+    "promotion-deductions": ("retailers", "queue"),
+    "dispute-recovery": ("ledger", "queue"),
+    "recovery-forecast": ("forecast", "queue"),
+    "promotion-roi": ("roi",),
+    "revenue-opportunities": ("opportunities",),
+    "promotion-agreements": ("agreements",),
+    "store-execution": ("compliance",),
+    "sales-performance": ("sales",),
+    "promotion-reorder": ("reorder",),
+}
 KAM_AREA_ID = "key-account-management"
 ACCOUNT_MANAGER = "Key account manager"
 TITLE = "ShelfGuard: dispute unearned promotion deductions"
@@ -110,12 +124,21 @@ REPORT_TITLES = {
     "sales": "Promotion sales lift",
     "forecast": "Recovery forecast",
     "roi": "Promotion ROI",
+    "reorder": "Promotion reorder",
     "opportunities": "Revenue opportunities",
     "results": "Run results",
     "validation": "Validation",
 }
 # Steps a canvas may leave out: nothing downstream reads them, so a run needs no card for them
-OPTIONAL_STEPS = ("forecast", "roi", "anomaly", "visitplan", "score", "opportunities")
+OPTIONAL_STEPS = (
+    "forecast",
+    "roi",
+    "anomaly",
+    "visitplan",
+    "score",
+    "opportunities",
+    "reorder",
+)
 # A step that reads other optional steps is drawn after them, one connection from each
 FED_BY = {"opportunities": ("roi", "anomaly", "visitplan", "score")}
 APPROVER = "Deductions analyst"
@@ -528,7 +551,7 @@ def business_areas(
         ("deductions", "visits", "sales_weekly", "stores", "retailers", "products"),
         (),
         STATEMENT_STEPS,
-        ("results", "validation"),
+        SUBJECT_REPORTS[STATEMENT_ID],
     )
     statement.update(
         insights=False,
@@ -547,7 +570,7 @@ def business_areas(
                 subject(
                     SUBJECT_ID, "Promotion deductions",
                     ("deductions", "visits", "sales_weekly", "stores"), KPIS,
-                    (), ("retailers", "queue"),
+                    (), SUBJECT_REPORTS["promotion-deductions"],
                     # The whole pipeline for deductions. The recovery forecast, the promotion ROI and
                     # the revenue opportunities steps have subject areas of their own, with their own reports.
                     leave_out=OPTIONAL_STEPS,
@@ -557,28 +580,28 @@ def business_areas(
                     ("deductions", "retailers"),
                     ("disputes_filed", "amount_filed", "cases_waiting"),
                     ("route", "cap", "file", "rollback", "outcomes"),
-                    ("ledger", "queue"),
+                    SUBJECT_REPORTS["dispute-recovery"],
                 ),
                 subject(
                     "recovery-forecast", "Recovery forecast",
                     ("deductions", "visits", "agreements"),
                     ("recoverable_forecast", "cases_waiting"),
                     ("forecast",),
-                    ("forecast", "queue"),
+                    SUBJECT_REPORTS["recovery-forecast"],
                 ),
                 subject(
                     "promotion-roi", "Promotion ROI",
                     ("agreements", "sales_weekly", "visits", "stores"),
                     ("promo_roi", "missed_promo_revenue"),
                     ("roi",),
-                    ("roi",),
+                    SUBJECT_REPORTS["promotion-roi"],
                 ),
                 subject(
                     "revenue-opportunities", "Revenue opportunities",
                     ("deductions", "visits", "agreements", "sales_weekly", "stores"),
                     ("expected_recovery", "revenue_at_risk", "promo_roi"),
                     ("forecast", "roi", "anomaly", "visitplan", "score", "opportunities"),
-                    ("opportunities",),
+                    SUBJECT_REPORTS["revenue-opportunities"],
                 ),
             ],
         },
@@ -593,21 +616,28 @@ def business_areas(
                     ("agreements", "retailers", "stores", "products"),
                     ("agreements", "amended_agreements"),
                     ("parse", "extract", "agreements"),
-                    ("agreements",),
+                    SUBJECT_REPORTS["promotion-agreements"],
                 ),
                 subject(
                     "store-execution", "Store execution",
                     ("visits", "stores"),
                     ("compliance",),
                     ("notes", "kpis"),
-                    ("compliance",),
+                    SUBJECT_REPORTS["store-execution"],
                 ),
                 subject(
                     "sales-performance", "Sales performance",
                     ("sales_weekly", "products", "stores"),
                     ("sales_lift",),
                     ("kpis",),
-                    ("sales",),
+                    SUBJECT_REPORTS["sales-performance"],
+                ),
+                subject(
+                    "promotion-reorder", "Promotion reorder",
+                    ("agreements", "sales_weekly", "visits", "stores"),
+                    ("promo_reorder",),
+                    ("reorder",),
+                    SUBJECT_REPORTS["promotion-reorder"],
                 ),
             ],
         },
@@ -625,6 +655,21 @@ def business_areas(
             continue
         one = subject(item["key"], item["name"], (), (), (), ())
         before = {s for step in MADE_STARTER for s in (needs or {}).get(step, [])}
+        source = next(
+            (
+                s
+                for a in areas
+                for s in a["subjects"]
+                if s["id"] == item.get("copied_from") and not s.get("custom")
+            ),
+            None,
+        )
+        if source is not None:  # a copy shows what the subject area it came from shows
+            one.update(
+                reports=source["reports"],
+                overview=source.get("overview", True),
+                insights=source.get("insights", True),
+            )
         one.update(
             goldTables=list(item["tables"]),
             custom=True,
@@ -660,7 +705,8 @@ def made_areas(db: Session) -> list[dict[str, Any]]:
             rows.append({**base, "key": "", "name": "", "tables": [], "problem": ""})
         rows.extend(
             {**base, "key": sa.key, "name": sa.name, "description": sa.description,
-             "tables": list(sa.tables or []), "problem": sa.problem}
+             "tables": list(sa.tables or []), "problem": sa.problem,
+             "copied_from": sa.copied_from}
             for sa in subjects
         )  # fmt: skip
     return rows
@@ -1446,6 +1492,10 @@ def good_run(
     return earlier, False
 
 
+# Waiting-for-approval boxes shown at once: 7 rows of 3, so the grid has no empty place
+WAITING_BOXES = 21
+
+
 def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
     dataset = dataset_for_use_case(db, use_case_id)
     empty: dict[str, Any] = {
@@ -1466,7 +1516,7 @@ def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, An
     decisions = []
     for case in db.scalars(
         open_cases.order_by(Case.disputable_amount.desc(), Case.amount_deducted.desc())
-        .limit(20)
+        .limit(WAITING_BOXES)
     ):  # fmt: skip
         finding = db.get(RunFinding, case.finding_id)
         if finding is not None:
@@ -1628,6 +1678,11 @@ def run_line(run: Run) -> dict[str, Any]:
         "held": held,
         "modelCalls": run.model_calls,
         "costUsd": float(run.cost_usd),
+        "inputTokens": run.input_tokens,
+        "outputTokens": run.output_tokens,
+        "priceIn": float(run.price_in_per_mtok),
+        "priceOut": float(run.price_out_per_mtok),
+        "priceIsPlaceholder": run.price_is_placeholder,
         "model": run.model,
     }
 
@@ -1678,6 +1733,8 @@ def step_detail(db: Session, use_case_id: int, step_id: str) -> dict[str, Any] |
         "seconds": step.seconds,
         "modelCalls": step.model_calls,
         "costUsd": float(step.cost_usd),
+        "inputTokens": step.input_tokens,
+        "outputTokens": step.output_tokens,
         "reads": step.reads,
         "writes": step.writes[:20],
         "writeCount": len(step.writes),

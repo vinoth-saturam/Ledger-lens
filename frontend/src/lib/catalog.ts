@@ -25,6 +25,7 @@ import {
   UserCheckIcon,
   UsersIcon,
   WalletIcon,
+  PackageIcon,
   type IconData,
 } from "@/lib/icons";
 
@@ -109,6 +110,7 @@ const subjectIcons: Record<string, IconData> = {
   "store-execution": StoreIcon,
   "sales-performance": TrendingUpIcon,
   "promotion-roi": WalletIcon,
+  "promotion-reorder": PackageIcon,
   "revenue-opportunities": LightbulbIcon,
 };
 

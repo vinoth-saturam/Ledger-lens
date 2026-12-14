@@ -63,6 +63,7 @@ STEP_INFO = {
     "visitplan": ("track", "Plan store visits"),
     "score": ("track", "Score expected recovery"),
     "opportunities": ("track", "Rank revenue opportunities"),
+    "reorder": ("track", "Propose promotion reorder"),
     # The insight steps (usecase/insights.yaml)
     "semantic": ("check", "Build the semantic layer"),
     "proposals": ("check", "Propose KPIs"),

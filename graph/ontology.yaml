@@ -100,6 +100,11 @@ run_kpis:
     block: estimate_promo_roi
     definition: One row per agreement - revenue of the promoted products in its stores while it ran, the baseline those store-product pairs sell with no promotion (adjusted for the market), the incremental revenue, the fees paid for the same months, the return on fee, how sure that is, the revenue missed in stores that did not run it, and a recommendation.
     used_for: the Promotion ROI report; supporting evidence only, it never decides a finding or a filing
+  promo_reorder:
+    table: kpi.promo_reorder
+    block: propose_promo_reorder
+    definition: One row per agreement and product for each promotion proposed for extension - the weekly units of its last promoted weeks, the units to order for the extension plus lead time with a safety margin (whole cases), the recent selling price, the value, and whether a store reported out of stock recently.
+    used_for: the Promotion ROI report; a proposal to order, it never decides a finding or a filing
   deduction_anomalies:
     table: kpi.deduction_anomalies
     block: detect_deduction_anomalies
@@ -172,6 +177,11 @@ area_kpis:
     unit: percent
     definition: Incremental revenue at the brand's gross margin, less the fees paid, over the fees paid, across agreements with a baseline. Incremental revenue is what the promoted store-product pairs sold above their own market-adjusted baseline. Supporting evidence only.
     source: kpi.promo_roi (estimate_promo_roi)
+  promo_reorder:
+    name: Units to reorder for extended promotions
+    unit: units
+    definition: For each promotion proposed for extension, its recent weekly run rate over the extension and the supplier lead time, with a safety margin, rounded up to whole cases. A quantity to plan with, not a top-up, because there is no stock-on-hand data. Supporting evidence only.
+    source: kpi.promo_reorder (propose_promo_reorder)
   expected_recovery:
     name: Expected recovery from open disputes
     unit: INR

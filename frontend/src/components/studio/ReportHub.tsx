@@ -44,9 +44,10 @@ export function ReportHub({ useCase, area, subjects, overview }: { useCase: numb
   const list = picked;
   const homeSubject = list.find((s) => s.id === home);
   // In the subject's own order (Results, then Validation), whatever order the service lists them in
-  const reports = (homeSubject?.reports ?? []).map((own) => available.find((r) => r.id === own.id)).filter((r): r is { id: string; title: string } => !!r);
+  // A Subject Area someone made has no fixed report list: it shows the reports copied from the blocks on its canvas
+  const reports = homeSubject?.own ? available : (homeSubject?.reports ?? []).map((own) => available.find((r) => r.id === own.id)).filter((r): r is { id: string; title: string } => !!r);
   // A subject with no business Overview opens on its first report
-  const overviewless = businessAreas.find((a) => a.id === area)?.subjectAreas.find((s) => s.id === home)?.overview === false;
+  const overviewless = (!!homeSubject?.own && reports.some((r) => r.id === "results")) || businessAreas.find((a) => a.id === area)?.subjectAreas.find((s) => s.id === home)?.overview === false;
   const section = overviewless && selected === home ? (reports[0]?.id ?? home) : selected;
 
   // A report id (the library opens "ledger" or "agreements") opens the Subject Area that holds it
@@ -66,7 +67,7 @@ export function ReportHub({ useCase, area, subjects, overview }: { useCase: numb
           options={list.map((s) => ({ value: s.id, label: s.name }))}
         />
       </div>}
-      {open && open.id === home && !open.own && reports.length > 0 && (
+      {open && open.id === home && reports.length > 0 && (
         <div className="reporthub__tabs">
           <SegmentedControl
             aria-label={`${open.name} reports`}

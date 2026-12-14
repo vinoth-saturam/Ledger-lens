@@ -2,7 +2,7 @@
 
 Source: `problem-statement/Gradient_Handbook.md`, which wins if anything here differs. Statement 3's own rules are in `docs/STATEMENT_ALIGNMENT.md`. Task ids are from `docs/BUILD_PLAN.md` §11.
 
-**Status on 13 Dec 2026:** the generator, the 29 blocks, `results.json`, the scorecard, the hand labels and the techniques T1 to T5 are built; `make check` passes (685 tests). The hand-in cut-off moved from the handbook's Fri 11 Dec to **Tue 15 Dec 2026, 11:59 PM**; the handbook copy in `problem-statement/` still says 11 Dec and is a reading copy, so this file and `CLAUDE.md` carry the new date. **Open:** the trial on the other team's data folder, the video, the fresh-copy run of every `make` command and the `final` tag. The step-by-step list is `docs/SUBMISSION_CHECKLIST.md`.
+**Status on 13 Dec 2026:** the generator, the 30 blocks, `results.json`, the scorecard, the hand labels and the techniques T1 to T5 are built; `make check` passes (713 tests). The hand-in cut-off moved from the handbook's Fri 11 Dec to **Tue 15 Dec 2026, 11:59 PM**; the handbook copy in `problem-statement/` still says 11 Dec and is a reading copy, so this file and `CLAUDE.md` carry the new date. **Open:** the trial on the other team's data folder, the video, the fresh-copy run of every `make` command and the `final` tag. The step-by-step list is `docs/SUBMISSION_CHECKLIST.md`.
 
 ## 1. Gate (pass or fail before scoring)
 
@@ -46,7 +46,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 
 | Rule | How we follow it |
 |---|---|
-| One function per block; typed input, output and settings; a manifest with when to use and when not to, data needed, what it changes, approval | 29 blocks, 24 of them in the `make eval` chain; manifest checklist in BUILD_PLAN §3.4 |
+| One function per block; typed input, output and settings; a manifest with when to use and when not to, data needed, what it changes, approval | 30 blocks, 25 of them in the `make eval` chain; manifest checklist in BUILD_PLAN §3.4 |
 | A block never connects to anything; store, graph, model and outbox are handed in | everything through `ctx`; the graph as a `GraphFile` input |
 | Settings come in as input, never hard-coded; blocks do not import each other | limit from `meta.json`; thresholds, caps and phrase lists as settings; shared models copied (INTERFACES §3) |
 | Dry run, and a record of reads, writes, model calls, cost, decisions | `ctx.decide` for every finding; outbox only with `--no-dry-run` |
@@ -86,7 +86,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 | Rule | How |
 |---|---|
 | Actions never leave the machine; `make eval` and `make demo` are dry runs | outbox only; dry run by default |
-| Models only through the repo's model interface; set the model price; report cost per run | `ctx.model`; `MODEL_PRICE_PER_MTOK` in `.env`; cost in the scorecard |
+| Models only through the repo's model interface; set the model price; report cost per run | `ctx.model`; `MODEL_PRICE_PER_MTOK=2,10` in `.env` (GPT-6.2 Sol, short context, Global); tokens, price and cost in the scorecard ("Model usage and price"), in `runs/spend.csv` and in the app; retries and a daily cap in `usecase/model_guard.py` |
 | No agent frameworks in blocks | `contract.agent.Agent` only |
 | Typed Python, lint, type checks, tests, contract and manifest checks in `make check`, passing on `main` | CI (P6) |
 | Every member can explain the code they merge, AI-written included | pull request review rule (README) |
@@ -109,7 +109,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 | The answer key | D7 | built |
 | The hand-labelled set with its disagreement rate | D8 | 100 labelled, 0 disagreements |
 | A first `results.json` and scorecard, and the result on the other team's data folder | B0, R1, R3 | scorecard built; other team's folder not run |
-| One block passing the contract test | B0 | all 29 pass |
+| One block passing the contract test | B0 | all 30 pass |
 
 The check is not scored; it exists to catch teams that are stuck. Show the plan and these items honestly.
 
@@ -128,7 +128,7 @@ The check is not scored; it exists to catch teams that are stuck. Show the plan 
 
 | Criterion | Points | Strong band asks for | Our plan |
 |---|---|---|---|
-| Reusable in ROIzor | 30 | one reusable job per block; contract followed; a block chosen from its manifest alone; nothing hard-wired; behaviour tests | 29 single-job blocks, generic names where the job is generic, manifest checklist, settings for every threshold |
+| Reusable in ROIzor | 30 | one reusable job per block; contract followed; a block chosen from its manifest alone; nothing hard-wired; behaviour tests | 30 single-job blocks, generic names where the job is generic, manifest checklist, settings for every threshold |
 | Research | 25 | realistic hard test set; fair comparison on the same data; decision follows the numbers; failures reported | hand set with hard cases; three methods on the same 600 and on both teams' data; error flow; spread |
 | Agentic engineering | 20 | four techniques proven (16) + the agent checks its own work and knows when to stop or ask (4) | T1–T4; `verify_evidence` after the agent; caps and handoffs counted |
 | Result | 15 | every pass-test line on the judges' data; most tagged cases | margins above thresholds; R3, R4 |

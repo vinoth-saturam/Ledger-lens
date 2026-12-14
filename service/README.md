@@ -18,7 +18,7 @@ The pipeline never needs the database, the warehouse or Neo4j: `make check`, `da
 |---|---|
 | A route makes the `Run` row: `/studio/test-run`, `/studio/live-run`, a Sandbox or Go-live move in `PUT /studio/spec`, or the schedule (`main._clock`) | `studio_api.py` |
 | One worker thread runs one run at a time | `runner.Runner` |
-| `usecase/usecase.yaml` (25 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast, roi, anomaly, visitplan, score, opportunities) gets the 3 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved). `make eval` and `make demo` never run those 3 | `runner._execute` |
+| `usecase/usecase.yaml` (26 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast, roi, anomaly, visitplan, score, opportunities, reorder) gets the 3 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved). `make eval` and `make demo` never run those 3 | `runner._execute` |
 | The saved canvas then rewrites the step list: cards not reached from the trigger are dropped, connections become success, failure, completion or yes/no triggers | `canvas_flow.flow_steps` |
 | Settings are merged: the use case's overrides, then what the database gives the insight steps (areas, ontology, KPIs approved or rejected) | `insights.run_settings` |
 | `run_usecase()` runs; a live run is not a dry run and writes to `outbox/app/<dataset>/`, with the ledger staged as `dispute_history.csv` so nothing is filed twice | `runner._execute` |
@@ -163,6 +163,18 @@ What it never reads: passwords, keys, the user list, the audit log, `_key/`. Any
 The data in a question (KPI values, use case names, run figures) goes to the configured model, as the Assistant's does. Use a model the project may send this data to.
 
 On a fresh deployment the ledger, the queue and the Dispute recovery figures are empty until a live run files cases, and KPIs show as "suggested" until a person approves them; the Playground says so rather than guessing.
+
+## Model usage and cost
+
+| Where | What is shown |
+|---|---|
+| `runs/spend.csv` | One line per run and per app call (`app:assistant`, `app:draft`, `app:playground`): calls, cost, input and output tokens, price in and out, and whether the price is a placeholder |
+| Scorecard | "Model usage and price" table, and the cost per step |
+| Runs page, step detail | Calls, tokens in and out, cost, and the price (`*` marks a placeholder) |
+| Playground | A usage line under each model answer |
+| Audit log | Model, cost and tokens of each assistant, draft and playground call |
+
+Settings in `.env` (see `.env.example`): `MODEL_PRICE_PER_MTOK` (in,out), `MODEL_BUDGET_USD` (one run or one request), `MODEL_DAILY_BUDGET_USD` (all spend in one UTC day, default 20, app only), `MODEL_RETRIES` and `MODEL_RETRY_DELAY_S`. Once the daily budget is used up, a model call is refused and the screen falls back as it does when the model cannot be reached. E-mail addresses, phone numbers and long account-like numbers are replaced in the stored run log and in audit lines. Migration 0012 adds the token and price columns: run `make app-db`.
 
 ## Several use cases
 

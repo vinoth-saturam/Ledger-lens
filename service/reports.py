@@ -1167,6 +1167,122 @@ def roi_detail(ctx: Context, key: str) -> Row | None:
     return None
 
 
+# --- promotion reorder ----------------------------------------------------------------
+
+NO_REORDER = (
+    "The latest run did not include the promotion reorder step. Run the Promotion reorder "
+    "canvas (a test run is enough) to fill this report."
+)
+
+
+def _reorder_rows(ctx: Context) -> list[Row] | None:
+    """The run's reorder proposals, or None when the run did not take the reorder step."""
+    if ctx.run is None:
+        return []
+    if "reorder" not in (ctx.run.progress or {}).get("plan", []):
+        return None
+    return list(ctx.run.reorder or [])
+
+
+def reorder(ctx: Context) -> Row:
+    found = _reorder_rows(ctx)
+    if found is None:
+        return _run_report(ctx, empty=NO_REORDER)
+    found.sort(key=lambda p: (not p["urgent_stores"], -p["value"], p["agreement_id"]))
+    rows: list[Row] = [
+        {
+            "_key": p["agreement_id"],
+            "agreement": p["agreement_id"],
+            "retailer": ctx.retailer(p["retailer_id"]),
+            "mechanic": words(p["mechanic"]),
+            "stores": p["stores"],
+            "weekly": p["weekly_units"],
+            "cover": p["cover_weeks"],
+            "units": p["reorder_units"],
+            "value": p["value"],
+            "urgent": ", ".join(p["urgent_stores"]),
+            "why": p["why"],
+        }
+        for p in found
+    ]
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Promotions to reorder for", len(found)),
+            stat("Units, promotions added up", sum(p["reorder_units"] for p in found)),
+            stat(
+                "Value, promotions added up",
+                round(sum(p["value"] for p in found), 2),
+                "money",
+            ),
+            stat(
+                "With a store out of stock", sum(1 for p in found if p["urgent_stores"])
+            ),
+        ],
+        sections=[
+            section(
+                "proposals",
+                "Every promotion proposed for extension, urgent first",
+                [
+                    col("agreement", "Agreement"),
+                    col("retailer", "Retailer"),
+                    col("mechanic", "Mechanic"),
+                    col("stores", "Stores", "int"),
+                    col("weekly", "Units a week"),
+                    col("cover", "Weeks covered"),
+                    col("units", "Units to order", "int"),
+                    col("value", "Value", "money"),
+                    col("urgent", "Out of stock recently"),
+                    col("why", "Why"),
+                ],
+                rows,
+                "Units a week are the last promoted weeks of each store-product pair. The "
+                "order covers the extension plus the supplier lead time, with a safety margin, "
+                "in whole cases. Open an agreement for the products in the order.",
+            )
+        ]
+        if rows
+        else [],
+        note="A quantity to plan with, not a finding: it never changes a deduction, an "
+        "amount or a filing. There is no stock-on-hand data, so it is not a top-up. "
+        "Promotions that share stores and products overlap, so the totals above are an "
+        "upper bound: order from each promotion's own row.",
+        empty=""
+        if rows
+        else NO_RUN
+        if ctx.run is None
+        else "No promotion was proposed for extension in this run.",
+    )
+
+
+def reorder_detail(ctx: Context, key: str) -> Row | None:
+    for p in _reorder_rows(ctx) or []:
+        if p["agreement_id"] != key:
+            continue
+        return {
+            "title": f"{key}: reorder {p['reorder_units']:,} units",
+            "text": p["why"],
+            "columns": [
+                col("product", "Product"),
+                col("weekly", "Units a week"),
+                col("units", "Units to order", "int"),
+                col("price", "Unit price", "money"),
+                col("value", "Value", "money"),
+            ],
+            "rows": [
+                {
+                    "product": x["product_id"],
+                    "weekly": x["weekly_units"],
+                    "units": x["reorder_units"],
+                    "price": x["unit_price"],
+                    "value": x["value"],
+                }
+                for x in p["lines"]
+            ],
+        }
+    return None
+
+
 # --- revenue opportunities ------------------------------------------------------------
 
 NO_OPPORTUNITIES = (
@@ -1716,6 +1832,7 @@ REPORTS: dict[str, tuple[Build, Detail]] = {
     "sales": (sales, sales_detail),
     "forecast": (forecast, forecast_detail),
     "roi": (roi, roi_detail),
+    "reorder": (reorder, reorder_detail),
     "opportunities": (opportunities, opportunity_detail),
     "results": (results, results_detail),
     "validation": (validation, lambda ctx, key: None),

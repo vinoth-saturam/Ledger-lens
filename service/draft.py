@@ -14,6 +14,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from contract.model import Model
+from service import usage
 
 # Facts of the Process Automation pipeline: shown as they are, never written by a model.
 FIXED = {"process-automation": ("changeLimit", "guardrails", "rollback")}
@@ -122,5 +123,6 @@ def draft(
         "values": values,
         "summary": reply.summary.strip()[:300],
         "cost_usd": response.cost_usd,
+        **usage.fields(response, model, "draft"),
         "model": model.label,
     }

@@ -4,7 +4,7 @@
 
 This plan has no calendar. It lists tasks with their dependencies; the team assigns owners and dates. The only fixed point is the hand-in: the repo tagged `final` by **Tue 15 Dec 2026, 11:59 PM** (moved from the handbook's 11 Dec).
 
-**Status, Sun 13 Dec 2026:** the generator, all 29 blocks, `usecase.yaml` (25 steps), `make eval`, the scorecard, the 100 hand labels, T1–T5 and the decision note are built; `make check` passes (685 tests). **Open:** the trial on the other team's data folder, the video, the fresh-copy run of every `make` command, and the `final` tag, all by Tue 15 Dec 2026, 11:59 PM (see `docs/SUBMISSION_CHECKLIST.md`).
+**Status, Sun 13 Dec 2026:** the generator, all 30 blocks, `usecase.yaml` (26 steps), `make eval`, the scorecard, the 100 hand labels, T1–T5 and the decision note are built; `make check` passes (713 tests). **Open:** the trial on the other team's data folder, the video, the fresh-copy run of every `make` command, and the `final` tag, all by Tue 15 Dec 2026, 11:59 PM (see `docs/SUBMISSION_CHECKLIST.md`).
 
 Sources of truth, in order: `problem-statement/Statement_3_CPG.md` (binding rules), `problem-statement/Gradient_Handbook.md` (contract, gate, scoring), `problem-statement/agentic-ai-15-challenges.md` (how each technique is built and proven).
 
@@ -117,7 +117,7 @@ Exception reasons are a closed list, like ROIzor's exception classes: `NO_AGREEM
 
 Every `model` and `agent` block keeps its prompt in `prompt.md`, written in ROIzor's 8-section skill shape (header with identifier, version, model tier, writes, output schema, owner; identity; inputs; phases; rules; output; worked example; refusal and uncertainty). The header records ROIzor's tier for the platform; in this repo every step uses the one configured model.
 
-Optional extensions in the statement: vision check of store photos, propose extension and fast reorder, distributor claims. We plan only the second (X1, block `propose_promotion_extension`, only after the pass test).
+Optional extensions in the statement: vision check of store photos, propose extension and fast reorder, distributor claims. We cover the second: `estimate_promo_roi` proposes the extension (recommendation `extend`) and `propose_promo_reorder` (X1, step 26) works out the reorder from it. Both change no finding, amount or route.
 
 **What survives a run:** the store is discarded and a block cannot read the outbox, so blocks keep nothing between runs. Ledger status changes and analyst decisions are not kept by this repo; it writes each run's ledger file.
 
@@ -273,7 +273,7 @@ Live demo (handbook §10, 10 minutes + 5 for questions), from the `final` tag:
 
 ## 10. Repository layout
 
-The full tree, the task that creates each file and its status today are in `docs/PROJECT_STRUCTURE.md`. It is the one place the layout is kept, so it cannot drift from this plan. In short: 29 block folders under `blocks/`, the generator in `data/`, the KPI catalogue and ontology in `graph/`, the chain in `usecase/usecase.yaml`, evaluation and experiments in `research/`, the demo notes in `demo/`, and CI in `.github/workflows/`.
+The full tree, the task that creates each file and its status today are in `docs/PROJECT_STRUCTURE.md`. It is the one place the layout is kept, so it cannot drift from this plan. In short: 30 block folders under `blocks/`, the generator in `data/`, the KPI catalogue and ontology in `graph/`, the chain in `usecase/usecase.yaml`, evaluation and experiments in `research/`, the demo notes in `demo/`, and CI in `.github/workflows/`.
 
 ### 10.1 Using it month after month
 
@@ -339,7 +339,7 @@ D1–D7 are done (merged; self-checks pass). D8 is open.
 | B15 | `record_dispute_rollback` | B14 | One row per filed dispute with its withdraw action; nothing for a dry run |
 | B16 | `record_dispute_outcomes` | B14 | `kpi.dispute_ledger` every run; ledger file only with `--no-dry-run` |
 | B0 | **Thin chain:** every block folder created from the interfaces with its simplest version (rules only, no model, the agent step passing cases to the analyst), wired in `usecase.yaml` | P2, D7 | `make demo` runs end to end; every block passes the contract test |
-| B17 | `usecase/usecase.yaml` chain of 25 steps + `results:` mapping | B1–B16, A3, A4 | `make demo` and `make eval` run end to end with no model key |
+| B17 | `usecase/usecase.yaml` chain of 26 steps + `results:` mapping | B1–B16, A3, A4 | `make demo` and `make eval` run end to end with no model key |
 
 ### A: agent and judgement
 
@@ -379,7 +379,7 @@ D1–D7 are done (merged; self-checks pass). D8 is open.
 |---|---|---|---|
 | W3 | Demo script and 5-minute video | R4 | Live run from `final` works on a fresh copy |
 | W4 | Hand-in check on a fresh clone: `make check`, `make data`, `make eval`, `make demo` with only `.env.example` variables | everything | All four pass; tag `final` |
-| X1 | (after pass test) extension: propose promotion extension + fast reorder | R4 | Its own block, test and scorecard line |
+| X1 | extension: reorder for a promotion proposed for extension (`propose_promo_reorder`; the extend proposal is `estimate_promo_roi`) | R4 | Done: its own block and tests; `make eval` runs it |
 
 ### Mid-point check (handbook §9): what must exist
 
@@ -471,7 +471,7 @@ A chain that runs end to end with honest numbers beats a broken agent (handbook 
 
 | When | What | Why |
 |---|---|---|
-| After our own eval meets the pass test | X1: propose extending a strong promotion and a fast reorder, as its own block | Statement's second extension; reuses compliance and sales lift |
+| After our own eval meets the pass test | X1: reorder for a promotion proposed for extension, as its own block (`propose_promo_reorder`) | Statement's second extension; reuses compliance and sales lift |
 | Not planned | Photo checks with a vision model; distributor claims | No photo data in the statement; claims need a second document type |
 | After hand-in, in ROIzor | An adapter that wraps each block as a platform executor, and a template for this Act shape | Blocks were built to the same contract (`docs/ROIZOR_ALIGNMENT.md`) |
 | After hand-in | Durable runs and a small/large model split, on the platform's runtime | The starter cannot support them; the platform can |
