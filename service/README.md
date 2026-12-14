@@ -164,6 +164,18 @@ The data in a question (KPI values, use case names, run figures) goes to the con
 
 On a fresh deployment the ledger, the queue and the Dispute recovery figures are empty until a live run files cases, and KPIs show as "suggested" until a person approves them; the Playground says so rather than guessing.
 
+## Model usage and cost
+
+| Where | What is shown |
+|---|---|
+| `runs/spend.csv` | One line per run and per app call (`app:assistant`, `app:draft`, `app:playground`): calls, cost, input and output tokens, price in and out, and whether the price is a placeholder |
+| Scorecard | "Model usage and price" table, and the cost per step |
+| Runs page, step detail | Calls, tokens in and out, cost, and the price (`*` marks a placeholder) |
+| Playground | A usage line under each model answer |
+| Audit log | Model, cost and tokens of each assistant, draft and playground call |
+
+Settings in `.env` (see `.env.example`): `MODEL_PRICE_PER_MTOK` (in,out), `MODEL_BUDGET_USD` (one run or one request), `MODEL_DAILY_BUDGET_USD` (all spend in one UTC day, default 20, app only), `MODEL_RETRIES` and `MODEL_RETRY_DELAY_S`. Once the daily budget is used up, a model call is refused and the screen falls back as it does when the model cannot be reached. E-mail addresses, phone numbers and long account-like numbers are replaced in the stored run log and in audit lines. Migration 0012 adds the token and price columns: run `make app-db`.
+
 ## Several use cases
 
 | Rule | Where |

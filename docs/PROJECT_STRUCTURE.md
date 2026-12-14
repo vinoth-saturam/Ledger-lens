@@ -58,7 +58,8 @@ Gradient-2026/
 │                                with what the blocks compute. No separate kpis.yaml
 │
 ├── usecase/
-│   ├── run.py                   organisers' runner                                            exists
+│   ├── run.py                   organisers' runner; writes the spend line with tokens and price  exists
+│   ├── model_guard.py           model retries, daily spend cap, log redaction (runner and app only)  exists
 │   └── usecase.yaml             the chain of 25 steps, settings, results: mapping        B17  exists
 │
 ├── research/
@@ -82,6 +83,7 @@ Gradient-2026/
 │   ├── runner.py, catalog.py    runs the use case; reads the flow, manifests and datasets
 │   ├── cases.py, readiness.py   analyst queue and ledger rules; lifecycle checks
 │   ├── models.py, migrations/   PostgreSQL schema (Alembic)
+│   ├── usage.py                 tokens, price and cost of the app's own model calls
 │   └── setup_db.sh, manage.py   one-time database and user setup
 ├── frontend/                    web screens (React, affectUI): Optimization studio            exists
 │

@@ -15,7 +15,7 @@ To dispute a deduction we first need the agreement it pays for. Which matching m
 | C: model alone | The model picks for every deduction | about $1.00 |
 | D: hybrid | Exact keys first; the model only for the few left; a person for any still unclear | about $0.06 |
 
-Costs use the placeholder price ($5 in, $25 out per million tokens), because `MODEL_PRICE_PER_MTOK` is not set: ratios hold, absolute dollars do not. Code: `research/experiments/matching.py`.
+The saved live runs below were made before the price was set, so they use the placeholder price ($5 in, $25 out per million tokens): ratios hold, absolute dollars do not. The price is now set to GPT-6.2 Sol's ($2 in, $10 out, short context, Global), so a new run reports real dollars; at that price the saved figures are about 2.5 times too high. Code: `research/experiments/matching.py`.
 
 ## Data and hand-labelled set
 
@@ -78,7 +78,7 @@ On the live model the guardrails show no benefit on this set: it resisted on its
 
 ## Open questions
 
-Do the numbers hold on another team's data (mentor hands over the folder)? Rep-note, agreement-file and agent injection attacks on a live model. Real cost per run once `MODEL_PRICE_PER_MTOK` is set. T3 has one live run, so no spread.
+Do the numbers hold on another team's data (mentor hands over the folder)? Rep-note, agreement-file and agent injection attacks on a live model. Real cost of the saved live runs at the set price (they were not repeated). T3 has one live run, so no spread.
 
 ## Why some code is copied between blocks
 

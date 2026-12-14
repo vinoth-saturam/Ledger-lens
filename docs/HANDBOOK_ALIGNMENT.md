@@ -86,7 +86,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 | Rule | How |
 |---|---|
 | Actions never leave the machine; `make eval` and `make demo` are dry runs | outbox only; dry run by default |
-| Models only through the repo's model interface; set the model price; report cost per run | `ctx.model`; `MODEL_PRICE_PER_MTOK` in `.env`; cost in the scorecard |
+| Models only through the repo's model interface; set the model price; report cost per run | `ctx.model`; `MODEL_PRICE_PER_MTOK=2,10` in `.env` (GPT-6.2 Sol, short context, Global); tokens, price and cost in the scorecard ("Model usage and price"), in `runs/spend.csv` and in the app; retries and a daily cap in `usecase/model_guard.py` |
 | No agent frameworks in blocks | `contract.agent.Agent` only |
 | Typed Python, lint, type checks, tests, contract and manifest checks in `make check`, passing on `main` | CI (P6) |
 | Every member can explain the code they merge, AI-written included | pull request review rule (README) |
