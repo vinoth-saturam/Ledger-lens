@@ -136,6 +136,13 @@ def test_fixed_rules_cannot_be_changed(world: dict[str, Any]) -> None:
     assert (
         admin.put(path, json={"values": {"fallback_limit_inr": 1}}).status_code == 400
     )
+    for step in (
+        "rules",
+        "final",
+    ):  # the guard that keeps a model's wrong pick from a filing
+        held = {"values": {"hold_ambiguous_model_matches": False}}
+        path_held = f"/api/flow/steps/{step}/settings"
+        assert admin.put(path_held, json=held).status_code == 400
     cap = "/api/flow/steps/cap/settings"
     assert analyst.put(cap, json={"values": {"cap": 5}}).status_code == 403
     assert admin.put(cap, json={"values": {"cap": "many"}}).status_code == 400

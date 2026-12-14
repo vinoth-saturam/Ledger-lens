@@ -143,6 +143,7 @@ class ApplyFindingRulesOutput(BaseModel):
 
 class ApplyFindingRulesSettings(BaseModel):
     flag_unclear_notes: bool = True
+    hold_ambiguous_model_matches: bool = True
 
 
 @dataclass
@@ -323,6 +324,19 @@ def period_label(number: int) -> str:
     return f"{year}-{month + 1:02d}"
 
 
+def ambiguous_pick(match: Match | None, did: str) -> str:
+    """Why a model or agent pick among several candidates must be confirmed by a person, or ""."""
+    if match is None or match.unclear or match.method not in ("model", "agent"):
+        return ""
+    if len(match.candidates) <= len(match.agreement_ids):
+        return ""
+    return (
+        f"{did}: the {match.method} chose {match.agreement_ids} from "
+        f"{len(match.candidates)} candidates {match.candidates}; "
+        "a person confirms the match before anything is filed"
+    )
+
+
 class ApplyFindingRules(Block[ApplyFindingRulesInput, ApplyFindingRulesOutput]):
     name = "apply_finding_rules"
     input_model = ApplyFindingRulesInput
@@ -390,6 +404,13 @@ class ApplyFindingRules(Block[ApplyFindingRulesInput, ApplyFindingRulesOutput]):
             unclear, why = self._unclear(
                 matches.get(did), decision, checks, settings, did in resolved
             )
+            held = ""
+            if settings.hold_ambiguous_model_matches:
+                held = ambiguous_pick(matches.get(did), did)
+                if not held and decision.reason == "duplicate":
+                    twin = duplicate_of.get(did, "")
+                    held = ambiguous_pick(matches.get(twin), twin)
+                    held = f"the earlier deduction {held}" if held else ""
             findings.append(
                 self._finding(
                     did,
@@ -399,6 +420,7 @@ class ApplyFindingRules(Block[ApplyFindingRulesInput, ApplyFindingRulesOutput]):
                     handoffs.get(did),
                     unclear,
                     why,
+                    held,
                 )
             )
         n_unclear = sum(1 for f in findings if f.unclear)
@@ -488,6 +510,7 @@ class ApplyFindingRules(Block[ApplyFindingRulesInput, ApplyFindingRulesOutput]):
         handoff: AnalystHandoff | None,
         unclear: bool,
         why: str,
+        held: str = "",
     ) -> Finding:
         exception: ExceptionReason | None = None
         reviews = [t for t in terms_list if t.needs_review]
@@ -497,6 +520,9 @@ class ApplyFindingRules(Block[ApplyFindingRulesInput, ApplyFindingRulesOutput]):
             exception = handoff.exception
         elif match is None or match.unclear:
             exception = "MATCH_UNCLEAR"
+        elif held:
+            exception = "MATCH_UNCLEAR"
+            why = (why + "; " if why else "") + held
         elif decision.finding == "no_agreement":
             exception = "NO_AGREEMENT"
         elif decision.finding == "insufficient_evidence":
@@ -519,6 +545,6 @@ class ApplyFindingRules(Block[ApplyFindingRulesInput, ApplyFindingRulesOutput]):
             calculation=decision.calculation,
             decided_by="rules",
             unclear=unclear,
-            unclear_why=why if unclear else "",
+            unclear_why=why if (unclear or held) else "",
             exception=exception,
         )

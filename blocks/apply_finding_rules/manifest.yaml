@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../contract/manifest.schema.json
 name: apply_finding_rules
-version: 1.0.0
+version: 1.1.0
 description: Applies the statement's seven finding rules, in order, to every deduction - no agreement, duplicate, outside dates, wrong stores, insufficient evidence, below compliance, over fee - and returns the finding, reason, disputable amount, the deciding file and the evidence that decided it. Money is computed with Decimal, never by a model. Marks cases that are unclear or must go to the analyst. Runs again on an agent's corrected inputs.
 use_when:
   - Claims or deductions are checked against contract terms by a fixed, ordered rule list.
@@ -41,6 +41,9 @@ settings:
   flag_unclear_notes:
     default: true
     description: Mark a finding unclear when an unclear note could make an agreement fail its compliance threshold.
+  hold_ambiguous_model_matches:
+    default: true
+    description: When a model or an agent chose among more candidate agreements than it kept, the finding (and any duplicate of it) gets the exception MATCH_UNCLEAR, so a person confirms the match and it is never filed automatically. A wrong pick could otherwise turn a valid deduction into a filing. Matches the rules settled and single-candidate picks are not held.
 writes: []
 needs_approval: false
 use_case_types:

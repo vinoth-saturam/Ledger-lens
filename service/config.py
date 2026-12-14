@@ -15,6 +15,7 @@ LOCKED_SETTINGS = frozenset(
         "permissions",
         "guardrails",
         "hold_unclear",
+        "hold_ambiguous_model_matches",
         "limit_param",
         "fallback_limit_inr",
         "history_table",
