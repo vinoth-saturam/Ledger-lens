@@ -1492,6 +1492,10 @@ def good_run(
     return earlier, False
 
 
+# Waiting-for-approval boxes shown at once: 7 rows of 3, so the grid has no empty place
+WAITING_BOXES = 21
+
+
 def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
     dataset = dataset_for_use_case(db, use_case_id)
     empty: dict[str, Any] = {
@@ -1512,7 +1516,7 @@ def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, An
     decisions = []
     for case in db.scalars(
         open_cases.order_by(Case.disputable_amount.desc(), Case.amount_deducted.desc())
-        .limit(20)
+        .limit(WAITING_BOXES)
     ):  # fmt: skip
         finding = db.get(RunFinding, case.finding_id)
         if finding is not None:

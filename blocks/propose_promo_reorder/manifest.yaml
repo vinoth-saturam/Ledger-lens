@@ -32,10 +32,10 @@ outputs:
     description: One per promotion proposed for extension - units a week, cover weeks, units and value to order per product, stores out of stock, a reason and evidence.
   - name: reorder_units_total
     type: int
-    description: Units to order across all proposals.
+    description: Units to order, every proposal added up. Promotions that share stores and products overlap, so this is an upper bound; each proposal's own figure is the one to order from.
   - name: value_total
     type: float
-    description: Value of those units at the recent selling price, in INR.
+    description: Value of those units at the recent selling price, in INR, every proposal added up (an upper bound, as above).
   - name: urgent_total
     type: int
     description: How many proposals have a store that reported out of stock recently.

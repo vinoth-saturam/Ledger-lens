@@ -1209,9 +1209,9 @@ def reorder(ctx: Context) -> Row:
         ctx,
         stats=[
             stat("Promotions to reorder for", len(found)),
-            stat("Units to order", sum(p["reorder_units"] for p in found)),
+            stat("Units, promotions added up", sum(p["reorder_units"] for p in found)),
             stat(
-                "Value of the order",
+                "Value, promotions added up",
                 round(sum(p["value"] for p in found), 2),
                 "money",
             ),
@@ -1244,7 +1244,9 @@ def reorder(ctx: Context) -> Row:
         if rows
         else [],
         note="A quantity to plan with, not a finding: it never changes a deduction, an "
-        "amount or a filing. There is no stock-on-hand data, so it is not a top-up.",
+        "amount or a filing. There is no stock-on-hand data, so it is not a top-up. "
+        "Promotions that share stores and products overlap, so the totals above are an "
+        "upper bound: order from each promotion's own row.",
         empty=""
         if rows
         else NO_RUN

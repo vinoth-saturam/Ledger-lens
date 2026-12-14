@@ -1,10 +1,10 @@
 # Scorecard
 
 - Data: `data/out`
-- Generated: 2026-12-14 10:30 UTC
+- Generated: 2026-12-14 15:25 UTC
 - Run: ok, 26 steps
 - Statement 3, seed 42; results statement 3
-- Cost $0.0034, 1 model calls, 10.0s
+- Cost $0.0035, 1 model calls, 9.0s
 
 | Record type | Measure | Value |
 |---|---|---|
@@ -75,25 +75,25 @@ Model usage and price:
 
 | Model | Calls | Input tokens | Output tokens | Price per million (in / out) | Cost (USD) |
 |---|---|---|---|---|---|
-| azure:gpt-6.2-sol | 1 | 1,146 | 111 | $2 / $10 (from MODEL_PRICE_PER_MTOK) | $0.0034 |
+| azure:gpt-6.2-sol | 1 | 1,146 | 117 | $2 / $10 (from MODEL_PRICE_PER_MTOK) | $0.0035 |
 
 Time and cost per step:
 
 | Step (block) | Seconds | Share of run | Model tokens | Cost (USD) |
 |---|---|---|---|---|
-| opportunities (rank_revenue_opportunities) | 3.44 | 36% | 1257 | 0.0034 |
-| load (load_tables) | 1.26 | 13% | 0 | 0.0000 |
-| reorder (propose_promo_reorder) | 1.06 | 11% | 0 | 0.0000 |
-| kpis (compute_compliance_kpis) | 0.99 | 11% | 0 | 0.0000 |
-| roi (estimate_promo_roi) | 0.84 | 9% | 0 | 0.0000 |
-| 21 other steps | 1.88 | 20% | 0 | 0.0000 |
-| **whole run** | 9.47 | 100% | | |
+| opportunities (rank_revenue_opportunities) | 3.65 | 43% | 1263 | 0.0035 |
+| reorder (propose_promo_reorder) | 0.99 | 12% | 0 | 0.0000 |
+| load (load_tables) | 0.99 | 12% | 0 | 0.0000 |
+| kpis (compute_compliance_kpis) | 0.77 | 9% | 0 | 0.0000 |
+| roi (estimate_promo_roi) | 0.71 | 8% | 0 | 0.0000 |
+| 21 other steps | 1.33 | 16% | 0 | 0.0000 |
+| **whole run** | 8.43 | 100% | | |
 
-1 model calls, 1257 tokens, $0.0034.
+1 model calls, 1263 tokens, $0.0035.
 
 | Slowest calls | Seconds | Tokens | Cost (USD) |
 |---|---|---|---|
-| opportunities (rank_revenue_opportunities): revenue opportunities headline | n/a | 1257 | 0.0034 |
+| opportunities (rank_revenue_opportunities): revenue opportunities headline | n/a | 1263 | 0.0035 |
 
 ## Research: matching methods
 
@@ -235,10 +235,10 @@ The first traces showed one step taking about three quarters of the run: compute
 
 | compute_compliance_kpis | Seconds | Rows written |
 |---|---|---|
-| before: row by row | 8.48 | 8106 |
-| after: bulk write | 1.79 | 8106 |
+| before: row by row | 8.77 | 8106 |
+| after: bulk write | 0.81 | 8106 |
 
-4.7x faster. Every table the step writes is identical (rows and column types).
+10.8x faster. Every table the step writes is identical (rows and column types).
 
 ## T5: self-check before filing
 

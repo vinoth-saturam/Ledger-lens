@@ -1285,6 +1285,9 @@ h1, h2, h3, h4 { margin: 0; }
   font-weight: 600;
 }
 
+@media (min-width: 1100px) {
+  .report__decisions .ui-di .ui-di__card { grid-template-columns: repeat(3, 1fr); }
+}
 /* Waiting for approval: the approval boxes sit side by side across the report instead of one narrow stack */
 .report__decisions .ui-di { max-width: none; }
 .report__decisions .ui-di__card {

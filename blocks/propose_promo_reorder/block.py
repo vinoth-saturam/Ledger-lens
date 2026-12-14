@@ -178,7 +178,9 @@ class ProposePromoReorder(Block[ProposePromoReorderInput, ProposePromoReorderOut
         urgent = sum(1 for p in proposals if p.urgent_stores)
         summary = (
             f"{len(proposals)} promotions to reorder for: {units:,} units worth "
-            f"{inr(value)}; {urgent} with a store out of stock recently"
+            f"{inr(value)} with every promotion added up (promotions that share stores "
+            f"and products overlap, so this is an upper bound); {urgent} with a store "
+            "out of stock recently"
         )
         ctx.note(summary)
         return ctx.result(

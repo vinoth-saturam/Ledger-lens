@@ -2440,7 +2440,7 @@ def test_promotion_reorder_is_its_own_subject_area_with_its_own_flow_and_report(
     report = ok(admin.get("/api/studio/reports/reorder"))
     assert report["title"] == "Promotion reorder"
     stats = {s["label"]: s["value"] for s in report["stats"]}
-    assert "Units to order" in stats
+    assert "Units, promotions added up" in stats
     if report["sections"]:
         rows = report["sections"][0]["rows"]
         assert stats["Promotions to reorder for"] == len(rows)
