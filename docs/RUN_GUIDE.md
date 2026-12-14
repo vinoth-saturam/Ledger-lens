@@ -10,7 +10,7 @@ What is tested, and what is not, is marked in each section. Where a step was not
 |---|---|---|
 | Simulator | `data/` (`generate.py`, `gen/`) | Makes the made-up retailer, agreement, deduction and visit data. Same seed, same files. The answer key goes to `OUT/_key/` and the system never reads it |
 | Agent | `blocks/review_unclear_cases/`, `contract/agent.py` | The model reads only the unclear cases, with a cap. Anything it cannot settle goes to the analyst |
-| Pipeline (back end logic) | `blocks/`, `usecase/usecase.yaml`, `contract/` | 20 steps. Code decides and computes all money; a model only reads text |
+| Pipeline (back end logic) | `blocks/`, `usecase/usecase.yaml`, `contract/` | 25 steps. Code decides and computes all money; a model only reads text |
 | Web back end | `service/` | FastAPI service, PostgreSQL for users, runs and cases |
 | Front end | `frontend/` | React screens (Studio): sign-in, design, test run, report, analyst queue |
 | Deployment | `deploy/` | Dockerfile, Terraform for Azure, deploy and smoke-test scripts |
@@ -69,9 +69,9 @@ Run these from the repository folder. The right-hand column is the same thing wi
 
 ### What a good run looks like (seed 42, offline)
 
-- `make eval` ends with `Run ok: 20/20 steps, 0 model calls` and writes `research/results.json` and `research/scorecard.md`.
+- `make eval` ends with `Run ok: 25/25 steps, 0 model calls` and writes `research/results.json` and `research/scorecard.md`.
 - The pass-test table in the scorecard shows five PASS lines: agreements 585/585, planted findings 120/120, filed automatically and right 110/120, valid deductions filed 0, evidence 110/110.
-- `make demo` prints `Run ok: 20/20 steps` and ends with the held cases: 35 held, about 3,555,897 expected to be recovered.
+- `make demo` prints `Run ok: 25/25 steps` and ends with the held cases: 35 held, about 3,555,897 expected to be recovered.
 - `make check` takes several minutes. It is the longest step.
 
 ### Try a real filing and the analyst queue
@@ -128,7 +128,7 @@ bash deploy/scripts/deploy.sh                   # init, plan, ask, apply, smoke 
 - Logs: `az containerapp logs show -g rg-hack-ledger-lens -n shelfguard-web --follow`
 - Remove everything: `bash deploy/scripts/destroy.sh`
 
-**Check it works:** `bash deploy/scripts/smoke_test.sh` expects `/api/health` to return 200 and the front end to be served. Then sign in, start a Test run and confirm 20 steps finish. The image builds the made-up seed-42 data, so the report should match section 4: 110 filed, 35 held.
+**Check it works:** `bash deploy/scripts/smoke_test.sh` expects `/api/health` to return 200 and the front end to be served. Then sign in, start a Test run and confirm 25 steps finish. The image builds the made-up seed-42 data, so the report should match section 4: 110 filed, 35 held.
 
 **Pushing to git does not deploy.** Azure changes only when someone runs `deploy.sh`. The one GitHub workflow runs `make check` and the front-end check on pull requests, and never touches Azure.
 
