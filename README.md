@@ -16,6 +16,8 @@ Retailers short-pay invoices and cite promotion fees: end-cap displays, shelf pl
 
 ## Quick start
 
+**New here? Follow [docs/RUN_GUIDE.md](docs/RUN_GUIDE.md): settings, running locally, deploying to Azure, other clouds, and fixes for common problems.**
+
 You need Python 3.11+ and [uv](https://docs.astral.sh/uv/). With `MODEL_PROVIDER` empty everything runs offline.
 
 ```bash
