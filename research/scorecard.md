@@ -1,10 +1,10 @@
 # Scorecard
 
 - Data: `data/out`
-- Generated: 2026-12-12 20:29 UTC
+- Generated: 2026-12-14 12:22 UTC
 - Run: ok, 25 steps
 - Statement 3, seed 42; results statement 3
-- Cost $0.0074, 1 model calls, 7.8s
+- Cost $0.0000, 0 model calls, 4.3s
 
 | Record type | Measure | Value |
 |---|---|---|
@@ -75,19 +75,15 @@ Time and cost per step:
 
 | Step (block) | Seconds | Share of run | Model tokens | Cost (USD) |
 |---|---|---|---|---|
-| opportunities (rank_revenue_opportunities) | 3.21 | 44% | 935 | 0.0074 |
-| roi (estimate_promo_roi) | 0.96 | 13% | 0 | 0.0000 |
-| load (load_tables) | 0.88 | 12% | 0 | 0.0000 |
-| kpis (compute_compliance_kpis) | 0.79 | 11% | 0 | 0.0000 |
-| notes (classify_rep_notes) | 0.44 | 6% | 0 | 0.0000 |
-| 20 other steps | 1.03 | 14% | 0 | 0.0000 |
-| **whole run** | 7.31 | 100% | | |
+| load (load_tables) | 1.03 | 25% | 0 | 0.0000 |
+| kpis (compute_compliance_kpis) | 0.99 | 24% | 0 | 0.0000 |
+| roi (estimate_promo_roi) | 0.89 | 22% | 0 | 0.0000 |
+| notes (classify_rep_notes) | 0.36 | 9% | 0 | 0.0000 |
+| outcomes (record_dispute_outcomes) | 0.13 | 3% | 0 | 0.0000 |
+| 20 other steps | 0.70 | 17% | 0 | 0.0000 |
+| **whole run** | 4.10 | 100% | | |
 
-1 model calls, 935 tokens, $0.0074.
-
-| Slowest calls | Seconds | Tokens | Cost (USD) |
-|---|---|---|---|
-| opportunities (rank_revenue_opportunities): revenue opportunities headline | n/a | 935 | 0.0074 |
+No model calls in this run, so there are no call or agent-step spans.
 
 ## Research: matching methods
 
@@ -229,10 +225,10 @@ The first traces showed one step taking about three quarters of the run: compute
 
 | compute_compliance_kpis | Seconds | Rows written |
 |---|---|---|
-| before: row by row | 12.16 | 8106 |
-| after: bulk write | 0.95 | 8106 |
+| before: row by row | 6.09 | 8106 |
+| after: bulk write | 1.01 | 8106 |
 
-12.8x faster. Every table the step writes is identical (rows and column types).
+6.0x faster. Every table the step writes is identical (rows and column types).
 
 ## T5: self-check before filing
 
@@ -270,9 +266,11 @@ The price, on the unfaulted findings: 110 automatic filings without the check, 1
 - 30 model calls, $0.3694
 
 
-### Context management on a real model (azure:gpt-6.2-sol), 8 Dec 2026
+### Context management on a real model (azure:gpt-6.2-sol), 8 and 14 Dec 2026
 
-`python -m research.experiments.context --data-dir data/out --live --limit 10` on seed 42: 10 forced hard cases, one run, placeholder price. One run only, so no spread.
+`python -m research.experiments.context --data-dir data/out --live --limit 10` on seed 42: the same 10 forced hard cases, placeholder price. The first table is the single run of 8 Dec; the second is three repeat runs of 14 Dec, to show the spread.
+
+#### Run of 8 Dec (one run)
 
 | Arm | Cases | Right | Wrong | Unresolved | Model calls | Input tokens | Output tokens | Tokens per case | Cost (USD) | vs ondemand |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -280,8 +278,35 @@ The price, on the unfaulted findings: 110 automatic filings without the check, 1
 | ondemand | 10 | 10 | 0 | 0 | 60 | 137451 | 2351 | 13980 | 0.7460 | 1.00x |
 | compact | 10 | 10 | 0 | 0 | 60 | 126918 | 2227 | 12914 | 0.6903 | 0.92x |
 
+#### Three repeat runs of 14 Dec
+
+| Arm | Run | Right | Model calls | Tokens per case | Cost (USD) | vs ondemand |
+|---|---|---|---|---|---|---|
+| upfront | 1 | 10 of 10 | 60 | 29471 | 1.5255 | 2.11x |
+| upfront | 2 | 10 of 10 | 60 | 29506 | 1.5281 | 2.11x |
+| upfront | 3 | 10 of 10 | 60 | 29395 | 1.5188 | 2.09x |
+| ondemand | 1 | 10 of 10 | 60 | 13984 | 0.7446 | 1.00x |
+| ondemand | 2 | 10 of 10 | 60 | 13990 | 0.7449 | 1.00x |
+| ondemand | 3 | 10 of 10 | 60 | 14041 | 0.7527 | 1.00x |
+| compact | 1 | 10 of 10 | 60 | 12873 | 0.6887 | 0.92x |
+| compact | 2 | 10 of 10 | 60 | 12932 | 0.6908 | 0.92x |
+| compact | 3 | 10 of 10 | 60 | 12918 | 0.6900 | 0.92x |
+
+#### Spread over all four runs
+
+| Arm | Tokens per case (min to max) | vs ondemand (min to max) | Right |
+|---|---|---|---|
+| upfront | 29,395 to 31,069 | 2.09x to 2.22x | 10 of 10 in all 4 runs |
+| ondemand | 13,980 to 14,041 | 1.00x to 1.00x | 10 of 10 in all 4 runs |
+| compact | 12,873 to 12,932 | 0.92x to 0.92x | 10 of 10 in all 4 runs |
+
 Real model: tokens and cost are the provider's counts at the configured price; accuracy is against the true agreement of each forced case.
-total $3.0390 of $10.00
+
+Reading: giving the agent the whole case file up front costs about twice the tokens of letting it fetch what it needs (2.09x to 2.22x over four runs), with the same accuracy (10 of 10 in every arm and every run). Compact is about 8% cheaper than on demand. So the saving is in cost, not accuracy. The pipeline uses the on-demand mode (the block default).
+
+Limits: one model, one seed, the same 10 cases in every run, so the repeats show the number is stable, not that it holds on other data. Accuracy was 10 of 10 in every arm, so these cases cannot show an accuracy difference.
+
+Spend: the four runs cost $11.92 in all.
 
 ### Reference-text attacks on a real model
 
