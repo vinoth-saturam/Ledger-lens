@@ -27,6 +27,12 @@ export type Reply = {
   followUps?: string[];
   sources?: Source[];
   model?: string;
+  cost_usd?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  price_in_per_mtok?: number;
+  price_out_per_mtok?: number;
+  price_is_placeholder?: boolean;
   enoughContext?: boolean;
 };
 

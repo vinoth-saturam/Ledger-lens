@@ -96,6 +96,11 @@ export type RunLine = {
   held: number;
   modelCalls: number;
   costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  priceIn: number;
+  priceOut: number;
+  priceIsPlaceholder: boolean;
   model: string;
 };
 
@@ -122,6 +127,8 @@ export type StepDetail = {
   seconds: number;
   modelCalls: number;
   costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
   reads: Record<string, unknown>[];
   writes: Record<string, unknown>[];
   writeCount: number;

@@ -127,7 +127,13 @@ export function StepActivity({ stepId, detail, blocked = "" }: { stepId: string;
               <dt className="muted small">Time</dt>
               <dd>{fmtMs(Math.round(detail.seconds * 1000))}</dd>
               <dt className="muted small">Model calls</dt>
-              <dd>{detail.modelCalls ? `${detail.modelCalls} · $${detail.costUsd.toFixed(4)}` : "None: rules only"}</dd>
+              <dd>{detail.modelCalls ? `${detail.modelCalls} · ${(detail.inputTokens + detail.outputTokens).toLocaleString()} tokens (${detail.inputTokens.toLocaleString()} in, ${detail.outputTokens.toLocaleString()} out) · $${detail.costUsd.toFixed(4)}` : "None: rules only"}</dd>
+              {detail.modelCalls > 0 && detail.run.priceIn > 0 && (
+                <>
+                  <dt className="muted small">Price</dt>
+                  <dd>{`$${detail.run.priceIn} in / $${detail.run.priceOut} out per million tokens${detail.run.priceIsPlaceholder ? " (placeholder: set MODEL_PRICE_PER_MTOK)" : ""}`}</dd>
+                </>
+              )}
             </dl>
             {detail.error && <CodeBlock code={detail.error} wrap maxHeight={160} />}
             {detail.notes.length > 0 && <Lines items={detail.notes} />}

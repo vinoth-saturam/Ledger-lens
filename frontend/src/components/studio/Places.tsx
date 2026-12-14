@@ -399,8 +399,8 @@ export function MonitorView() {
                 <th>State</th>
                 <th>Use case</th>
                 <th>Result</th>
-                <th data-num>Model calls</th>
-                <th data-num>Cost</th>
+                <th data-num>Model calls · tokens</th>
+                <th data-num>Cost (* = placeholder price)</th>
                 <th>By</th>
                 <th>When</th>
                 <th data-num>Took</th>
@@ -413,8 +413,8 @@ export function MonitorView() {
                   <td><Badge size="sm" tone={stateTone(r.state)} dot>{r.state === "ok" ? "Done" : words(r.state)}</Badge></td>
                   <td>{r.useCase || <span className="muted">Outside the Studio</span>}</td>
                   <td data-long className={r.state === "failed" ? "mon__err" : undefined}>{result(r)}</td>
-                  <td data-num>{r.modelCalls}</td>
-                  <td data-num>{r.costUsd ? `$${r.costUsd.toFixed(4)}` : "-"}</td>
+                  <td data-num>{r.modelCalls ? `${r.modelCalls} · ${(r.inputTokens + r.outputTokens).toLocaleString()} tok` : r.modelCalls}</td>
+                  <td data-num title={r.priceIn ? `$${r.priceIn} in / $${r.priceOut} out per million tokens${r.priceIsPlaceholder ? " (placeholder price)" : ""}` : undefined}>{r.costUsd ? `$${r.costUsd.toFixed(4)}${r.priceIsPlaceholder ? "*" : ""}` : "-"}</td>
                   <td>{r.by}</td>
                   <td>{when(r.at)}</td>
                   <td data-num>{fmtMs(r.ms)}</td>

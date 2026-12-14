@@ -31,7 +31,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from contract.model import Model
-from service import assistant, insights, reports, studio
+from service import assistant, insights, reports, studio, usage
 from service.assistant import Body, Reply, Turn
 from service.config import Config
 from service.models import (
@@ -729,4 +729,5 @@ def ask(
         "enoughContext": reply.enough_context,
         "model": model.label,
         "cost_usd": response.cost_usd,
+        **usage.fields(response, model, "playground"),
     }

@@ -1628,6 +1628,11 @@ def run_line(run: Run) -> dict[str, Any]:
         "held": held,
         "modelCalls": run.model_calls,
         "costUsd": float(run.cost_usd),
+        "inputTokens": run.input_tokens,
+        "outputTokens": run.output_tokens,
+        "priceIn": float(run.price_in_per_mtok),
+        "priceOut": float(run.price_out_per_mtok),
+        "priceIsPlaceholder": run.price_is_placeholder,
         "model": run.model,
     }
 
@@ -1678,6 +1683,8 @@ def step_detail(db: Session, use_case_id: int, step_id: str) -> dict[str, Any] |
         "seconds": step.seconds,
         "modelCalls": step.model_calls,
         "costUsd": float(step.cost_usd),
+        "inputTokens": step.input_tokens,
+        "outputTokens": step.output_tokens,
         "reads": step.reads,
         "writes": step.writes[:20],
         "writeCount": len(step.writes),

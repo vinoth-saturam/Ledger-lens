@@ -186,6 +186,7 @@ def draft_use_case(body: DraftRequest, request: Request, user: Me) -> dict[str, 
         audit.record(
             db, user.id, "usecase.drafted", "usecase", 1,
             model=result.pop("model"), cost_usd=result.pop("cost_usd"),
+            input_tokens=result.get("input_tokens", 0), output_tokens=result.get("output_tokens", 0),
         )  # fmt: skip
     return {"source": "model", **result}
 
@@ -213,6 +214,7 @@ def assistant_ask(
         audit.record(
             db, user.id, "assistant.asked", "assistant", 1,
             model=result["model"], cost_usd=result["cost_usd"], page=body.page.where,
+            input_tokens=result.get("input_tokens", 0), output_tokens=result.get("output_tokens", 0),
         )  # fmt: skip
     return {"source": "model", **result}
 

@@ -89,5 +89,6 @@ def ask(
         audit.record(
             db, user.id, "playground.asked", "playground", 1,
             model=result["model"], cost_usd=result["cost_usd"],
+            input_tokens=result.get("input_tokens", 0), output_tokens=result.get("output_tokens", 0),
         )  # fmt: skip
     return {"source": "model", **result}

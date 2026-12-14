@@ -53,7 +53,7 @@ from service.models import (
 )
 from service.studio import OPTIONAL_STEPS
 from service.warehouse import Warehouse
-from usecase.run import RunResult, run_usecase
+from usecase.run import RunResult, run_tokens, run_usecase
 
 logger = logging.getLogger("shelfguard.runner")
 _STEP_LINE = re.compile(r"^\[(\d+)/(\d+)\] (\S+)\s+\S+\s+(\S+)")
@@ -608,6 +608,11 @@ def ingest(
     run.model = record.model
     run.model_calls = record.total_model_calls
     run.cost_usd = Decimal(str(record.total_cost_usd))
+    run.input_tokens, run.output_tokens = run_tokens(record)
+    pricing = result.pricing
+    run.price_in_per_mtok = Decimal(str(pricing.get("price_in_per_mtok", 0)))
+    run.price_out_per_mtok = Decimal(str(pricing.get("price_out_per_mtok", 0)))
+    run.price_is_placeholder = bool(pricing.get("placeholder", False))
     run.finished_at = utcnow()
     run.steps_done = sum(1 for s in record.steps if s.status == "ok")
     run.current_step = ""
@@ -623,6 +628,12 @@ def ingest(
                 seconds=step.seconds,
                 model_calls=len(block.model_calls) if block else 0,
                 cost_usd=Decimal(str(block.cost_usd if block else 0)),
+                input_tokens=sum(c.input_tokens for c in block.model_calls)
+                if block
+                else 0,
+                output_tokens=sum(c.output_tokens for c in block.model_calls)
+                if block
+                else 0,
                 reads=[e.model_dump(mode="json") for e in block.reads] if block else [],
                 writes=[e.model_dump(mode="json") for e in block.writes][:100]
                 if block

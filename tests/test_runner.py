@@ -240,3 +240,51 @@ def test_sample_eval_with_a_scripted_model(sample_data: Path, tmp_path: Path) ->
     assert scores[0].theme_accuracy == 1.0
     assert scores[0].model_calls > 0
     assert scores[0].problem_recall == 1.0 and scores[0].problem_precision == 1.0
+
+
+def test_spend_log_widens_an_older_file_and_keeps_its_rows(tmp_path: Path) -> None:
+    from usecase.run import SPEND_COLUMNS, append_spend_row
+
+    old = "run_id,usecase,model,status,model_calls,cost_usd\nr0,eval,offline,ok,0,0.000000\n"
+    (tmp_path / "spend.csv").write_text(old, encoding="utf-8")
+    append_spend_row(
+        tmp_path, ["r1", "eval", "azure:x", "ok", 2, "0.01", 100, 50, 2.0, 10.0, "no"]
+    )
+    rows = [
+        line.split(",") for line in (tmp_path / "spend.csv").read_text().splitlines()
+    ]
+    assert rows[0] == SPEND_COLUMNS
+    assert rows[1][:6] == ["r0", "eval", "offline", "ok", "0", "0.000000"]
+    assert len(rows[1]) == len(SPEND_COLUMNS)
+    assert rows[2][6:] == ["100", "50", "2.0", "10.0", "no"]
+
+
+def test_a_run_records_the_price_and_tokens_its_cost_used(tmp_path: Path) -> None:
+    from usecase.run import model_pricing, run_tokens
+
+    model = FakeModel([], price_in_per_mtok=2.0, price_out_per_mtok=10.0)
+    assert model_pricing(model) == {
+        "price_in_per_mtok": 2.0,
+        "price_out_per_mtok": 10.0,
+        "placeholder": False,
+    }
+    model.price_note = "not set"
+    assert model_pricing(model)["placeholder"] is True
+    assert model_pricing(None)["placeholder"] is False
+    yaml_path = tmp_path / "usecase.yaml"
+    yaml_path.write_text("name: empty\nsteps: []\nresults: {}\n", encoding="utf-8")
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "t.csv").write_text("a\n1\n", encoding="utf-8")
+    result = run_usecase(
+        yaml_path, data_dir=tmp_path / "d", model=model, unattended=True,
+        runs_dir=tmp_path, log=lambda _: None,
+    )  # fmt: skip
+    assert run_tokens(result.record) == (0, 0)
+    assert result.pricing["price_in_per_mtok"] == 2.0
+    header, line = (tmp_path / "spend.csv").read_text().splitlines()[:2]
+    assert header.endswith(
+        "input_tokens,output_tokens,price_in_per_mtok,price_out_per_mtok,price_is_placeholder"
+    )
+    assert line.endswith(
+        ",0,0,2.0,10.0,yes"
+    )  # the note set above marks it a placeholder

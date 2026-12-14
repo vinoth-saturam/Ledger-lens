@@ -23,6 +23,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from contract.model import Model
+from service import usage
 from service.config import ROOT
 
 MAX_QUESTION = 1000
@@ -375,6 +376,7 @@ def ask(
         "sources": sources,
         "enoughContext": reply.enough_context,
         "cost_usd": response.cost_usd,
+        **usage.fields(response, model, "assistant"),
         "model": model.label,
         "docsSearched": len(chunks if chunks is not None else project_chunks()),
     }

@@ -419,6 +419,30 @@ def self_check_section(data_dir: Path) -> list[str]:
     return [f"##{line}" if line.startswith("# ") else line for line in report]
 
 
+def usage_section(run: Any) -> list[str]:
+    """Tokens, price and cost of the model calls in this run."""
+    from usecase.run import run_tokens
+
+    record = run.record
+    tokens_in, tokens_out = run_tokens(record)
+    pricing = getattr(run, "pricing", {}) or {}
+    if record.total_model_calls == 0:
+        return ["No model calls in this run, so no tokens and no cost."]
+    price_in = pricing.get("price_in_per_mtok", 0.0)
+    price_out = pricing.get("price_out_per_mtok", 0.0)
+    note = (
+        "PLACEHOLDER price: set MODEL_PRICE_PER_MTOK in .env"
+        if pricing.get("placeholder")
+        else "from MODEL_PRICE_PER_MTOK"
+    )
+    return [
+        "| Model | Calls | Input tokens | Output tokens | Price per million (in / out) | Cost (USD) |",
+        "|---|---|---|---|---|---|",
+        f"| {record.model} | {record.total_model_calls} | {tokens_in:,} | {tokens_out:,} "
+        f"| ${price_in:g} / ${price_out:g} ({note}) | ${record.total_cost_usd:.4f} |",
+    ]
+
+
 def trace_section(record: RunRecord) -> list[str]:
     """Time and cost per step of this run, from the run record."""
     from research import trace
@@ -507,6 +531,10 @@ def run_health(run: RunResult) -> list[str]:
         "| Measure | Count |",
         "|---|---|",
         *(f"| {name} | {value} |" for name, value in rows),
+        "",
+        "Model usage and price:",
+        "",
+        *usage_section(run),
         "",
         "Time and cost per step:",
         "",
