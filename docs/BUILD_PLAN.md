@@ -4,7 +4,7 @@
 
 This plan has no calendar. It lists tasks with their dependencies; the team assigns owners and dates. The only fixed point is the hand-in: the repo tagged `final` by **Tue 15 Dec 2026, 11:59 PM** (moved from the handbook's 11 Dec).
 
-**Status, Sun 13 Dec 2026:** the generator, all 29 blocks, `usecase.yaml` (25 steps), `make eval`, the scorecard, the 100 hand labels, T1–T5 and the decision note are built; `make check` passes (685 tests). **Open:** the trial on the other team's data folder, the video, the fresh-copy run of every `make` command, and the `final` tag, all by Tue 15 Dec 2026, 11:59 PM (see `docs/SUBMISSION_CHECKLIST.md`).
+**Status, Sun 13 Dec 2026:** the generator, all 30 blocks, `usecase.yaml` (26 steps), `make eval`, the scorecard, the 100 hand labels, T1–T5 and the decision note are built; `make check` passes (713 tests). **Open:** the trial on the other team's data folder, the video, the fresh-copy run of every `make` command, and the `final` tag, all by Tue 15 Dec 2026, 11:59 PM (see `docs/SUBMISSION_CHECKLIST.md`).
 
 Sources of truth, in order: `problem-statement/Statement_3_CPG.md` (binding rules), `problem-statement/Gradient_Handbook.md` (contract, gate, scoring), `problem-statement/agentic-ai-15-challenges.md` (how each technique is built and proven).
 
@@ -273,7 +273,7 @@ Live demo (handbook §10, 10 minutes + 5 for questions), from the `final` tag:
 
 ## 10. Repository layout
 
-The full tree, the task that creates each file and its status today are in `docs/PROJECT_STRUCTURE.md`. It is the one place the layout is kept, so it cannot drift from this plan. In short: 29 block folders under `blocks/`, the generator in `data/`, the KPI catalogue and ontology in `graph/`, the chain in `usecase/usecase.yaml`, evaluation and experiments in `research/`, the demo notes in `demo/`, and CI in `.github/workflows/`.
+The full tree, the task that creates each file and its status today are in `docs/PROJECT_STRUCTURE.md`. It is the one place the layout is kept, so it cannot drift from this plan. In short: 30 block folders under `blocks/`, the generator in `data/`, the KPI catalogue and ontology in `graph/`, the chain in `usecase/usecase.yaml`, evaluation and experiments in `research/`, the demo notes in `demo/`, and CI in `.github/workflows/`.
 
 ### 10.1 Using it month after month
 
@@ -339,7 +339,7 @@ D1–D7 are done (merged; self-checks pass). D8 is open.
 | B15 | `record_dispute_rollback` | B14 | One row per filed dispute with its withdraw action; nothing for a dry run |
 | B16 | `record_dispute_outcomes` | B14 | `kpi.dispute_ledger` every run; ledger file only with `--no-dry-run` |
 | B0 | **Thin chain:** every block folder created from the interfaces with its simplest version (rules only, no model, the agent step passing cases to the analyst), wired in `usecase.yaml` | P2, D7 | `make demo` runs end to end; every block passes the contract test |
-| B17 | `usecase/usecase.yaml` chain of 25 steps + `results:` mapping | B1–B16, A3, A4 | `make demo` and `make eval` run end to end with no model key |
+| B17 | `usecase/usecase.yaml` chain of 26 steps + `results:` mapping | B1–B16, A3, A4 | `make demo` and `make eval` run end to end with no model key |
 
 ### A: agent and judgement
 

@@ -2030,12 +2030,28 @@ def test_a_created_subject_is_available_in_the_studio_with_its_source_tables(
     )
     report_run = activity(admin)["report"]["source"]
     assert report_run is not None
-    assert (
-        ok(admin.get(f"/api/studio/reports/available?useCase={saved['spec']['id']}"))[
-            "reports"
-        ]
-        == []
+    copied = ok(
+        admin.get(f"/api/studio/reports/available?useCase={saved['spec']['id']}")
+    )["reports"]
+    # The canvas is a copy of ShelfGuard Report (it holds every step of it), so it shows what ShelfGuard
+    # Report shows, Results and Validation, from its own run and named after the Subject Area
+    ids_ = [r["id"] for r in copied]
+    assert {"results", "validation"} <= set(ids_)
+    assert not {
+        "retailers",
+        "queue",
+        "ledger",
+        "agreements",
+        "compliance",
+        "sales",
+    } & set(ids_)
+    assert all(r["title"].startswith("Retailer signals revised - ") for r in copied)
+    one = ok(
+        admin.get(
+            f"/api/studio/reports/{copied[0]['id']}?useCase={saved['spec']['id']}"
+        )
     )
+    assert one["title"] == copied[0]["title"]
     own_kpis = ok(
         admin.get(
             f"/api/insights/kpis?useCase={saved['spec']['id']}&area=commercial-finance/{made['key']}"
@@ -2435,3 +2451,42 @@ def test_promotion_reorder_is_its_own_subject_area_with_its_own_flow_and_report(
         assert detail["rows"] and detail["rows"][0]["units"] > 0
     available = ok(admin.get("/api/studio/reports/available"))["reports"]
     assert "reorder" in {r["id"] for r in available}
+
+
+def test_a_copy_of_a_subject_area_shows_exactly_that_subject_areas_reports(
+    world: dict[str, Any],
+) -> None:
+    """Copying a subject area records where it came from: the copy lists, and a run fills, the same
+    reports as the original, each named after the copy."""
+    admin, analyst = world["admin"], world["analyst"]
+    made = ok(
+        admin.post(
+            "/api/insights/areas/commercial-finance/subjects",
+            json={
+                "name": "Recovery copy",
+                "description": "",
+                "problem": "Follow the disputes the same way as the original",
+                "tables": ["clean.deductions", "clean.retailers"],
+                "copy_from": "commercial-finance:dispute-recovery",
+            },
+        ),
+        201,
+    )
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    original = next(s for s in area["subjects"] if s["id"] == "dispute-recovery")
+    copy = next(s for s in area["subjects"] if s["id"] == made["key"])
+    assert [r["id"] for r in copy["reports"]] == [r["id"] for r in original["reports"]]
+    assert copy["custom"] is True
+    graph = _starter_flow(catalog, "commercial-finance", "dispute-recovery")
+    spec = {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": [made["key"]], "subjectsPicked": True,
+        "title": "Recovery copy", "owner": "", "graph": graph,
+        "createdAt": 9_000_023,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    shown = ok(admin.get("/api/studio/reports/available"))["reports"]
+    assert {r["id"] for r in shown} <= {r["id"] for r in original["reports"]}
+    assert shown and all(r["title"].startswith("Recovery copy - ") for r in shown)

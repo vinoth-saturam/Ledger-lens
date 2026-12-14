@@ -203,6 +203,9 @@ class SubjectArea(Base):
     problem: Mapped[str] = mapped_column(Text, default="")
     tables: Mapped[list[str]] = mapped_column(Json, default=list)
     builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The key of the subject area whose canvas this one was copied from ("" when it was not copied): it
+    # takes that subject area's reports
+    copied_from: Mapped[str] = mapped_column(String(60), default="")
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow

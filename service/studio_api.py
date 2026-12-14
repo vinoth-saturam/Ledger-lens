@@ -307,6 +307,59 @@ def _current(db: Session, use_case_id: int | None) -> int | None:
     return found.id if found else None
 
 
+# The step each report reads: a run offers the report only when its canvas took that step
+REPORT_STEP = {
+    "retailers": "match",
+    "queue": "route",
+    "ledger": "file",
+    "compliance": "kpis",
+    "agreements": "agreements",
+    "sales": "kpis",
+    "forecast": "forecast",
+    "roi": "roi",
+    "reorder": "reorder",
+    "opportunities": "opportunities",
+    # The statement's own report: the run's results and the checks behind the pass test
+    "results": "route",
+    "validation": "verify",
+}
+STATEMENT_REPORTS = ("results", "validation")
+
+
+def _custom_subject(db: Session, spec: dict[str, Any]) -> tuple[str, str] | None:
+    """(name, the subject area it was copied from or "") of the Subject Area a canvas belongs to
+    when a person made it, else None."""
+    subject = (spec.get("subjects") or [None])[0]
+    row = db.execute(
+        select(SubjectArea.name, SubjectArea.copied_from)
+        .join(BusinessArea)
+        .where(
+            BusinessArea.key == spec.get("area"),
+            SubjectArea.key == subject,
+            SubjectArea.builtin.is_(False),
+        )
+    ).first()
+    return None if row is None else (row[0], row[1] or "")
+
+
+def _custom_subject_name(db: Session, spec: dict[str, Any]) -> str | None:
+    found = _custom_subject(db, spec)
+    return None if found is None else found[0]
+
+
+def _own_title(subject: str | None, title: str) -> str:
+    """A report copied into a made Subject Area is named after it: 'Cold chain - Promotion ROI'."""
+    return title if subject is None else f"{subject} - {title}"
+
+
+def _titled(db: Session, ident: int | None, found: dict[str, Any]) -> dict[str, Any]:
+    use_case = db.get(UseCase, ident) if ident else None
+    name = _custom_subject_name(db, use_case.spec) if use_case else None
+    return (
+        found if name is None else {**found, "title": _own_title(name, found["title"])}
+    )
+
+
 @router.get("/reports/available")
 def available_reports(
     db: Db, user: Me, config: Cfg, useCase: int | None = None
@@ -315,45 +368,39 @@ def available_reports(
     ident = _current(db, useCase)
     use_case = db.get(UseCase, ident) if ident else None
     spec = use_case.spec if use_case else {}
-    subject = (spec.get("subjects") or [None])[0]
-    custom = db.scalar(
-        select(SubjectArea.id)
-        .join(BusinessArea)
-        .where(
-            BusinessArea.key == spec.get("area"),
-            SubjectArea.key == subject,
-            SubjectArea.builtin.is_(False),
-        )
-    )
-    if custom is not None:
-        return {"reports": []}
+    made = _custom_subject(db, spec)
+    custom_name = made[0] if made else None
+    copied_from = made[1] if made else ""
     dataset = studio.dataset_for_use_case(db, ident)
     run = studio.latest_good_run(db, dataset.id, ident) if dataset else None
     if run is None:
         return {"reports": []}
-    required = {
-        "retailers": "match",
-        "queue": "route",
-        "ledger": "file",
-        "compliance": "kpis",
-        "agreements": "agreements",
-        "sales": "kpis",
-        "forecast": "forecast",
-        "roi": "roi",
-        "reorder": "reorder",
-        "opportunities": "opportunities",
-        # The statement's own report: the run's results and the checks behind the pass test
-        "results": "route",
-        "validation": "verify",
-    }
     plan = set((run.progress or {}).get("plan", []))
+    # A made Subject Area whose canvas holds every step of ShelfGuard Report is a copy of it: it shows
+    # ShelfGuard Report's own reports (Results, Validation), from its own run. Any other made Subject
+    # Area copies the reports of the blocks it holds.
+    statement_copy = custom_name is not None and set(studio.STATEMENT_STEPS) <= plan
+    source = studio.SUBJECT_REPORTS.get(copied_from)
     available = []
     for name in reports.REPORTS:
-        if required.get(name) not in plan:
+        step = REPORT_STEP.get(name)
+        if step not in plan:
             continue
+        if source is not None:  # copied from a subject area: exactly that one's reports
+            if name not in source:
+                continue
+        elif custom_name is not None:
+            if name in STATEMENT_REPORTS:
+                if not statement_copy:
+                    continue
+            elif step in studio.MADE_STARTER or (
+                statement_copy and step in studio.STATEMENT_STEPS
+            ):
+                continue  # the starter's, or one ShelfGuard Report itself does not show
         found = reports.build(db, config, name, ident)
         if found and any(section.get("rows") for section in found["sections"]):
-            available.append({"id": name, "title": found["title"]})
+            title = _own_title(custom_name, found["title"])
+            available.append({"id": name, "title": title})
     return {"reports": available}
 
 
@@ -369,7 +416,7 @@ def report_csv(
     found = reports.build(db, config, name, _current(db, useCase))
     if found is None:
         raise HTTPException(404, "No such report")
-    text = reports.as_csv(found, section)
+    text = reports.as_csv(_titled(db, _current(db, useCase), found), section)
     if text is None:
         raise HTTPException(404, "This report has nothing to export yet")
     part = f"-{section}" if section and section != name else ""
@@ -387,7 +434,7 @@ def client_report(
     found = reports.build(db, config, name, _current(db, useCase))
     if found is None:
         raise HTTPException(404, "No such report")
-    return found
+    return _titled(db, _current(db, useCase), found)
 
 
 @router.get("/reports/{name}/detail")

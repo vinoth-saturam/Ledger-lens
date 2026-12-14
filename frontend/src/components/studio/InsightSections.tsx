@@ -231,7 +231,7 @@ export function AddSubjectArea({ areaKey, onDone }: { areaKey: string; onDone: (
         const source = areas.find((b) => b.key === sourceArea)?.subjects.find((s) => s.key === sourceSubject);
         const fallback = businessAreas.find((b) => b.id === sourceArea)?.subjectAreas.find((s) => s.id === sourceSubject);
         const tables = source?.tables ?? fallback?.goldTables.filter((t) => /^(clean|kpi)\./.test(t)) ?? [];
-        const made = await insightsApi.newSubject(key, name.trim(), "", problem.trim(), tables);
+        const made = await insightsApi.newSubject(key, name.trim(), "", problem.trim(), tables, copy);
         done = { area: key, subject: made.key, copy };
         setCreated(done);
       }

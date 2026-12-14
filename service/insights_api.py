@@ -50,6 +50,8 @@ class NewSubjectArea(Body):
     description: str = Field(default="", max_length=1000)
     problem: str = Field(max_length=2000)
     tables: list[str] = Field(default_factory=list, max_length=60)
+    # The subject area whose canvas this one was copied from, as "area:subject" or just the subject key
+    copy_from: str = Field(default="", max_length=121)
 
 
 class Decision(Body):
@@ -186,7 +188,7 @@ def new_subject_area(
     try:
         row = insights.create_subject_area(
             db, user, key, body.name, body.description, body.problem, body.tables,
-            dataset.id if dataset else None,
+            dataset.id if dataset else None, body.copy_from.split(":")[-1],
         )  # fmt: skip
     except insights.InsightError as exc:
         raise HTTPException(409, str(exc)) from exc

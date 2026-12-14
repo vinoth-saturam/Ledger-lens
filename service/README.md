@@ -18,7 +18,7 @@ The pipeline never needs the database, the warehouse or Neo4j: `make check`, `da
 |---|---|
 | A route makes the `Run` row: `/studio/test-run`, `/studio/live-run`, a Sandbox or Go-live move in `PUT /studio/spec`, or the schedule (`main._clock`) | `studio_api.py` |
 | One worker thread runs one run at a time | `runner.Runner` |
-| `usecase/usecase.yaml` (25 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast, roi, anomaly, visitplan, score, opportunities) gets the 3 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved). `make eval` and `make demo` never run those 3 | `runner._execute` |
+| `usecase/usecase.yaml` (26 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast, roi, anomaly, visitplan, score, opportunities, reorder) gets the 3 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved). `make eval` and `make demo` never run those 3 | `runner._execute` |
 | The saved canvas then rewrites the step list: cards not reached from the trigger are dropped, connections become success, failure, completion or yes/no triggers | `canvas_flow.flow_steps` |
 | Settings are merged: the use case's overrides, then what the database gives the insight steps (areas, ontology, KPIs approved or rejected) | `insights.run_settings` |
 | `run_usecase()` runs; a live run is not a dry run and writes to `outbox/app/<dataset>/`, with the ledger staged as `dispute_history.csv` so nothing is filed twice | `runner._execute` |
