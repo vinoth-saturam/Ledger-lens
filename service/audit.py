@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from service.models import AuditEntry
+from usecase.model_guard import redact
 
 
 def record(
@@ -23,6 +24,8 @@ def record(
             action=action,
             entity=entity,
             entity_id=str(entity_id),
-            detail=detail,
+            detail={
+                k: redact(v) if isinstance(v, str) else v for k, v in detail.items()
+            },
         )
     )

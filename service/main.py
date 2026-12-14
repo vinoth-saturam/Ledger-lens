@@ -12,7 +12,6 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from contract.model import make_model
 from service import (
     catalog,
     insights,
@@ -28,6 +27,7 @@ from service.db import make_engine, make_sessions
 from service.graphstore import GraphStore
 from service.runner import Runner
 from service.warehouse import Warehouse
+from usecase.model_guard import guarded_model
 
 DRAFTS_PER_WINDOW = 20
 MAILS_PER_WINDOW = 5
@@ -87,7 +87,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.warehouse = warehouse
     app.state.graphs = graphs
     app.state.run_lock = threading.Lock()
-    app.state.make_model = make_model  # tests hand in a fake
+    # retries and the daily spend cap wrap the adapter; tests hand in a fake
+    app.state.make_model = lambda: guarded_model(daily_cap=True)
     app.state.drafts = security.Throttle(DRAFTS_PER_WINDOW, config.login_window_s)
     app.state.assistant = security.Throttle(ASKS_PER_WINDOW, config.login_window_s)
     app.state.playground = security.Throttle(

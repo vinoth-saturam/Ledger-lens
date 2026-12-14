@@ -73,7 +73,7 @@ if str(ROOT) not in sys.path:
 from contract.block import Block, BlockContext  # noqa: E402
 from contract.graph import Graph  # noqa: E402
 from contract.manifest import Manifest, load_manifest  # noqa: E402
-from contract.model import Model, make_model  # noqa: E402
+from contract.model import Model  # noqa: E402
 from contract.record import (  # noqa: E402
     ApprovalRecord,
     RunRecord,
@@ -83,6 +83,7 @@ from contract.record import (  # noqa: E402
 )
 from contract.scoring import ResultRecord, Results, write_results  # noqa: E402
 from contract.store import Outbox, Store  # noqa: E402
+from usecase.model_guard import guarded_model  # noqa: E402
 
 ApproveMode = Literal["auto", "ask"]
 
@@ -373,7 +374,7 @@ def run_usecase(
     data_dir = (data_dir if data_dir is not None else ROOT / usecase.data_dir).resolve()
     overrides = overrides or {}
     if model == "from_env":
-        model = make_model()
+        model = guarded_model()
 
     log(
         f"Use case: {usecase.name}  ({'DRY RUN, nothing is written' if dry_run else 'LIVE'})"

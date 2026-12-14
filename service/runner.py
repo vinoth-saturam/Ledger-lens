@@ -53,6 +53,7 @@ from service.models import (
 )
 from service.studio import OPTIONAL_STEPS
 from service.warehouse import Warehouse
+from usecase.model_guard import redact
 from usecase.run import RunResult, run_tokens, run_usecase
 
 logger = logging.getLogger("shelfguard.runner")
@@ -371,7 +372,7 @@ class Runner:
                     "KPI(s) computed"
                 )
             lines.extend(self._keep_graph_meta(db, dataset))
-            run.log = "\n".join(lines).replace(str(work), "<run folder>")
+            run.log = redact("\n".join(lines).replace(str(work), "<run folder>"))
             db.flush()
             self._tell(db, run)
             self._tell_cards(db, run, result.outputs, outbox_path)
