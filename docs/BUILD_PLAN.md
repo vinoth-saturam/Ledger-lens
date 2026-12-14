@@ -117,7 +117,7 @@ Exception reasons are a closed list, like ROIzor's exception classes: `NO_AGREEM
 
 Every `model` and `agent` block keeps its prompt in `prompt.md`, written in ROIzor's 8-section skill shape (header with identifier, version, model tier, writes, output schema, owner; identity; inputs; phases; rules; output; worked example; refusal and uncertainty). The header records ROIzor's tier for the platform; in this repo every step uses the one configured model.
 
-Optional extensions in the statement: vision check of store photos, propose extension and fast reorder, distributor claims. We plan only the second (X1, block `propose_promotion_extension`, only after the pass test).
+Optional extensions in the statement: vision check of store photos, propose extension and fast reorder, distributor claims. We cover the second: `estimate_promo_roi` proposes the extension (recommendation `extend`) and `propose_promo_reorder` (X1, step 26) works out the reorder from it. Both change no finding, amount or route.
 
 **What survives a run:** the store is discarded and a block cannot read the outbox, so blocks keep nothing between runs. Ledger status changes and analyst decisions are not kept by this repo; it writes each run's ledger file.
 
@@ -379,7 +379,7 @@ D1–D7 are done (merged; self-checks pass). D8 is open.
 |---|---|---|---|
 | W3 | Demo script and 5-minute video | R4 | Live run from `final` works on a fresh copy |
 | W4 | Hand-in check on a fresh clone: `make check`, `make data`, `make eval`, `make demo` with only `.env.example` variables | everything | All four pass; tag `final` |
-| X1 | (after pass test) extension: propose promotion extension + fast reorder | R4 | Its own block, test and scorecard line |
+| X1 | extension: reorder for a promotion proposed for extension (`propose_promo_reorder`; the extend proposal is `estimate_promo_roi`) | R4 | Done: its own block and tests; `make eval` runs it |
 
 ### Mid-point check (handbook §9): what must exist
 
@@ -471,7 +471,7 @@ A chain that runs end to end with honest numbers beats a broken agent (handbook 
 
 | When | What | Why |
 |---|---|---|
-| After our own eval meets the pass test | X1: propose extending a strong promotion and a fast reorder, as its own block | Statement's second extension; reuses compliance and sales lift |
+| After our own eval meets the pass test | X1: reorder for a promotion proposed for extension, as its own block (`propose_promo_reorder`) | Statement's second extension; reuses compliance and sales lift |
 | Not planned | Photo checks with a vision model; distributor claims | No photo data in the statement; claims need a second document type |
 | After hand-in, in ROIzor | An adapter that wraps each block as a platform executor, and a template for this Act shape | Blocks were built to the same contract (`docs/ROIZOR_ALIGNMENT.md`) |
 | After hand-in | Durable runs and a small/large model split, on the platform's runtime | The starter cannot support them; the platform can |

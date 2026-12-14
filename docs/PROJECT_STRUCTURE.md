@@ -126,6 +126,7 @@ Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras 
 | 22 | `plan_store_visits` | report: which stores to visit next month | executor | none | Y5 | REPORT |
 | 23 | `score_recovery` | report: win rate and worth of open disputes | executor | none | Y6 | REPORT |
 | 24 | `rank_revenue_opportunities` | report: one ranked list of what is worth acting on | model (headline only) | `prompt.md` | Y7 | REPORT |
+| 24b | `propose_promo_reorder` | report: how much to reorder for a promotion proposed for extension (extension X1) | executor | none | X1 | REPORT |
 | 25 | `build_semantic_layer` | app only: vocabulary over the clean and KPI tables | model | `prompt.md`, `sqlguard.py` | Y8 | APP |
 | 26 | `propose_kpis` | app only: KPIs worth tracking, for a person to approve | model | `prompt.md`, `sqlguard.py` | Y9 | APP |
 | 27 | `compute_approved_kpis` | app only: computes only the KPIs a person approved | executor | `sqlguard.py` | Y10 | APP |

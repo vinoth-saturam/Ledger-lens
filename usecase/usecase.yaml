@@ -141,6 +141,13 @@ steps:
       anomalies: $anomaly.anomalies
       estimates: $roi.estimates
 
+  # 26. How much to reorder for each promotion step 21 proposed to extend: its recent weekly run rate over
+  #     the extension and lead time, with a safety margin, in whole cases. Changes no finding, amount or
+  #     route; nothing reads its output but the Studio's Promotion ROI report, so it can fail alone.
+  - id: reorder
+    block: propose_promo_reorder
+    inputs: {agreements: $agreements.agreements, estimates: $roi.estimates}
+
 # What goes into results.json (make eval): record type -> a list output of a step.
 results:
   deductions: $cap.records

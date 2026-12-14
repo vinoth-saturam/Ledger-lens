@@ -428,6 +428,14 @@ export const GUIDES: Doc[] = [
     follow: ["Which promotions should we extend?"],
   }),
   g({
+    id: "rule-promo-reorder",
+    title: "Promotion reorder",
+    pages: ["report"],
+    tags: "reorder extend promotion order units stock out of stock lead time safety run rate cases",
+    text: "Promotion reorder says how much to order for each promotion that Promotion ROI proposed to extend. It takes the weekly units its stores sold over the last promoted weeks, projects them over the extension plus the supplier lead time with a safety margin, and rounds up to whole cases. Stores that reported out of stock recently are named, to ship to first. There is no stock-on-hand data, so it is a quantity to order, not a top-up. It changes no finding, amount or filing.",
+    follow: ["How much should we reorder for the promotions we extend?"],
+  }),
+  g({
     id: "rule-revenue-opportunities",
     title: "Revenue opportunities",
     pages: ["report"],

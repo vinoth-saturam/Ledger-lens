@@ -479,6 +479,7 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
         ],
         "key-account-management": [
             "promotion-agreements", "store-execution", "sales-performance",
+            "promotion-reorder",
         ],
     }  # fmt: skip
     subjects = [s for a in catalog["areas"] for s in a["subjects"]]
@@ -489,7 +490,15 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     # the first subject area is the whole pipeline for deductions: the recovery forecast, the
     # promotion ROI and the revenue opportunities steps are subject areas of their own, so their
     # steps are not offered here
-    optional = ["forecast", "roi", "anomaly", "visitplan", "score", "opportunities"]
+    optional = [
+        "forecast",
+        "roi",
+        "anomaly",
+        "visitplan",
+        "score",
+        "opportunities",
+        "reorder",
+    ]
     assert len(subjects[0]["blocks"]) == 19 and subjects[0]["needs"] == []
     assert not {f"sg-{s}" for s in optional} & {b["id"] for b in subjects[0]["blocks"]}
     assert catalog["optionalSteps"] == optional
@@ -540,6 +549,11 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     assert by_id["promotion-roi"]["kpis"] == [
         "Return on promotion fees", "Revenue missed by poor execution",
     ]  # fmt: skip
+    assert ids("blocks", "promotion-reorder") == ["sg-reorder"]
+    assert [r["id"] for r in by_id["promotion-reorder"]["reports"]] == ["reorder"]
+    assert by_id["promotion-reorder"]["kpis"] == [
+        "Units to reorder for extended promotions"
+    ]
     shown = {r["id"] for s in subjects for r in s["reports"]}
     assert shown == set(reports.REPORTS) == set(studio.REPORT_TITLES)
 
@@ -2377,3 +2391,47 @@ def test_a_subject_areas_report_comes_back_when_you_switch_back_to_it(
     back = activity(admin)["report"]["source"]
     assert back is not None and back["runId"] == first["runId"]
     assert ok(admin.get("/api/studio/reports/available"))["reports"] == shown
+
+
+def test_promotion_reorder_is_its_own_subject_area_with_its_own_flow_and_report(
+    world: dict[str, Any],
+) -> None:
+    """A Subject Area of Key account management, apart from Promotion ROI: its flow runs the
+    ROI step first (the reorder reads its extend rows), then the reorder step; its report
+    lists a quantity per promotion proposed for extension."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "key-account-management")
+    subject = next(s for s in area["subjects"] if s["id"] == "promotion-reorder")
+    assert [b["id"] for b in subject["blocks"]] == ["sg-reorder"]
+    assert "sg-roi" in {b["id"] for b in subject["needs"]}
+    assert [r["id"] for r in subject["reports"]] == ["reorder"]
+    spec = {
+        "kind": "process-automation", "area": "key-account-management", "values": {},
+        "touched": [], "subjects": ["promotion-reorder"], "subjectsPicked": True,
+        "title": "Promotion reorder", "owner": "",
+        "graph": _starter_flow(catalog, "key-account-management", "promotion-reorder"),
+        "createdAt": 9_000_022,
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    plan = run["plan"]
+    assert plan.index("roi") < plan.index("reorder")
+    assert "rules" not in plan  # no finding is made or changed on the way
+
+    report = ok(admin.get("/api/studio/reports/reorder"))
+    assert report["title"] == "Promotion reorder"
+    stats = {s["label"]: s["value"] for s in report["stats"]}
+    assert "Units to order" in stats
+    if report["sections"]:
+        rows = report["sections"][0]["rows"]
+        assert stats["Promotions to reorder for"] == len(rows)
+        assert all(r["units"] > 0 and r["why"] for r in rows)
+        detail = ok(
+            admin.get(f"/api/studio/reports/reorder/detail?key={rows[0]['agreement']}")
+        )
+        assert detail["rows"] and detail["rows"][0]["units"] > 0
+    available = ok(admin.get("/api/studio/reports/available"))["reports"]
+    assert "reorder" in {r["id"] for r in available}

@@ -340,6 +340,7 @@ def available_reports(
         "sales": "kpis",
         "forecast": "forecast",
         "roi": "roi",
+        "reorder": "reorder",
         "opportunities": "opportunities",
         # The statement's own report: the run's results and the checks behind the pass test
         "results": "route",

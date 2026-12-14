@@ -26,6 +26,8 @@ area:
     - score_recovery
     - rank_revenue_opportunities
 subject:
+  promotion-reorder:
+    - propose_promo_reorder
   promotion-deductions:
     - load_tables
     - parse_agreement_terms

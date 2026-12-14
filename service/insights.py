@@ -159,6 +159,16 @@ BUILTIN: tuple[dict[str, Any], ...] = (
                 ],
             },
             {
+                "key": "promotion-reorder",
+                "name": "Promotion reorder",
+                "problem": "See how much to reorder for each promotion proposed for extension, and which stores ran out of stock. A quantity to plan with: it never decides a deduction.",
+                "tables": [
+                    "kpi.promo_reorder",
+                    "clean.sales_weekly",
+                    "clean.visits",
+                ],
+            },
+            {
                 "key": "sales-performance",
                 "name": "Sales performance",
                 "problem": "See whether promotions lift sales. Supporting evidence only: it never decides a deduction.",

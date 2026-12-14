@@ -69,7 +69,7 @@ COLUMNS = (
     ("match", "refs", "rules", "agent", "final", "verify", "selfcheck"),
     ("route",),
     ("cap", "file", "rollback", "outcomes", "forecast", "roi"),
-    ("anomaly", "visitplan", "score", "opportunities"),
+    ("anomaly", "visitplan", "score", "opportunities", "reorder"),
     catalog.INSIGHT_IDS,
 )
 AREA_ID = "commercial-finance"
@@ -110,12 +110,21 @@ REPORT_TITLES = {
     "sales": "Promotion sales lift",
     "forecast": "Recovery forecast",
     "roi": "Promotion ROI",
+    "reorder": "Promotion reorder",
     "opportunities": "Revenue opportunities",
     "results": "Run results",
     "validation": "Validation",
 }
 # Steps a canvas may leave out: nothing downstream reads them, so a run needs no card for them
-OPTIONAL_STEPS = ("forecast", "roi", "anomaly", "visitplan", "score", "opportunities")
+OPTIONAL_STEPS = (
+    "forecast",
+    "roi",
+    "anomaly",
+    "visitplan",
+    "score",
+    "opportunities",
+    "reorder",
+)
 # A step that reads other optional steps is drawn after them, one connection from each
 FED_BY = {"opportunities": ("roi", "anomaly", "visitplan", "score")}
 APPROVER = "Deductions analyst"
@@ -608,6 +617,13 @@ def business_areas(
                     ("sales_lift",),
                     ("kpis",),
                     ("sales",),
+                ),
+                subject(
+                    "promotion-reorder", "Promotion reorder",
+                    ("agreements", "sales_weekly", "visits", "stores"),
+                    ("promo_reorder",),
+                    ("reorder",),
+                    ("reorder",),
                 ),
             ],
         },

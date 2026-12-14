@@ -1,0 +1,76 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: propose_promo_reorder
+version: 1.0.0
+description: >-
+  Works out how much to reorder when a promotion is extended. It takes the promotions that
+  estimate_promo_roi proposed to extend and, for each, the weekly units its stores sold of the
+  promoted products over the last weeks it ran. That run rate is projected over the extension
+  plus the supplier lead time, with a safety margin, and rounded up to whole cases, per product.
+  Each proposal shows the units, their value at the recent selling price, the stores whose rep
+  reported an out-of-stock recently (to ship to first), a one-line reason and cited evidence (the
+  agreement files and the out-of-stock visits). There is no stock-on-hand data, so it proposes a
+  quantity to order, not a top-up. It changes no finding, amount or route, calls no model, and
+  works every quantity and value out with Decimal.
+use_when:
+  - A promotion has been judged worth extending and supply must be ready for it.
+  - Weekly sales by store and product exist for the weeks the promotion ran.
+  - The quantity must be explainable from the sales and cite the agreement behind it.
+not_for:
+  - Deciding a deduction's finding or disputable amount; sales lift is supporting evidence only.
+  - Topping up from stock on hand; no stock level is read.
+  - Deciding whether to extend; estimate_promo_roi does that, and only its extend rows are used.
+inputs:
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms; reads id, retailer, mechanic, dates, stores and products.
+  - name: estimates
+    type: list[RoiEstimate]
+    description: Promotion ROI estimates; only those recommended for extension are used, with their agreement citations.
+outputs:
+  - name: proposals
+    type: list[ReorderProposal]
+    description: One per promotion proposed for extension - units a week, cover weeks, units and value to order per product, stores out of stock, a reason and evidence.
+  - name: reorder_units_total
+    type: int
+    description: Units to order across all proposals.
+  - name: value_total
+    type: float
+    description: Value of those units at the recent selling price, in INR.
+  - name: urgent_total
+    type: int
+    description: How many proposals have a store that reported out of stock recently.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.sales_weekly
+  - clean.visits
+writes:
+  - kpi.promo_reorder
+needs_approval: false
+settings:
+  run_rate_weeks:
+    default: 4
+    description: How many of the last promoted weeks of each store-product pair set its weekly run rate.
+  extension_months:
+    default: 3
+    description: How many months the promotion would be extended; the order covers them.
+  lead_time_weeks:
+    default: 2.0
+    description: Weeks between ordering and stock reaching the stores, added to the cover.
+  safety_pct:
+    default: 15.0
+    description: Extra quantity over the projected demand, as a percentage.
+  case_size:
+    default: 1
+    description: Units per case; each product's quantity is rounded up to a whole number of cases.
+  urgent_lookback_days:
+    default: 30
+    description: A store that reported out of stock within this many days of the run date is named as urgent.
+  max_evidence:
+    default: 5
+    description: At most this many citations per proposal.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence

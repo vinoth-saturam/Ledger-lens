@@ -668,6 +668,7 @@ def ingest(
     run.agreements = _dump(outputs.get("agreements")).get("agreements", [])
     run.forecast = _forecast_rows(outputs)
     run.roi = _dump(outputs.get("roi")).get("estimates", [])
+    run.reorder = _dump(outputs.get("reorder")).get("proposals", [])
     run.opportunities = _opportunity_rows(outputs)
     records = (
         [r.model_dump(mode="json") for r in results.records.get("deductions", [])]
