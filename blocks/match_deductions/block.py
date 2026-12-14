@@ -12,7 +12,10 @@ candidates: half a two-promotion deduction is never judged alone.
 A name that is one typing slip away from an id or code of the retailer (OCR-style swap such
 as A0O3, a dropped or extra character, a stray space) is not fitted: it is unclear, with the
 agreements it could be as candidates. Fitting would silently pick whatever agreement happens
-to cover the cited stores. With `near_miss` off the block behaves as it did before.
+to cover the cited stores. The same holds beside a clean name: when a second agreement could
+still be named (a mistyped id next to a clean one), the match is unclear with both as
+candidates, never half of a two-promotion deduction. With `near_miss` off the block behaves as
+it did before.
 """
 
 from __future__ import annotations
@@ -181,6 +184,12 @@ def match_one(
         hidden = sorted(ids & unreadable) or (sorted(unreadable) if left else [])
         if hidden and (ids & unreadable or any(c in left for c in codes)):
             return made("none", [], 0.0, sorted(ids | codes), True, hit + hidden)
+        # A second name mistyped beside a clean one ("A095 ... a1 02") would otherwise leave a
+        # two-promotion deduction matched to half its agreements and judged on half its stores.
+        if settings.near_miss and len(hit) < settings.max_agreements:
+            extra = [a for a in near_agreements(text, mine) if a not in hit]
+            if extra:
+                return made("none", [], 0.0, named, True, sorted(hit + extra))
         return made("named_id" if by_id else "named_code", hit, 1.0, named)
     if settings.near_miss:
         near = near_agreements(text, mine)

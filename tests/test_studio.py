@@ -136,7 +136,13 @@ def test_the_canvas_is_the_real_pipeline(world: dict[str, Any]) -> None:
     assert {f"sg-{s}" for s in ("load", "match", "route", "file")} <= types
     assert catalog["queueType"] in types
     keys = {f["key"] for b in catalog["blockTypes"].values() for f in b["fields"]}
-    assert not keys & {"permissions", "guardrails", "hold_unclear", "limit_param"}
+    assert not keys & {
+        "permissions",
+        "guardrails",
+        "hold_unclear",
+        "hold_ambiguous_model_matches",
+        "limit_param",
+    }
     assert "INR 200,000" in catalog["intake"]["changeLimit"]
 
 

@@ -364,3 +364,71 @@ def test_a_handoff_keeps_the_rule_finding_and_sets_its_exception() -> None:
         150000.0,
     )
     assert f.exception == "AGENT_CAP" and f.decided_by == "rules"
+
+
+def _picked(method: str, ids: list[str], candidates: list[str]) -> dict[str, Any]:
+    return {
+        "deduction_id": "D0001",
+        "retailer_id": "R01",
+        "agreement_ids": ids,
+        "method": method,
+        "candidates": candidates,
+    }
+
+
+def _run_matches(
+    rows: list[dict[str, Any]], match_rows: list[dict[str, Any]], **settings: Any
+) -> dict[str, Finding]:
+    store = Store()
+    store.write("clean.deductions", rows)
+    store.write("kpi.store_month_compliance", kpi_rows())
+    payload = ApplyFindingRulesInput.model_validate(
+        {"matches": match_rows, "agreements": [agreement()]}
+    )
+    out = ApplyFindingRules().run(payload, make_context(store=store, settings=settings))
+    return {f.deduction_id: f for f in out.output.findings}
+
+
+def test_a_model_pick_among_several_candidates_is_held_for_a_person() -> None:
+    got = _run_matches(
+        [deduction(cited="S001|S999")], [_picked("model", ["A001"], ["A001", "A002"])]
+    )["D0001"]
+    assert got.reason == "wrong_stores"  # the finding is kept
+    assert got.exception == "MATCH_UNCLEAR" and "2 candidates" in got.unclear_why
+
+
+def test_a_single_candidate_model_pick_is_not_held() -> None:
+    got = _run_matches(
+        [deduction(cited="S001|S999")], [_picked("model", ["A001"], ["A001"])]
+    )["D0001"]
+    assert got.exception is None
+
+
+def test_a_pick_that_keeps_every_candidate_is_not_held() -> None:
+    got = _run_matches([deduction()], [_picked("agent", ["A001"], ["A001"])])["D0001"]
+    assert got.exception is None
+
+
+def test_a_duplicate_of_an_ambiguous_model_pick_is_held_too() -> None:
+    rows = [
+        deduction("D0001", date=D(2026, 4, 10)),
+        deduction("D0002", date=D(2026, 4, 12)),
+    ]
+    match_rows = [
+        _picked("model", ["A001"], ["A001", "A002"]),
+        {**_picked("named_id", ["A001"], []), "deduction_id": "D0002"},
+    ]
+    got = _run_matches(rows, match_rows)
+    assert (
+        got["D0002"].reason == "duplicate" and got["D0002"].exception == "MATCH_UNCLEAR"
+    )
+    assert "earlier deduction" in got["D0002"].unclear_why
+
+
+def test_the_hold_follows_its_setting() -> None:
+    got = _run_matches(
+        [deduction(cited="S001|S999")],
+        [_picked("model", ["A001"], ["A001", "A002"])],
+        hold_ambiguous_model_matches=False,
+    )["D0001"]
+    assert got.exception is None

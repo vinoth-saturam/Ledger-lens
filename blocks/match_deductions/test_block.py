@@ -145,3 +145,45 @@ def test_near_miss_can_be_turned_off() -> None:
 def test_a_different_valid_looking_id_is_not_a_near_miss() -> None:
     m = run([ded("D1", "R01", "promo deduction A003")])  # a whole other id, not a slip
     assert not m["D1"].unclear
+
+
+def test_a_mistyped_second_id_beside_a_clean_one_is_unclear_with_both() -> None:
+    # "A 002" is A002 after a stray space; A001 alone would be half of a two-promotion deduction.
+    m = run([ded("D1", "R01", "promo A001 March scheme A 002")])
+    assert m["D1"].unclear and m["D1"].agreement_ids == []
+    assert m["D1"].candidates == ["A001", "A002"]
+
+
+def test_a_dropped_character_in_the_second_code_is_unclear_with_both() -> None:
+    m = run([ded("D1", "R01", "KMV4821 and ABC111")])  # ABC1111 lost a character
+    assert m["D1"].unclear and m["D1"].candidates == ["A001", "A002"]
+
+
+def test_two_clean_names_and_one_clean_name_stay_matched() -> None:
+    m = run(
+        [
+            ded("D1", "R01", "promo A001 and A002"),
+            ded("D2", "R01", "promo A001 March invoice INV-363351"),
+        ]
+    )
+    assert not m["D1"].unclear and m["D1"].agreement_ids == ["A001", "A002"]
+    assert not m["D2"].unclear and m["D2"].agreement_ids == ["A001"]
+
+
+def test_the_second_name_check_follows_the_near_miss_setting() -> None:
+    store = Store()
+    store.write("clean.deductions", [ded("D1", "R01", "A001 and A 002")])
+    inputs = MatchDeductionsInput.model_validate(
+        {
+            "agreements": [
+                agreement("A001", "R01", "KMV4821", ["S001"]),
+                agreement("A002", "R01", "ABC1111", ["S009"]),
+            ]
+        }
+    )
+    out = (
+        MatchDeductions()
+        .run(inputs, make_context(store=store, settings={"near_miss": False}))
+        .output
+    )
+    assert not out.matches[0].unclear and out.matches[0].agreement_ids == ["A001"]

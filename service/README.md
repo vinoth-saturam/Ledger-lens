@@ -211,7 +211,7 @@ EMAIL_ALLOWED_TO=you@company.com
 | A live run needs a clean dry run with today's settings: no valid deduction filed, every filing cited | `studio_api._live_jobs`, `runner.submit_gated` |
 | Findings within the limit are filed unattended; only held cases wait for a person (not an approval step) | `blocks/route_by_limits` |
 | Nothing is filed twice: the ledger goes to the filing block as `dispute_history.csv` | `runner.py` |
-| Safety settings (permissions, guardrails, hold_unclear, the limit's source) are never editable | `config.LOCKED_SETTINGS` |
+| Safety settings (permissions, guardrails, hold_unclear, hold_ambiguous_model_matches, the limit's source) are never editable | `config.LOCKED_SETTINGS` |
 | Schedules on the trigger are run by the service while it is up, in the machine's time | `main._clock` |
 
 | In the Report | Button | Records |

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../contract/manifest.schema.json
 name: read_deduction_references
-version: 1.0.0
+version: 1.1.0
 description: For unclear deduction matches that have candidate agreements, the model reads the reference text and chooses from the candidate list only (at most two ids), quoting the part of the text that points to its choice. The answer is checked in code (ids inside the list, quote found in the text) and repaired once; otherwise the match stays unclear for the agent or the analyst. Capped per run, and off unless use_model is set. Without a model nothing changes.
 use_when:
   - Some deductions have messy reference text the rules could not turn into an agreement, and a short list of candidate agreements exists.
