@@ -92,6 +92,7 @@ h1, h2, h3, h4 { margin: 0; }
 .md table { border-collapse: collapse; font-size: 12px; }
 .md th, .md td { border: 1px solid var(--page-line); padding: 3px 8px; text-align: left; vertical-align: top; }
 .md th { background: var(--page-bg); font-weight: 600; }
+.md td { font-variant-numeric: tabular-nums; }
 .assistant__points li > .md { display: block; }
 .share { display: grid; gap: 10px; justify-items: start; }
 .share > .ui-tf, .share > div { justify-self: stretch; }
@@ -1538,6 +1539,8 @@ h1, h2, h3, h4 { margin: 0; }
 .pg__a { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; justify-items: start; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .pg__a > * { max-width: 100%; min-width: 0; }
 .pg__a .md { width: 100%; }
+.pg__usage summary { cursor: pointer; width: fit-content; }
+.pg__usage p { margin: 4px 0 0; }
 .pg__a .md__table { max-width: 100%; }
 .pg__points { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
 .pg__points .md { display: block; }
