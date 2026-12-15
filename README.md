@@ -20,6 +20,15 @@ Retailers short-pay invoices and cite promotion fees: end-cap displays, shelf pl
 
 You need Python 3.11+ and [uv](https://docs.astral.sh/uv/). With `MODEL_PROVIDER` empty everything runs offline.
 
+**One-command setup** (installs uv if missing, makes `.env`, generates data; the full version also starts PostgreSQL in Docker, builds the web app and makes an admin user):
+
+| System | Set up (once) | Start |
+|---|---|---|
+| Ubuntu, Debian, macOS, WSL | `bash scripts/setup.sh` | `bash scripts/start.sh` |
+| Windows (PowerShell) | `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1` | `powershell -ExecutionPolicy Bypass -File scripts\start.ps1` |
+
+Add `--pipeline-only` (`-PipelineOnly` on Windows) to skip Docker, Node and the database; `start` takes `--pipeline` / `-Pipeline` to run eval and demo, and `--dev` / `-Dev` for hot reload.
+
 ```bash
 git clone git@github.com:vinoth-saturam/Ledger-lens.git
 cd Ledger-lens
