@@ -66,7 +66,7 @@ Every image is stamped with the commit it was built from: an image label, an ext
 
 | Check | What it proves |
 |---|---|
-| Basic smoke test | `/api/health` is 200, the front end is served, the admin can sign in, the warehouse and Neo4j are connected |
+| Basic smoke test | Waits until the new revision is the only active one (Azure keeps the old one serving until the new one is healthy, and shuts it down after), then: `/api/health` is 200, the front end is served, the admin can sign in, the warehouse and Neo4j are connected |
 | `--run` | A dry-run test run finishes with every step ok, has a finding for every deduction, files no valid deduction, every auto filing cites evidence, and at least 72 deductions (60% of the 120 planted) are auto-filed. The 72 floor is for the seed-42 data in the image. A test run never files anything. It reports the model calls and cost; the price is a placeholder until `model_price_per_mtok` is set |
 | CI (`deploy-files` job) | Terraform format and validate, `shellcheck` and `bash -n` on the scripts, the smoke test compiles. No Azure login, nothing is created |
 
@@ -78,6 +78,13 @@ and the smoke test runs afterwards. The next normal `deploy.sh` moves forward ag
 current source, and rebuilds the image once. Database migrations are not undone, so before rolling back across a
 migration (see `service/migrations/versions/`), check that the older image still works with the
 current schema.
+
+## What goes into the image
+
+`.dockerignore` is an allowlist: the application code, the docs the assistant reads, and the
+data *generator*. Nothing else in your working folder is sent to the registry: no generated or
+imported datasets, no `_key/` folders, no notes, state files or `.env`. The image makes its own
+seed-42 dataset when it is built. If the app needs another file at runtime, add it to the list.
 
 ## How the app is configured here
 

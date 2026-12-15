@@ -10,6 +10,25 @@ url="$(terraform -chdir="$tf" output -raw app_url)"
 email="$(terraform -chdir="$tf" output -raw admin_email)"
 neo4j="$(terraform -chdir="$tf" output -raw neo4j_bolt_uri 2>/dev/null || true)"
 
+rg="$(terraform -chdir="$tf" output -raw resource_group_name 2>/dev/null || echo rg-hack-ledger-lens)"
+app="$(terraform -chdir="$tf" output -raw web_app_name 2>/dev/null || echo shelfguard-web)"
+
+# After a deploy Azure keeps the old revision serving until the new one is healthy, then
+# switches traffic and shuts the old one down. Checking (or starting a run) before that
+# tests, or kills, the old revision. Wait until exactly one revision is active.
+echo "Waiting for the new revision to take all traffic ..."
+settled=false
+for _ in $(seq 1 60); do
+    latest="$(az containerapp show -g "$rg" -n "$app" --query properties.latestRevisionName -o tsv 2>/dev/null || true)"
+    active="$(az containerapp revision list -g "$rg" -n "$app" --query "length([?properties.active])" -o tsv 2>/dev/null || echo 9)"
+    state="$(az containerapp revision show -g "$rg" -n "$app" --revision "$latest" --query "[properties.runningState, properties.healthState, properties.trafficWeight]" -o tsv 2>/dev/null | tr '\n' ' ' || true)"
+    if [ "$active" = "1" ] && [[ "$state" == RunningAtMaxScale\ Healthy\ 100* ]]; then settled=true; break; fi
+    echo "  revision ${latest:-?}: active=$active state=${state:-?}"
+    sleep 10
+done
+$settled || { echo "FAIL: the new revision did not take all traffic in 10 minutes"; exit 1; }
+echo "OK   revision $latest is the only one active"
+
 echo "App: $url"
 echo "Commit: $(terraform -chdir="$tf" output -raw deployed_commit 2>/dev/null || echo unknown)"
 code=000

@@ -90,12 +90,14 @@ def basic_checks(client: Client, email: str, password: str, need_neo4j: bool) ->
 
 
 def run_checks(client: Client, min_auto_filed: int, timeout_s: int) -> None:
-    datasets = client.call("GET", "/api/datasets")
-    dataset = next((d for d in datasets if d.get("available")), None)
-    if dataset is None:
-        fail("dataset available")
+    # The active dataset, as the Studio's Configure screen reports it
+    configured = client.call("GET", "/api/studio/configure")["datasets"]
+    active = next((d for d in configured if d.get("active")), None)
+    if active is None:
+        fail("an active dataset is set")
         return
-    expected = dataset["row_counts"]["deductions"]
+    dataset = {"id": active["id"], "name": active["name"]}
+    expected = active["rows"]["deductions"]
     print(
         f"     dataset {dataset['name']}: {expected} deductions; starting a dry-run test run"
     )

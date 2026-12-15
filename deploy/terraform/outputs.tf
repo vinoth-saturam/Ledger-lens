@@ -43,3 +43,11 @@ output "deployed_commit" {
   description = "Commit the live image was built from; -dirty means uncommitted changes were included."
   value       = local.commit
 }
+
+output "resource_group_name" {
+  value = local.rg
+}
+
+output "web_app_name" {
+  value = module.web_app.name
+}

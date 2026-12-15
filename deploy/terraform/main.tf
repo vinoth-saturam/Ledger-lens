@@ -72,6 +72,7 @@ locals {
     "pyproject.toml",
     "uv.lock",
     "deploy/docker/**",
+    ".dockerignore",
   ]
   source_files = sort(distinct(flatten([
     for g in local.source_globs : tolist(fileset(local.repo_root, g))
