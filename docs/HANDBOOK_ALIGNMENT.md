@@ -108,7 +108,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 | The generator, checked as in §6 | D1–D7 | built; self-checks pass |
 | The answer key | D7 | built |
 | The hand-labelled set with its disagreement rate | D8 | 100 labelled, 0 disagreements |
-| A first `results.json` and scorecard, and the result on the other team's data folder | B0, R1, R3 | scorecard built; other team's folder not run |
+| A first `results.json` and scorecard, and the result on the other team's data folder | B0, R1, R3 | scorecard built; other team's seed 6000 folder passes all five lines (`research/other_team_seed6000.md`) |
 | One block passing the contract test | B0 | all 30 pass |
 
 The check is not scored; it exists to catch teams that are stuck. Show the plan and these items honestly.
