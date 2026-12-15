@@ -19,7 +19,7 @@ Sources: handbook §2, §6, §10, §11 and `problem-statement/Statement_3_CPG.md
 | # | Item | Owner decides | Why it matters |
 |---|---|---|---|
 | 1 | Merge the working branch into `main` through a pull request | team | `make check` must pass on `main`; the tag must include the revenue-opportunities work or leave it out on purpose |
-| 2 | Run `make eval` on **the other team's data folder** (mentor hands it over) and fix what breaks | team + mentor | Handbook §6 and §9; the decision note says we have not done it. The judges use both teams' generators, so this is the best test of the Result score (15 points) |
+| 2 | ~~Run `make eval` on the other team's data folder~~ **Done 14 Dec** (their seed 6000 folder passes all five lines: 585/585, 120/120, 105 of 120 filed automatically, valid filed 0; see the decision note). Still open: a run on a folder that loads 0 deductions reports success instead of failing | team | Handbook §6 and §9 |
 | 3 | Record the five-minute video | team | Handbook §10 |
 | 4 | Fresh-copy run of every `make` command (section 3) | team | Handbook §10 gate |
 | 5 | Tag `final` and push the tag | team | Hand-in |
