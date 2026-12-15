@@ -177,3 +177,23 @@ variable "postgres_allowed_ips" {
   type        = map(string)
   default     = {}
 }
+
+# --- Release traceability and rollback ----------------------------------------------------
+
+variable "git_sha" {
+  description = "Commit the image is built from. deploy.sh sets it (TF_VAR_git_sha); it ends up in the image label, an extra image tag and the DEPLOYED_COMMIT setting."
+  type        = string
+  default     = "unknown"
+}
+
+variable "git_dirty" {
+  description = "True when the working tree has uncommitted changes. deploy.sh sets it."
+  type        = bool
+  default     = false
+}
+
+variable "image_tag_override" {
+  description = "Roll back: deploy this existing image tag from the registry and skip the build. Empty = build and deploy the current source. See scripts/rollback.sh."
+  type        = string
+  default     = ""
+}

@@ -35,5 +35,11 @@ RUN useradd --uid 10001 --create-home app \
     && chmod +x deploy/docker/entrypoint.sh
 USER app
 
+# Which commit this image was built from (set by deploy.sh through Terraform)
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.revision="${GIT_COMMIT}" \
+      org.opencontainers.image.title="shelfguard"
+ENV DEPLOYED_COMMIT="${GIT_COMMIT}"
+
 EXPOSE 8000
 ENTRYPOINT ["/app/deploy/docker/entrypoint.sh"]

@@ -60,6 +60,22 @@ Expected pass test on clean generated data (from seeds 7, 11, 99, 123, 913, 2026
 ## 5. Demo script (10 minutes, from the `final` tag)
 
 1. Problem in one minute (`README.md`).
-2. `make demo`, then a live run: `uv run python -m usecase.run usecase/usecase.yaml --no-dry-run --approve ask --data-dir data/out`. Show one case filed automatically (`outbox/dispute_D0004.md`) and one sent to the analyst queue (`grep D0060 outbox/analyst_queue.csv`: over the limit).
+2. With `data/out` made by `make data SEED=42` (the case ids below are for seed 42; other seeds give other ids), `make demo`, then a live run: `uv run python -m usecase.run usecase/usecase.yaml --no-dry-run --approve ask --data-dir data/out`. Show one case filed automatically (`outbox/dispute_D0004.md`) and one sent to the analyst queue (`grep D0060 outbox/analyst_queue.csv`: over the limit).
 3. Research: the matching table and the pass-test numbers.
 4. One failure and what we did: the mistyped id that was fitted to the wrong agreement (decision note, "The pipeline on messy data").
+
+## 6. Live backup on Azure (not part of the gate)
+
+If the local demo fails, the app also runs on Azure from the same code. The handbook's demo is local (`make demo`, section 5), so treat this as a spare.
+
+| Step | Command | Expect |
+|---|---|---|
+| URL | `terraform -chdir=deploy/terraform output -raw app_url` | `https://shelfguard-web.<name>.eastus.azurecontainerapps.io` |
+| Sign in | email from `terraform.tfvars`; password: `terraform -chdir=deploy/terraform output -raw admin_password` | the Studio opens |
+| Which commit is live | `terraform -chdir=deploy/terraform output -raw deployed_commit` | the `final` commit, with no `-dirty` |
+| Quick check | `bash deploy/scripts/smoke_test.sh` | `All checks passed.` |
+| Scored result | `bash deploy/scripts/smoke_test.sh --run` | 26/26 steps, no valid deduction filed, at least 72 auto-filed (about 10 minutes, uses the model) |
+| Redeploy the tag | `git checkout final && bash deploy/scripts/deploy.sh --require-clean --verify` | image stamped with the `final` commit |
+| Go back | `bash deploy/scripts/rollback.sh` then `... <tag>` | the earlier image is live |
+
+The Azure outbox is a file share, not a mail server, so nothing is sent. The deployment costs money while it exists: `bash deploy/scripts/destroy.sh` removes it after the hand-in.

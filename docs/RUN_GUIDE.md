@@ -72,7 +72,7 @@ Run these from the repository folder. The right-hand column is the same thing wi
 - `make eval` ends with `Run ok: 26/26 steps, 0 model calls` and writes `research/results.json` and `research/scorecard.md`.
 - The pass-test table in the scorecard shows five PASS lines: agreements 585/585, planted findings 120/120, filed automatically and right 110/120, valid deductions filed 0, evidence 110/110.
 - `make demo` prints `Run ok: 26/26 steps` and ends with the held cases: 35 held, about 3,555,897 expected to be recovered.
-- `make check` takes several minutes. It is the longest step.
+- `make check` takes about 12 minutes. It is the longest step.
 
 ### Try a real filing and the analyst queue
 
@@ -90,7 +90,7 @@ Nothing is sent anywhere. Dispute packs are written to the local `outbox/` folde
 - With a model: set the provider in `.env`, then rerun `make eval`. On the clean data the model is not needed (0 calls). It is used on typing errors, which is what the research in `research/decision_note.md` measures.
 - Messy data (typing errors in references): `uv run python -m research.experiments.noisy_data --src data/out --out data/out_noisy`, then evaluate `data/out_noisy`. With a live model this costs about $2.
 
-Every `make eval` rewrites `research/scorecard.md`. Use `--out other.md` to keep the committed one.
+Every `make eval` rewrites `research/scorecard.md` and `research/results.json`, both tracked. Use `--out other.md` (and `--results-out`) to keep the committed ones, or restore them afterwards.
 
 ## 5. Run the web app locally
 
@@ -137,9 +137,13 @@ bash deploy/scripts/deploy.sh                   # init, plan, ask, apply, smoke 
 - Logs: `az containerapp logs show -g rg-hack-ledger-lens -n shelfguard-web --follow`
 - Remove everything: `bash deploy/scripts/destroy.sh`
 
-**Check it works:** `bash deploy/scripts/smoke_test.sh` expects `/api/health` to return 200 and the front end to be served. Then sign in, start a Test run and confirm 26 steps finish. The image builds the made-up seed-42 data, so the report should match section 4: 110 filed, 35 held.
+**Check it works:** `bash deploy/scripts/smoke_test.sh` checks `/api/health`, the front end, the admin sign-in, the warehouse and Neo4j. Add `--run` (or deploy with `deploy.sh --verify`) to also start a dry-run test run and check what the statement scores: every step ok, a finding for every deduction, no valid deduction filed, every auto filing cites evidence, and at least 72 auto-filed on the seed-42 data. It takes minutes and uses the deployment's model.
 
-**Pushing to git does not deploy.** Azure changes only when someone runs `deploy.sh`. The one GitHub workflow runs `make check` and the front-end check on pull requests, and never touches Azure.
+**Which commit is live:** `terraform -chdir=deploy/terraform output -raw deployed_commit`. Use `deploy.sh --require-clean` so the image is built from a commit, not from uncommitted changes (those are marked `-dirty`).
+
+**Go back to an earlier image:** `bash deploy/scripts/rollback.sh` lists the images; `bash deploy/scripts/rollback.sh <tag>` deploys one without rebuilding.
+
+**Pushing to git does not deploy.** Azure changes only when someone runs `deploy.sh`. The one GitHub workflow runs `make check`, the front-end check and a check of the `deploy/` files (Terraform format and validate, shellcheck) on pull requests, and never touches Azure.
 
 ## 7. Run in any other cloud (container route, not tested here)
 
@@ -175,8 +179,8 @@ Neo4j and a separate warehouse database are optional. Without them the app says 
 |---|---|
 | Three studio and service tests fail on Windows with `WinError 1314` | Windows blocks symbolic links without Developer Mode or administrator rights. Turn on Developer Mode, or run on Linux or macOS. The pipeline commands are not affected |
 | `make: command not found` on Windows | Use the "Without make" column in section 4 |
-| `make check` is slow | It runs about 723 tests, several minutes |
-| Scorecard changed after a run | `make eval` rewrites it. Restore it with `git checkout research/scorecard.md` |
+| `make check` is slow | It runs about 723 tests, about 12 minutes |
+| Scorecard or `results.json` changed after a run | `make eval` rewrites both. Restore them with `git checkout research/scorecard.md research/results.json` |
 | Service refuses to start with another host name | Set `APP_SIGN_IN=password` and `APP_ALLOWED_HOSTS` |
 | Model calls fail or stay at 0 | `MODEL_PROVIDER` is empty (offline by design), or the endpoint or key is wrong. The run log says which |
 | Cost shows as a placeholder | Set `MODEL_PRICE_PER_MTOK` |

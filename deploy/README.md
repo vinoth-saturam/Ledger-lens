@@ -39,14 +39,45 @@ cd ../.. && bash deploy/scripts/deploy.sh        # init, plan, ask, apply, smoke
 ```
 
 The first run takes 15 to 25 minutes (PostgreSQL is slowest, then the image build). A later run
-rebuilds the image only if the source changed.
+rebuilds the image only when the source or the commit changed.
+
+| `deploy.sh` option | Effect |
+|---|---|
+| `--yes` | Apply without asking |
+| `--require-clean` | Refuse to deploy uncommitted changes (use this for the demo build) |
+| `--verify` | After the basic smoke test, run a dry-run test run and check the scored properties |
+
+Every image is stamped with the commit it was built from: an image label, an extra tag
+`git-<commit>`, and the `DEPLOYED_COMMIT` setting. A tree with uncommitted changes is marked
+`-dirty`. `deploy.sh` also says when HEAD is not the `final` tag.
 
 | After deploying | Command |
 |---|---|
 | URL | `terraform -chdir=deploy/terraform output -raw app_url` |
 | Admin password | `terraform -chdir=deploy/terraform output -raw admin_password` |
 | Logs | `az containerapp logs show -g rg-hack-ledger-lens -n shelfguard-web --follow` |
+| Which commit is live | `terraform -chdir=deploy/terraform output -raw deployed_commit` |
+| Check it works | `bash deploy/scripts/smoke_test.sh` (about 10 s) |
+| Check it gives the scored result | `bash deploy/scripts/smoke_test.sh --run` (minutes; uses the model) |
+| List images, roll back | `bash deploy/scripts/rollback.sh`, then `bash deploy/scripts/rollback.sh <tag>` |
 | Remove everything | `bash deploy/scripts/destroy.sh` |
+
+### What the checks cover
+
+| Check | What it proves |
+|---|---|
+| Basic smoke test | `/api/health` is 200, the front end is served, the admin can sign in, the warehouse and Neo4j are connected |
+| `--run` | A dry-run test run finishes with every step ok, has a finding for every deduction, files no valid deduction, every auto filing cites evidence, and at least 72 deductions (60% of the 120 planted) are auto-filed. The 72 floor is for the seed-42 data in the image. A test run never files anything. It reports the model calls and cost; the price is a placeholder until `model_price_per_mtok` is set |
+| CI (`deploy-files` job) | Terraform format and validate, `shellcheck` and `bash -n` on the scripts, the smoke test compiles. No Azure login, nothing is created |
+
+### Rolling back
+
+`rollback.sh` with no argument lists the images in the registry, newest first. With a tag
+(either the source-hash tag or `git-<commit>`) it deploys that existing image: nothing is rebuilt,
+and the smoke test runs afterwards. The next normal `deploy.sh` moves forward again to the
+current source, and rebuilds the image once. Database migrations are not undone, so before rolling back across a
+migration (see `service/migrations/versions/`), check that the older image still works with the
+current schema.
 
 ## How the app is configured here
 

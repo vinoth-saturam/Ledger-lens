@@ -22,3 +22,24 @@ jobs:
         with:
           node-version: 22
       - run: make ui-check
+  # The Azure deployment files: no Azure login needed, nothing is created.
+  deploy-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - name: Terraform format
+        run: terraform -chdir=deploy/terraform fmt -check -recursive
+      - name: Terraform validate
+        run: |
+          terraform -chdir=deploy/terraform init -backend=false -input=false
+          terraform -chdir=deploy/terraform validate
+      - name: Shell scripts
+        run: |
+          for f in deploy/scripts/*.sh deploy/docker/entrypoint.sh; do bash -n "$f"; done
+          shellcheck deploy/scripts/*.sh deploy/docker/entrypoint.sh
+      - name: Smoke test compiles
+        run: python3 -m py_compile deploy/scripts/smoke_test.py
