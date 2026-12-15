@@ -402,7 +402,7 @@ Full instructions, Windows commands and Azure steps are in `docs/RUN_GUIDE.md`.
 
 | Area | Improvement | Why |
 |---|---|---|
-| Data | Test on **another team's data** and real-looking messy data | We have only run on our own generator |
+| Data | Test on **another team's data** and real-looking messy data | Done 14 Dec: the other team's seed 6000 folder passes all five lines |
 | Safety testing | Run injection attacks live on rep notes, agreement files and the agent (so far only reference text was tested live) | Shows whether the guardrails really matter |
 | Filing rule | A stricter rule so a deduction with a wrong-stores finding goes to a person unless its evidence is certain | Would stop cases like D0568, but holds back 18 correct filings, so it needs a business decision |
 | Cost | Set the real price (`MODEL_PRICE_PER_MTOK`) so costs are in true dollars | Costs are currently at a placeholder price |
@@ -442,7 +442,7 @@ Run with `--no-dry-run --approve ask` if the organisers ask for the real filing 
 | Why ₹2,00,000? | It is the statement's limit. Above it, a person decides |
 | Can a filing be undone? | Yes. Every filing has a rollback action and an idempotency key |
 | Does your system read the answer key? | Never. The store refuses to read it. Only the scorer does |
-| Does it work on other data? | We tested several seeds. We have not yet run on another team's data |
+| Does it work on other data? | We tested several seeds and the other team's seed 6000 folder (all five lines pass) |
 | What does it cost to run? | About $0 on clean data (no model calls). About $2 for the messy data. Prices are at a placeholder rate |
 | How would a real company use it? | Connect to their deduction feed, run nightly, and let analysts work the queue |
 | What do you do if the model is down? | Each model block has a code fallback. The run still finishes; unclear cases go to a person |

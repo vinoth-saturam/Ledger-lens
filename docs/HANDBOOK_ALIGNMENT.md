@@ -2,7 +2,7 @@
 
 Source: `problem-statement/Gradient_Handbook.md`, which wins if anything here differs. Statement 3's own rules are in `docs/STATEMENT_ALIGNMENT.md`. Task ids are from `docs/BUILD_PLAN.md` §11.
 
-**Status on 13 Dec 2026:** the generator, the 30 blocks, `results.json`, the scorecard, the hand labels and the techniques T1 to T5 are built; `make check` passes (722 tests). The hand-in cut-off moved from the handbook's Fri 11 Dec to **Tue 15 Dec 2026, 11:59 PM**; the handbook copy in `problem-statement/` still says 11 Dec and is a reading copy, so this file and `CLAUDE.md` carry the new date. **Open:** the trial on the other team's data folder, the video, the fresh-copy run of every `make` command and the `final` tag. The step-by-step list is `docs/SUBMISSION_CHECKLIST.md`.
+**Status on 13 Dec 2026:** the generator, the 30 blocks, `results.json`, the scorecard, the hand labels and the techniques T1 to T5 are built; `make check` passes (722 tests). The hand-in cut-off moved from the handbook's Fri 11 Dec to **Tue 15 Dec 2026, 11:59 PM**; the handbook copy in `problem-statement/` still says 11 Dec and is a reading copy, so this file and `CLAUDE.md` carry the new date. **Done 14 and 15 Dec:** the trial on the other team's data folder (`research/other_team_seed6000.md`). **Open:** the video, the fresh-copy run of every `make` command and the `final` tag. The step-by-step list is `docs/SUBMISSION_CHECKLIST.md`.
 
 ## 1. Gate (pass or fail before scoring)
 
@@ -73,11 +73,11 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 | Rule | Where |
 |---|---|
 | Our `eval.py` computes the same pass-test numbers as the judges | R1 |
-| The judges run both teams' generators with fresh seeds | R3 (other team's folder), R4 (fresh seeds); model fallback for unseen agreement wording (B3) |
+| The judges run both teams' generators with fresh seeds | R3 (other team's folder: done, `research/other_team_seed6000.md`), R4 (fresh seeds); model fallback for unseen agreement wording (B3) |
 | Generator checked at the mid-point: sizes, counts, no-action rows, documents change with the seed, under 10 minutes | D7 |
 | `make eval` needs no input, writes nothing to the outbox, and still writes `results.json` without `_key/` | R1 |
 | Leave margin above each threshold; run model comparisons 2 to 3 times and report the spread | targets in BUILD_PLAN §12; R2, A5 |
-| A full `make eval` under 30 minutes | agent cap 20 cases (BUILD_PLAN §3.2) |
+| A full `make eval` under 30 minutes | agent cap 40 cases (`max_agent_cases`, BUILD_PLAN §3.2); measured 54 s for a full run on clean data |
 | Agent only for unclear cases, capped; on a model failure fall back or route to a person; report how many cases hit a cap | A1, A3; scorecard |
 | A suspected wrong label in the judges' data goes to the mentor within 24 hours, with the record ids | team process (owner: whoever reads the judges' results) |
 
@@ -99,7 +99,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 |---|---|
 | Don't fork or push to the starter repo; one member clones it and pushes to the team's repository | done: `origin` is the team's GitHub repo; no remote points at the starter |
 | Take starter fixes announced in the channel with `git pull https://bitbucket.org/saturam/gradient_starter_repo.git main` | team process, on a branch, then `make check` |
-| Don't change `contract/` | holds |
+| Don't change `contract/` | **one exception:** `Store.write_query` (25 lines in `contract/store.py`, commit 8448a78, 5 Dec) was added for the fast clean and KPI layers; documented in `docs/INTERFACES.md` §4. Tell the mentor, and check the judges' runner has it |
 
 ## 9. Mid-point check (§9)
 
