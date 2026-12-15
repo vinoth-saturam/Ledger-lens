@@ -55,6 +55,25 @@ if problems:
 print(f"ok: {len(declared)} variables, {len(required)} required, all in the example")
 PY
 
+echo "== .env.example holds no credentials"
+python3 - <<'PY'
+import re
+bad = []
+for n, line in enumerate(open(".env.example"), 1):
+    m = re.match(r"^#?\s*([A-Z][A-Z0-9_]*)=(.*)$", line.rstrip("\n"))
+    if not m:
+        continue
+    key, value = m.groups()
+    if re.search(r"(KEY|PASSWORD|SECRET|TOKEN)$", key) and value.strip():
+        bad.append(f"line {n}: {key} has a value")
+    url = re.match(r"^\w+://[^:/@\s]+:([^@\s]+)@", value)
+    if url and url.group(1) not in ("<password>", "password"):
+        bad.append(f"line {n}: {key} has a password inside its URL")
+if bad:
+    raise SystemExit("FAIL: " + "; ".join(bad))
+print("ok: no key, password, token or URL password has a value")
+PY
+
 echo "== Shell scripts"
 for f in deploy/scripts/*.sh deploy/docker/entrypoint.sh; do bash -n "$f"; done
 shellcheck_run deploy/scripts/*.sh deploy/docker/entrypoint.sh
