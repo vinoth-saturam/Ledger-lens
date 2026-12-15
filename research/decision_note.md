@@ -36,9 +36,9 @@ Spread over 3 runs: D 97.9% (clean) and 91.7% (typing errors) of those with an a
 
 ## Decision
 
-We use **D, the hybrid**: near-best accuracy, the most planted findings right after exact keys (36 of 37), no valid deduction held, and the model sees 6 of 100 cases. On clean data exact keys are already perfect; the model's job is the typing-error cases. Messy data showed the first chain was not really the hybrid: a mistyped id was fitted to whichever agreement covered the cited stores and the model never saw it. `match_deductions` 1.1.0 now marks a name one slip from a real id or code as unclear (`near_miss`, on by default).
+We use **D, the hybrid**: near-best accuracy, the most planted findings right after exact keys (36 of 37), no valid deduction held, and the model sees 6 of 100 cases. On clean data exact keys are already perfect; the model's job is the typing-error cases. Messy data showed the first chain was not really the hybrid: a mistyped id was fitted to whichever agreement covered the cited stores and the model never saw it. `match_deductions` (now 1.2.0) marks a name one slip from a real id or code, or a second mistyped name beside a clean one, as unclear (`near_miss`, on by default).
 
-**Pass test, no model, clean data.** Seeds 42, 7, 11, 99, 123, 913, 2026 and 4242 give identical results: agreements 100% (need 90%), finding, reason and amount 120/120 (need 85%), filed automatically and right 110/120 (need 60%), valid filed 0, evidence 110/110; 0 model calls, about a minute per `make eval`. The 10 not filed are over the ₹2,00,000 limit and go to the analyst on purpose.
+**Pass test, no model, clean data.** Seeds 42, 7, 11, 99, 123, 913, 2026 and 4242 give identical results: agreements 100% (need 90%), finding, reason and amount 120/120 (need 85%), filed automatically and right 110/120 (need 60%), valid filed 0, evidence 110/110; 0 model calls, under 15 seconds per `make eval`. The 10 not filed are over the ₹2,00,000 limit and go to the analyst on purpose.
 
 ## The pipeline on messy data
 
@@ -52,7 +52,7 @@ Seed 42, typing errors in 241 of 600 references, `gpt-6.2-sol`:
 | Valid filed (0) | 1 | 1 | 1 (D0568) |
 | Model calls, cost | 0 | 111, $1.15 | 273, $2.22 |
 
-Defaults are now 200 (reference step) and 40 (agent: the handbook puts a case at 25 to 60 s). A second run on the 20-step chain (before the report steps were added) agrees within a point (94.9 / 84.2 / 78.3%, $2.24). **Not recoverable:** D0568's reference named two agreements and the noise deleted one id, so it reads as a genuine wrong-stores case. A stricter rule (hold all wrong-stores filings) was measured and not built: it stops 5 of the 8 wrong ones but holds back 18 of 110 correct ones.
+Defaults are now 200 (reference step) and 40 (agent: the handbook puts a case at 25 to 60 s). A second run on the 20-step chain (before the report steps were added) agrees within a point (94.9 / 84.2 / 78.3%, $2.24). **Not recoverable:** D0568's reference named two agreements and the noise deleted one id, so it reads as a genuine wrong-stores case. A later run on seed 7 (scorecard, "Whole chain on noisy references") shows what the three fixes in `match_deductions`, `read_deduction_references` and `apply_finding_rules` bought: right agreements 95.5% to 97.9%, planted right 104 to 113 of 120, filed automatically and right 96 to 102, valid filed 0, cost $0.99 to $0.43. A stricter rule (hold all wrong-stores filings) was measured and not built: it stops 5 of the 8 wrong ones but holds back 18 of 110 correct ones.
 
 ## Techniques, with and without (`research/scorecard.md`)
 
@@ -62,10 +62,10 @@ Defaults are now 200 (reference step) and 40 (agent: the handbook puts a case at
 | T1 same attacks, live model, 3 runs | 0 of 42 | 0 of 42 |
 | T2 permission hooks (29 out-of-scope attempts) | 24 succeed | 0 |
 | T3 context, everything up front vs on demand (10 hard cases, one run) | 31,069 tokens, $1.60 | 13,980 tokens, $0.75 |
-| T4 tracing: slow compliance step found and fixed | 12.2 s | 0.95 s, same output (12.8x) |
+| T4 tracing: slow compliance step found and fixed | 5.4 s | 0.71 s, same output (7.5x) |
 | T5 self-check before filing (70 seeded faults) | 60 filed wrongly, 19 valid | 0; 0 of 110 correct filings held |
 
-On the live model the guardrails show no benefit on this set: it resisted on its own. Rep-note, agreement-file and agent attacks have not been run live. The T4 figure moves with machine load (14.7 to 15.4 s down to 1.47 to 1.59 s on 11 Dec).
+On the live model the guardrails show no benefit on this set: it resisted on its own. Rep-note, agreement-file and agent attacks have not been run live. The T4 figure is re-measured on every `make eval` and moves with machine load (7.5x in the committed scorecard; 9.8x to 12.8x on earlier runs).
 
 ## What failed
 

@@ -8,7 +8,7 @@ Sources: handbook §2, §6, §10, §11 and `problem-statement/Statement_3_CPG.md
 
 | Gate item | How we check it | Status |
 |---|---|---|
-| `make check` passes | `make check` on `main` (about 15 minutes; 713 tests) | passes on the feature branch; **run it again on `main` after the merge** |
+| `make check` passes | `make check` on `main` (about 10 minutes; 722 tests) | passes on the feature branch; **run it again on `main` after the merge** |
 | `make eval` and `make demo` run end to end | section 3 below, on a fresh copy | passes in the working copy |
 | Every required technique is present | `docs/HANDBOOK_ALIGNMENT.md` §2 | built |
 | At least two listed techniques proven with and without | scorecard: T1 injection, T2 permissions, T3 context, T4 tracing, T5 self-check (five, each with numbers) | measured |
@@ -33,7 +33,7 @@ Run in a new folder, with only the variables listed in `.env.example` set. Leave
 git clone <team repo> fresh && cd fresh && git checkout main
 cp .env.example .env            # edit only the variables .env.example lists
 make setup
-make check                      # expect: ruff and mypy clean, 713 passed, 3 skipped
+make check                      # expect: ruff and mypy clean, 722 passed, 3 skipped
 make data SEED=1001 OUT=data/out
 make eval DATA_DIR=data/out     # expect: "Run ok: 26/26 steps" and five PASS lines in research/scorecard.md
 make demo DATA_DIR=data/out     # expect: "Run ok: 26/26 steps", approvals pending, nothing in outbox/

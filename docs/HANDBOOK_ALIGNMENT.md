@@ -2,7 +2,7 @@
 
 Source: `problem-statement/Gradient_Handbook.md`, which wins if anything here differs. Statement 3's own rules are in `docs/STATEMENT_ALIGNMENT.md`. Task ids are from `docs/BUILD_PLAN.md` §11.
 
-**Status on 13 Dec 2026:** the generator, the 30 blocks, `results.json`, the scorecard, the hand labels and the techniques T1 to T5 are built; `make check` passes (713 tests). The hand-in cut-off moved from the handbook's Fri 11 Dec to **Tue 15 Dec 2026, 11:59 PM**; the handbook copy in `problem-statement/` still says 11 Dec and is a reading copy, so this file and `CLAUDE.md` carry the new date. **Open:** the trial on the other team's data folder, the video, the fresh-copy run of every `make` command and the `final` tag. The step-by-step list is `docs/SUBMISSION_CHECKLIST.md`.
+**Status on 13 Dec 2026:** the generator, the 30 blocks, `results.json`, the scorecard, the hand labels and the techniques T1 to T5 are built; `make check` passes (722 tests). The hand-in cut-off moved from the handbook's Fri 11 Dec to **Tue 15 Dec 2026, 11:59 PM**; the handbook copy in `problem-statement/` still says 11 Dec and is a reading copy, so this file and `CLAUDE.md` carry the new date. **Open:** the trial on the other team's data folder, the video, the fresh-copy run of every `make` command and the `final` tag. The step-by-step list is `docs/SUBMISSION_CHECKLIST.md`.
 
 ## 1. Gate (pass or fail before scoring)
 

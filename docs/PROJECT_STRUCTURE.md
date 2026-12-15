@@ -50,6 +50,8 @@ Gradient-2026/
 │   ├── layers.yaml              which layer each block belongs to, for the Studio library      exists
 │   └── README.md                how to write a block; the list                                exists
 │
+├── scripts/                     setup.sh, start.sh (Ubuntu, macOS, WSL), setup.ps1, start.ps1 (Windows)  exists
+│
 ├── graph/
 │   ├── README.md                                                                               exists
 │   └── ontology.yaml            entities and relations (retailer, store, cluster,        B5   exists
