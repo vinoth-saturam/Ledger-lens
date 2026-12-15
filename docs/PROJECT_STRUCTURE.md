@@ -78,7 +78,7 @@ Gradient-2026/
 │   └── experiments/             matching/ injection/ permissions/ context/ tracing/      R2, T1–T5 exists
 │                                search/ : one per comparison, each writes a table
 │
-├── demo/                        command-line demo notes                                  W3
+├── demo/                        command-line demo notes; `video/` holds the demo video and subtitles   W3
 │   └── README.md                how to run it                                                 exists
 │
 ├── service/                     web app API (FastAPI) and the app database; README.md         exists

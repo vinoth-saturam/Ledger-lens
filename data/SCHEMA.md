@@ -287,6 +287,5 @@ Fixed by the organisers (how the judges score; not open to change):
 
 | Role | Name | Date |
 |---|---|---|
-| CPG team A | | |
-| CPG team B | | |
-| Mentor (told of any change) | | |
+| CPG team A | Jeni | 2026-12-14 |
+| CPG team B | Mickstich | 2026-12-14 |

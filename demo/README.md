@@ -28,6 +28,15 @@ for step_id, output in result.outputs.items():
   out of the main dependencies.
 - `demo/` is not linted, type-checked or tested by `make check`.
 
+## Demo video
+
+| File | What |
+|---|---|
+| `video/Demo_Walkthrough.mp4` | Five-minute recorded walkthrough of the web app (Playground, assistant, Deployments, Monitor), for anyone who misses the live demo (handbook §10) |
+| `video/Demo_walkthrough.srt` | Its subtitles, 28 cues, about 5 min 5 s |
+
+`demo/` is outside the Docker image (`.dockerignore` is an allowlist), `make check` and the pipeline, so the files change nothing else. Keep the file under about 20 MB; upload it where the hackathon channel says.
+
 ## ShelfGuard live demo
 
 The demo can be shown in the web app (see [`service/README.md`](../service/README.md)) or from
