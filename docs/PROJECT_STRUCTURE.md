@@ -23,6 +23,7 @@ Gradient-2026/
 │   ├── INTERFACES.md            shared models, value lists, tables, wiring                   exists (v2)
 │   ├── STATEMENT_ALIGNMENT.md   every statement rule → block, task and check                 exists
 │   ├── HANDBOOK_ALIGNMENT.md    every handbook requirement → task and status                 exists
+│   ├── PROCESS_CHECKLIST.md     organisers' process note: nine boxes, ten steps → repo      exists
 │   ├── ROIZOR_ALIGNMENT.md      how our blocks map to the ROIzor platform                    exists
 │   ├── PROJECT_STRUCTURE.md     this file                                                    exists
 │   └── starter-readme.md        organisers' original README                                  exists

@@ -19,7 +19,6 @@ data/*/
 examples/*/data/out/
 examples/*/outbox/
 _key/
-research/results.json
 examples/*/research/results.json
 
 # Editors and OS
