@@ -325,6 +325,10 @@ class LoadTablesSettings(BaseModel):
     check_as_of: bool = Field(
         default=True, description="Flag visits and deductions dated after as_of_date"
     )
+    required_tables: list[str] = Field(
+        default_factory=lambda: ["deductions"],
+        description="Tables that must keep at least one clean row, or the run stops",
+    )
 
 
 class LoadTables(Block[LoadTablesInput, LoadTablesOutput]):
@@ -371,6 +375,13 @@ class LoadTables(Block[LoadTablesInput, LoadTablesOutput]):
                     f"FROM ({typed}) WHERE COALESCE(({sql}), false)"
                 )
             self._remember(ctx, name, t, known, retailer_of_store)
+        empty = [n for n in settings.required_tables if n in counts and counts[n] == 0]
+        if empty:
+            raise ValueError(
+                f"load_tables kept no rows of {empty}: every row failed the checks "
+                "(see data/SCHEMA.md for id formats, dates and value lists), so the "
+                "run stops here instead of reporting success on nothing"
+            )
         n_issues = ctx.store.write_query(
             "clean.load_issues",
             "SELECT * FROM (" + " UNION ALL ".join(issue_selects) + ") "

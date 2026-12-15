@@ -156,11 +156,41 @@ def test_a_cited_store_of_another_retailer_is_flagged() -> None:
             }
         ],
     )
-    LoadTables().run(LoadTablesInput(), make_context(store=store))
+    LoadTables().run(
+        LoadTablesInput(),
+        make_context(store=store, settings={"required_tables": []}),
+    )
     problems = store.query(
         "SELECT problem FROM clean.load_issues WHERE row_id = 'D0001'"
     )
     assert any("another retailer" in p["problem"] for p in problems)
+
+
+def test_a_folder_where_no_deduction_loads_stops_the_run() -> None:
+    store = small_store()
+    store.load_rows(
+        "raw.deductions",
+        [
+            {
+                "deduction_id": "D001",
+                "retailer_id": "R01",
+                "invoice_id": "INV-100001",
+                "date": "2026-03-10",
+                "period_start": "2026-03-01",
+                "period_end": "2026-03-10",
+                "amount": 10.0,
+                "stores_cited": "S001",
+                "reference_text": "x",
+            }
+        ],
+    )
+    with pytest.raises(ValueError, match="kept no rows of \\['deductions'\\]"):
+        LoadTables().run(LoadTablesInput(), make_context(store=store))
+    # the same folder is accepted when the table is not required
+    result = LoadTables().run(
+        LoadTablesInput(), make_context(store=store, settings={"required_tables": []})
+    )
+    assert result.output.tables["deductions"] == 0
 
 
 def test_a_missing_column_fails_loudly() -> None:

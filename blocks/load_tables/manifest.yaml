@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../contract/manifest.schema.json
 name: load_tables
-version: 1.0.0
+version: 1.1.0
 description: Turns the raw CSV tables into typed, checked clean tables and lists every row it kept out, with the reason.
 use_when:
   - A use case starts from CSV tables loaded into raw.* and needs typed tables later blocks can trust.
@@ -43,6 +43,9 @@ settings:
   check_as_of:
     default: true
     description: Flag visits and deductions dated after as_of_date from meta.json.
+  required_tables:
+    default: [deductions]
+    description: Tables that must keep at least one clean row. If every row of one fails the checks the block raises, so a folder in the wrong layout stops the run instead of reporting success with nothing loaded.
 use_case_types:
   - process_automation
   - analytics_automation

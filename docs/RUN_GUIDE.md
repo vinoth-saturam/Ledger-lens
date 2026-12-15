@@ -175,7 +175,7 @@ Neo4j and a separate warehouse database are optional. Without them the app says 
 |---|---|
 | Three studio and service tests fail on Windows with `WinError 1314` | Windows blocks symbolic links without Developer Mode or administrator rights. Turn on Developer Mode, or run on Linux or macOS. The pipeline commands are not affected |
 | `make: command not found` on Windows | Use the "Without make" column in section 4 |
-| `make check` is slow | It runs about 722 tests, several minutes |
+| `make check` is slow | It runs about 723 tests, several minutes |
 | Scorecard changed after a run | `make eval` rewrites it. Restore it with `git checkout research/scorecard.md` |
 | Service refuses to start with another host name | Set `APP_SIGN_IN=password` and `APP_ALLOWED_HOSTS` |
 | Model calls fail or stay at 0 | `MODEL_PROVIDER` is empty (offline by design), or the endpoint or key is wrong. The run log says which |
