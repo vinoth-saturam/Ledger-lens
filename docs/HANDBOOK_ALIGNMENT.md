@@ -77,7 +77,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 | Generator checked at the mid-point: sizes, counts, no-action rows, documents change with the seed, under 10 minutes | D7 |
 | `make eval` needs no input, writes nothing to the outbox, and still writes `results.json` without `_key/` | R1 |
 | Leave margin above each threshold; run model comparisons 2 to 3 times and report the spread | targets in BUILD_PLAN §12; R2, A5 |
-| A full `make eval` under 30 minutes | agent cap 20 cases (BUILD_PLAN §3.2) |
+| A full `make eval` under 30 minutes | agent cap 40 cases (`max_agent_cases`, BUILD_PLAN §3.2); measured 54 s for a full run on clean data |
 | Agent only for unclear cases, capped; on a model failure fall back or route to a person; report how many cases hit a cap | A1, A3; scorecard |
 | A suspected wrong label in the judges' data goes to the mentor within 24 hours, with the record ids | team process (owner: whoever reads the judges' results) |
 
@@ -99,7 +99,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 |---|---|
 | Don't fork or push to the starter repo; one member clones it and pushes to the team's repository | done: `origin` is the team's GitHub repo; no remote points at the starter |
 | Take starter fixes announced in the channel with `git pull https://bitbucket.org/saturam/gradient_starter_repo.git main` | team process, on a branch, then `make check` |
-| Don't change `contract/` | holds |
+| Don't change `contract/` | **one exception:** `Store.write_query` (25 lines in `contract/store.py`, commit 8448a78, 5 Dec) was added for the fast clean and KPI layers; documented in `docs/INTERFACES.md` §4. Tell the mentor, and check the judges' runner has it |
 
 ## 9. Mid-point check (§9)
 
