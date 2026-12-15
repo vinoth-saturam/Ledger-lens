@@ -109,7 +109,7 @@ if [ "$with_neo4j" = 1 ]; then
 fi
 
 say "6/6 Web app and first user"
-need node && need npm || { echo "Node.js 20+ is needed for the web app: https://nodejs.org (or use nvm). Then re-run." >&2; exit 1; }
+need node && need npm || { echo "Node.js 20.19+ (22 recommended) is needed for the web app: https://nodejs.org (or use nvm). Then re-run." >&2; exit 1; }
 (cd frontend && npm ci --no-audit --no-fund && npm run build)
 email="${EMAIL:-admin@shelfguard.local}"
 uv run --all-extras python -m service.manage create-user --email "$email" --name "Admin" --role admin --generate

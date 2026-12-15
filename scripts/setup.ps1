@@ -111,7 +111,7 @@ if ($WithNeo4j) {
 }
 
 Say "6/6 Web app and first user"
-if (-not ((Have "node") -and (Have "npm"))) { throw "Node.js 20+ is needed for the web app: https://nodejs.org (LTS). Then re-run." }
+if (-not ((Have "node") -and (Have "npm"))) { throw "Node.js 20.19+ (22 recommended) is needed for the web app: https://nodejs.org (LTS). Then re-run." }
 Push-Location frontend
 try {
     Run npm @("ci", "--no-audit", "--no-fund")

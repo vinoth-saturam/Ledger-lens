@@ -23,7 +23,7 @@ What is tested, and what is not, is marked in each section. Where a step was not
 | Python 3.11 or newer (the repo pins 3.12) | everything | |
 | [uv](https://docs.astral.sh/uv/) | `make setup` | installs the packages into `.venv` |
 | `make` | the shortcuts | On Windows without `make`, run the commands in the right-hand column of section 4 |
-| Node 22 | the front end | only for `make ui` or `make app` |
+| Node 20.19 or newer (22 in CI and Docker) | the front end | only for `make ui` or `make app` |
 | PostgreSQL 16 | the web app only | not needed for `make check`, `data`, `eval` or `demo` |
 | Docker | the container route (section 7) | |
 | Azure CLI and Terraform 1.6 or newer | the Azure route (section 6) | |
@@ -96,6 +96,15 @@ Every `make eval` rewrites `research/scorecard.md`. Use `--out other.md` to keep
 
 Needs PostgreSQL. The pipeline itself does not.
 
+**One command (Docker runs PostgreSQL for you):**
+
+| System | Once | Start |
+|---|---|---|
+| Ubuntu, Debian, macOS, WSL | `bash scripts/setup.sh` | `bash scripts/start.sh` |
+| Windows PowerShell | `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1` | `powershell -ExecutionPolicy Bypass -File scripts\start.ps1` |
+
+Setup makes `.env`, installs packages, generates `data/out` (seed 42), starts PostgreSQL in Docker, builds the front end and makes an admin user (password printed once). Add `--pipeline-only` / `-PipelineOnly` to skip Docker, Node and the database. The steps below are the same thing by hand.
+
 ```bash
 make data                                   # if data/out does not exist yet
 bash service/setup_db.sh                    # once; writes APP_DATABASE_URL to .env
@@ -166,7 +175,7 @@ Neo4j and a separate warehouse database are optional. Without them the app says 
 |---|---|
 | Three studio and service tests fail on Windows with `WinError 1314` | Windows blocks symbolic links without Developer Mode or administrator rights. Turn on Developer Mode, or run on Linux or macOS. The pipeline commands are not affected |
 | `make: command not found` on Windows | Use the "Without make" column in section 4 |
-| `make check` is slow | It runs about 713 tests, several minutes |
+| `make check` is slow | It runs about 722 tests, several minutes |
 | Scorecard changed after a run | `make eval` rewrites it. Restore it with `git checkout research/scorecard.md` |
 | Service refuses to start with another host name | Set `APP_SIGN_IN=password` and `APP_ALLOWED_HOSTS` |
 | Model calls fail or stay at 0 | `MODEL_PROVIDER` is empty (offline by design), or the endpoint or key is wrong. The run log says which |

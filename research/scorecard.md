@@ -1,10 +1,10 @@
 # Scorecard
 
 - Data: `data/out`
-- Generated: 2026-12-14 17:38 UTC
+- Generated: 2026-12-15 07:18 UTC
 - Run: ok, 26 steps
 - Statement 3, seed 42; results statement 3
-- Cost $0.0035, 1 model calls, 10.3s
+- Cost $0.0034, 1 model calls, 8.3s
 
 | Record type | Measure | Value |
 |---|---|---|
@@ -75,25 +75,25 @@ Model usage and price:
 
 | Model | Calls | Input tokens | Output tokens | Price per million (in / out) | Cost (USD) |
 |---|---|---|---|---|---|
-| azure:gpt-6.2-sol | 1 | 1,146 | 118 | $2 / $10 (from MODEL_PRICE_PER_MTOK) | $0.0035 |
+| azure:gpt-6.2-sol | 1 | 1,146 | 113 | $2 / $10 (from MODEL_PRICE_PER_MTOK) | $0.0034 |
 
 Time and cost per step:
 
 | Step (block) | Seconds | Share of run | Model tokens | Cost (USD) |
 |---|---|---|---|---|
-| opportunities (rank_revenue_opportunities) | 4.45 | 46% | 1264 | 0.0035 |
-| reorder (propose_promo_reorder) | 1.54 | 16% | 0 | 0.0000 |
-| kpis (compute_compliance_kpis) | 0.84 | 9% | 0 | 0.0000 |
-| load (load_tables) | 0.82 | 8% | 0 | 0.0000 |
-| roi (estimate_promo_roi) | 0.70 | 7% | 0 | 0.0000 |
-| 21 other steps | 1.37 | 14% | 0 | 0.0000 |
-| **whole run** | 9.73 | 100% | | |
+| opportunities (rank_revenue_opportunities) | 3.54 | 45% | 1259 | 0.0034 |
+| reorder (propose_promo_reorder) | 0.86 | 11% | 0 | 0.0000 |
+| load (load_tables) | 0.74 | 10% | 0 | 0.0000 |
+| kpis (compute_compliance_kpis) | 0.68 | 9% | 0 | 0.0000 |
+| roi (estimate_promo_roi) | 0.57 | 7% | 0 | 0.0000 |
+| 21 other steps | 1.38 | 18% | 0 | 0.0000 |
+| **whole run** | 7.78 | 100% | | |
 
-1 model calls, 1264 tokens, $0.0035.
+1 model calls, 1259 tokens, $0.0034.
 
 | Slowest calls | Seconds | Tokens | Cost (USD) |
 |---|---|---|---|
-| opportunities (rank_revenue_opportunities): revenue opportunities headline | n/a | 1264 | 0.0035 |
+| opportunities (rank_revenue_opportunities): revenue opportunities headline | n/a | 1259 | 0.0034 |
 
 ## Research: matching methods
 
@@ -235,10 +235,10 @@ The first traces showed one step taking about three quarters of the run: compute
 
 | compute_compliance_kpis | Seconds | Rows written |
 |---|---|---|
-| before: row by row | 8.40 | 8106 |
-| after: bulk write | 0.86 | 8106 |
+| before: row by row | 5.34 | 8106 |
+| after: bulk write | 0.78 | 8106 |
 
-9.8x faster. Every table the step writes is identical (rows and column types).
+6.9x faster. Every table the step writes is identical (rows and column types).
 
 ## T5: self-check before filing
 
@@ -360,4 +360,23 @@ How wrong matches flow into findings (the finding rules run on each method's mat
 Model methods ran 3 time(s); the range is over those runs. Replies vary a little between runs.
 The noisy set is the same deductions with synthetic typing errors in the id or code; it is a stress test, not the judges' data.
 
+
+### Whole chain on noisy references, on a real model (azure:gpt-6.2-sol), 14 Dec 2026
+
+`make eval DATA_DIR=data/out_noisy` on seed 7 with the references mistyped by `python -m research.experiments.noisy_data` (254 of 600 changed; answer key unchanged). The model steps (reference reading, agent) ran. One run per row, so the spread between runs is not measured; the price is $2 in / $10 out per million tokens.
+
+| Run | Right agreement_ids | Planted right (of 120) | Filed automatically and right | Valid filed | Evidence supports filing | Model calls | Cost (USD) | Seconds |
+|---|---|---|---|---|---|---|---|---|
+| 1 Before any change | 95.5% (558/585) | 104 | 96 | 0 | 96/98 | 293 | 0.99 | 875 |
+| 2 + second mistyped name beside a clean one is unclear (`match_deductions` 1.2.0) | 95.7% (560/585) | 105 | 97 | 0 | 98/99 | 296 | 1.01 | 788 |
+| 3 + reading prompt: a one-slip name settles it, dates and stores never veto (`read_deduction_references` 1.1.0) | 98.1% (574/585) | 113 | 104 | **2** | 106/108 | 163 | 0.43 | 489 |
+| 4 + hold a model or agent pick among several candidates for a person (`apply_finding_rules` 1.1.0) | 97.9% (573/585) | 113 | 102 | 0 | 103/104 | 163 | 0.43 | 496 |
+
+What each change did:
+
+- Run 1 to 2: a name mistyped beside a clean one (`A095` and `a1 02`) no longer matches half of a two-promotion deduction.
+- Run 2 to 3: the model had refused 27 single-candidate cases because the candidate's dates or stores did not fit. Those are the outside-dates and wrong-stores deductions, which name their agreement and are judged later by the rules. Model replies rose from 104 to 131 right of 138, the agent saw 4 cases instead of 33, and the cost fell by 57%. The same prompt let the model pick one of several candidates without evidence: 3 wrong picks, 2 of them turned a valid deduction into an automatic filing (D0081, D0251).
+- Run 3 to 4: a pick among several candidates is held (exception MATCH_UNCLEAR), as is a duplicate of one. Valid filed is 0 again, and it costs 2 correct filings.
+
+Left over: D0529 lost its promo code to the noise, so it was fitted to the wrong agreement by store and month; the statement says planted wrong-stores deductions always name their agreement, so this is an artifact of the noise. D0155 is filed as a duplicate of D0529 for the same reason. All 15 planted no-agreement deductions stayed unmatched.
 
