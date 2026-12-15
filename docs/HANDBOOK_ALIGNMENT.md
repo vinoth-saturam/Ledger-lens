@@ -121,7 +121,7 @@ The check is not scored; it exists to catch teams that are stuck. Show the plan 
 | Decision note, 1–2 pages: question, methods, measured results, decision, what failed | R5 |
 | Use case spec `usecase/usecase.yaml` | B17 |
 | Scorecard with the with-and-without numbers for each technique | R1, T1–T4 |
-| Five-minute video | W3 |
+| Five-minute video | W3. Recorded 15 Dec: `demo/video/Demo_Walkthrough.mp4` (13 MB) with subtitles `demo/video/Demo_walkthrough.srt`. It shows the web app (Playground, assistant, Deployments, Monitor); the dispute run itself (one filed, one to the analyst, with reasons) is in the live demo |
 | Live demo: the problem in a minute; the chain with `--no-dry-run --approve ask`, one case filed automatically and one sent to the analyst queue, and why; the research numbers; one failure and what we did | W3 |
 
 ## 11. Scoring (§11) and how we aim for the strong band

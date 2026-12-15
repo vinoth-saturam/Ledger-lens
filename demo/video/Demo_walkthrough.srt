@@ -1,0 +1,143 @@
+1
+00:00:00,000 --> 00:00:09,605
+Welcome to this detailed tour. In the Playground, you can ask
+questions about use cases, business areas, subject areas, and key
+performance indicators.
+
+2
+00:00:11,000 --> 00:00:18,265
+Use the selectors at the bottom to focus the question. Here we
+explore the available business and subject area filters.
+
+3
+00:00:22,000 --> 00:00:28,340
+After selecting Commercial Finance, the Playground offers
+suggested questions relevant to that business area.
+
+4
+00:00:33,000 --> 00:00:41,295
+The example answer lists subject areas alongside KPI values and
+summarizes which KPIs are approved or waiting for approval.
+
+5
+00:00:44,000 --> 00:00:50,715
+Open the assistant panel to ask follow up questions and get help
+interpreting the information on the current page.
+
+6
+00:00:55,000 --> 00:01:01,640
+The assistant displays an answer and suggests additional
+questions, including questions about approved KPIs.
+
+7
+00:01:06,000 --> 00:01:13,780
+Next, open Configure. The setup cards show datasets, data source,
+graphs, model, email, and users.
+
+8
+00:01:17,000 --> 00:01:22,750
+The data source panel shows tables and their stages. Select a
+table to preview its rows and columns.
+
+9
+00:01:28,000 --> 00:01:36,885
+The graph view presents relationships between business concepts
+and underlying data. Explore the graph using the available views
+and controls.
+
+10
+00:01:39,000 --> 00:01:45,865
+The email configuration card shows delivery settings. These
+settings determine how the application sends notifications.
+
+11
+00:01:50,000 --> 00:01:58,180
+On the KPI page, summary cards show approved, waiting, and turned
+down indicators. KPI cards include an approval action.
+
+12
+00:02:01,000 --> 00:02:09,775
+The Optimization Studio overview lists use cases with their
+business area, subject area, status, and options to open or
+continue.
+
+13
+00:02:12,000 --> 00:02:18,680
+Open an example use case to see its workflow on the design
+canvas. Connected blocks show the sequence of steps.
+
+14
+00:02:23,000 --> 00:02:31,375
+The left panel lets you browse subject areas, including promotion
+deductions, dispute recovery, and promotion return on investment.
+
+15
+00:02:34,000 --> 00:02:39,545
+You can switch the business area and choose a subject area to
+explore a different set of examples.
+
+16
+00:02:45,000 --> 00:02:51,395
+Zoom out to see more of the workflow, then start a test run and
+follow progress in the panel below the canvas.
+
+17
+00:02:56,000 --> 00:03:02,995
+The workflow starts with a trigger and loads data. Other steps
+read agreement files and check deductions against agreements.
+
+18
+00:03:07,000 --> 00:03:13,340
+As the test runs, the panel lists each step and its status.
+Highlighted blocks show where work is in progress.
+
+19
+00:03:18,000 --> 00:03:25,595
+Move around the canvas to inspect additional steps, such as
+reviewing notes, checking citations, and measuring compliance.
+
+20
+00:03:29,000 --> 00:03:35,310
+The workflow also includes a second opinion before filing,
+illustrating a review step in the process.
+
+21
+00:03:40,000 --> 00:03:47,325
+Other connected blocks build the semantic layer and propose KPIs,
+linking the workflow to business definitions and metrics.
+
+22
+00:03:51,000 --> 00:03:57,075
+The run panel provides a detailed sequence of completed and
+active steps so you can follow execution.
+
+23
+00:04:02,000 --> 00:04:08,075
+The Report tab presents a summary of the selected use case,
+including metric cards and a trend chart.
+
+24
+00:04:13,000 --> 00:04:20,240
+The Runs tab separates test, sandbox, and live runs, with a
+results section for examining run outcomes.
+
+25
+00:04:24,000 --> 00:04:29,375
+Return to Design to review the workflow and choose another
+subject area from the list on the left.
+
+26
+00:04:35,000 --> 00:04:41,440
+The example switches between subject areas, with the canvas and
+run panel remaining available for inspection.
+
+27
+00:04:46,000 --> 00:04:51,900
+The Deployments page provides a view of use cases. In this
+recording, the page is still loading.
+
+28
+00:04:57,000 --> 00:05:05,150
+Finally, Monitor brings together runs, notifications, and audit
+activity. Here the notifications list shows recent messages and
+their status.
