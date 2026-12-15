@@ -6,7 +6,7 @@ admin_email = "you@saturam.com"
 # admin_password = ""
 
 # From the provider's price page, "input,output" dollars per million tokens:
-# model_price_per_mtok = "5,25"
+# model_price_per_mtok = "2,10"   # gpt-6.2-sol, short context, global: $2 in and $10 out per million tokens
 # model_budget_usd     = "2.00"
 
 # Your own IP, to reach PostgreSQL with psql:

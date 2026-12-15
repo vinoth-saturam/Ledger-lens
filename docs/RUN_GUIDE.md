@@ -199,3 +199,28 @@ Neo4j and a separate warehouse database are optional. Without them the app says 
 | `deploy/README.md` | the Azure deployment in detail |
 | `docs/ShelfGuard_Architecture_Guide.pdf` | a plain-language guide for readers who are new to AI |
 | `docs/INTERFACES.md` | the data shapes and the step wiring |
+
+## 10. Checks on Bitbucket Pipelines
+
+`bitbucket-pipelines.yml` runs four checks in parallel on every pull request, on `main` and on the tag `final`. Nothing in it uses Azure, a model key or any secret.
+
+| Check | What it runs | About |
+|---|---|---|
+| `make check` | ruff format, ruff lint, mypy, all tests | 13 min |
+| Front end | `make ui-check`: type check and production build | 2 min |
+| Offline gate | `deploy/scripts/ci_offline_gate.sh`: `make data` on a fresh seed, `make eval` (five PASS lines), `make demo` (nothing in the outbox), `make eval` with no `_key/` | 4 min |
+| Deployment files | `deploy/scripts/ci_deploy_files.sh`: Terraform format and validate, shellcheck, `.dockerignore` is an allowlist, no state files, `.env` or answer keys tracked | 2 min |
+
+The last two run the same scripts you can run here: `bash deploy/scripts/ci_offline_gate.sh` and `bash deploy/scripts/ci_deploy_files.sh`.
+
+**To turn it on** (a repository admin does this in Bitbucket; nothing here can):
+
+1. Repository settings, Pipelines, Settings: enable Pipelines.
+2. Repository settings, Branch restrictions, `main`: add the merge check "Check the last build result for the source branch", so a pull request cannot merge with a failing build.
+3. Run it once by hand: Pipelines, Run pipeline, `custom: all-checks`.
+
+**Build minutes.** Every run uses about 21 build minutes (the four checks add up, even in parallel). The Free plan includes 50 minutes a month and the Standard plan 2,500. Check the workspace plan before turning on the merge check. To spend less, keep only `make check` and the offline gate on pull requests and move the other two to `main` and `final`.
+
+**Not checked in Pipelines:** the Docker image build (it needs the registry), the Azure deployment and the live smoke test. Those run from a machine signed in to Azure: `bash deploy/scripts/deploy.sh --verify`.
+
+The earlier GitHub workflow in `.github/workflows/check.yml` is unchanged and runs only if the repository is also on GitHub.
