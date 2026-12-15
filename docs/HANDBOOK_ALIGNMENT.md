@@ -2,7 +2,7 @@
 
 Source: `problem-statement/Gradient_Handbook.md`, which wins if anything here differs. Statement 3's own rules are in `docs/STATEMENT_ALIGNMENT.md`. Task ids are from `docs/BUILD_PLAN.md` §11.
 
-**Status on 13 Dec 2026:** the generator, the 30 blocks, `results.json`, the scorecard, the hand labels and the techniques T1 to T5 are built; `make check` passes (722 tests). The hand-in cut-off moved from the handbook's Fri 11 Dec to **Tue 15 Dec 2026, 11:59 PM**; the handbook copy in `problem-statement/` still says 11 Dec and is a reading copy, so this file and `CLAUDE.md` carry the new date. **Done 14 Dec:** the trial on the other team's data folder (seed 6000 passes all five pass-test lines). **Open:** the video, the fresh-copy run of every `make` command and the `final` tag. The step-by-step list is `docs/SUBMISSION_CHECKLIST.md`.
+**Status on 13 Dec 2026:** the generator, the 30 blocks, `results.json`, the scorecard, the hand labels and the techniques T1 to T5 are built; `make check` passes (722 tests). The hand-in cut-off moved from the handbook's Fri 11 Dec to **Tue 15 Dec 2026, 11:59 PM**; the handbook copy in `problem-statement/` still says 11 Dec and is a reading copy, so this file and `CLAUDE.md` carry the new date. **Done 14 and 15 Dec:** the trial on the other team's data folder (`research/other_team_seed6000.md`). **Open:** the video, the fresh-copy run of every `make` command and the `final` tag. The step-by-step list is `docs/SUBMISSION_CHECKLIST.md`.
 
 ## 1. Gate (pass or fail before scoring)
 
@@ -108,7 +108,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 | The generator, checked as in §6 | D1–D7 | built; self-checks pass |
 | The answer key | D7 | built |
 | The hand-labelled set with its disagreement rate | D8 | 100 labelled, 0 disagreements |
-| A first `results.json` and scorecard, and the result on the other team's data folder | B0, R1, R3 | done 14 Dec: their seed 6000 folder passes all five lines (decision note) |
+| A first `results.json` and scorecard, and the result on the other team's data folder | B0, R1, R3 | scorecard built; other team's seed 6000 folder passes all five lines (`research/other_team_seed6000.md`) |
 | One block passing the contract test | B0 | all 30 pass |
 
 The check is not scored; it exists to catch teams that are stuck. Show the plan and these items honestly.
