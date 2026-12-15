@@ -8,7 +8,7 @@ Sources: handbook §2, §6, §10, §11 and `problem-statement/Statement_3_CPG.md
 
 | Gate item | How we check it | Status |
 |---|---|---|
-| `make check` passes | `make check` on `main` (about 13 minutes; 722 tests) | passed on 15 Dec at `4b7008c`; docs-only changes since |
+| `make check` passes | `make check` on `main` (about 13 minutes; 723 tests) | passed on 15 Dec at `4b7008c`; docs-only changes since |
 | `make eval` and `make demo` run end to end | section 3 below, on a fresh copy | passes in the working copy |
 | Every required technique is present | `docs/HANDBOOK_ALIGNMENT.md` §2 | built |
 | At least two listed techniques proven with and without | scorecard: T1 injection, T2 permissions, T3 context, T4 tracing, T5 self-check (five, each with numbers) | measured |
@@ -21,11 +21,14 @@ Sources: handbook §2, §6, §10, §11 and `problem-statement/Statement_3_CPG.md
 | 1 | Merge the docs branch into `main` through a pull request | team | `make check` must pass on `main` |
 | 2 | ~~Run `make eval` on **the other team's data folder** and fix what breaks~~ **Done 14 and 15 Dec:** their seed 6000 folder passes all five pass-test lines (`research/other_team_seed6000.md`). Two earlier folders did not load (id formats, deduction dates); the run still said ok with 0 deductions, which is listed as an open gap in the decision note | team + mentor | Handbook §6 and §9. The judges use both teams' generators, so this was the best test of the Result score (15 points) |
 | 3 | Record the five-minute video | team | Handbook §10 |
-| 4 | Fresh-copy run of every `make` command (section 3) | team | Handbook §10 gate |
-| 5 | Tag `final` and push the tag. **The pushed tag is at `712f74d`, 9 commits behind `main`** (docs, research and setup scripts only; no block, contract, usecase or generator change). Retag at the merged `main` or keep it on purpose | team | Hand-in; the demo runs from the tag |
-| 7 | Add a guard so a run that loads 0 deductions fails instead of saying ok | team | Open gap in the decision note |
-| 8 | Tell the mentor about the `contract/store.py` `write_query` addition | team | Handbook says never change `contract/` |
+| 4 | ~~Fresh-copy run of every `make` command~~ **Done 15 Dec, offline:** a new clone with `.env.example` copied to `.env`: `make setup`, `make check` (723 passed, 3 skipped), `make data SEED=1001`, `make eval` (26/26, all five lines pass), `make demo` (outbox empty), `make eval` without `_key/`. Not done: a run with a model provider filled in, and a clone from GitHub rather than from the local repo | team | Handbook §10 gate |
+| 5 | ~~Tag `final` and push the tag~~ **Done 15 Dec:** the tag was moved to `main` at `c21bbc5`. Code changes since (empty-load guard, price default) need a new retag; see the notes under this table | team | Hand-in; the demo runs from the tag |
+| 7 | ~~Add a guard so a run that loads 0 deductions fails~~ **Done 15 Dec:** `load_tables` 1.1.0 raises when `required_tables` (default `deductions`) keeps no clean row; the run ends `failed`, `results.json` has `complete: false` and the error. Tested on a folder with every deduction dated inside its own period | team | Was an open gap in the decision note |
+| 8 | Tell the mentor about the `contract/store.py` `write_query` addition (commit 8448a78, 5 Dec, 25 lines, used by `load_tables` and the KPI blocks). Suggested text: "We added `Store.write_query` to `contract/store.py` to build the clean and KPI layers as SQL; nothing else in `contract/` changed. Please confirm the judges' runner has it, or tell us to remove it." | team (needs a person to send) | Handbook says never change `contract/` |
+| 9 | `data/SCHEMA.md` §13 sign-off table (team A, team B, mentor, dates) is empty. Only the people named there can fill it in; the file is the organisers' and stays unchanged otherwise | team + mentor | Handbook §5.2 |
 | 6 | Tell the mentor within 24 hours of the results if a judge's label looks wrong | team | Handbook §6 |
+
+**Notes on item 5.** The empty-load guard changes `blocks/load_tables/`, so a tag cut before it does not contain it. The guard is on branch `fix/empty-load-guard-and-docs`; after it merges to `main`, retag `final` at the merged commit and push the tag again.
 
 ## 3. Fresh-copy run (handbook §10)
 
@@ -35,7 +38,7 @@ Run in a new folder, with only the variables listed in `.env.example` set. Leave
 git clone <team repo> fresh && cd fresh && git checkout main
 cp .env.example .env            # edit only the variables .env.example lists
 make setup
-make check                      # expect: ruff and mypy clean, 722 passed, 3 skipped
+make check                      # expect: ruff and mypy clean, 723 passed, 3 skipped
 make data SEED=1001 OUT=data/out
 make eval DATA_DIR=data/out     # expect: "Run ok: 26/26 steps" and five PASS lines in research/scorecard.md
 make demo DATA_DIR=data/out     # expect: "Run ok: 26/26 steps", approvals pending, nothing in outbox/
