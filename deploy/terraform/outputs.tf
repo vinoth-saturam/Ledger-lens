@@ -33,3 +33,21 @@ output "neo4j_bolt_uri" {
 output "log_query_hint" {
   value = "az containerapp logs show -g ${local.rg} -n ${module.web_app.name} --follow"
 }
+
+output "registry_name" {
+  description = "Registry name (used by scripts/rollback.sh)."
+  value       = module.registry.name
+}
+
+output "deployed_commit" {
+  description = "Commit the live image was built from; -dirty means uncommitted changes were included."
+  value       = local.commit
+}
+
+output "resource_group_name" {
+  value = local.rg
+}
+
+output "web_app_name" {
+  value = module.web_app.name
+}

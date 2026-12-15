@@ -1,0 +1,84 @@
+# Bitbucket Pipelines for ShelfGuard. Nothing here touches Azure, uses a model key or creates
+# anything: every check runs offline. Enable Pipelines first (Repository settings > Pipelines >
+# Settings), then add the merge check described in docs/RUN_GUIDE.md section 10.
+#
+# Each pull request runs four checks in parallel (about 15 build minutes in total):
+#   check          make check: ruff format, ruff lint, mypy, all tests   (about 13 min)
+#   frontend       make ui-check: type check and production build        (about 2 min)
+#   offline-gate   the handbook gate: make data, make eval (five PASS lines), make demo,
+#                  make eval with no _key/                               (about 4 min)
+#   deploy-files   Terraform format and validate, shellcheck, the .dockerignore allowlist,
+#                  no state files or answer keys tracked                 (about 2 min)
+# The same four run on main and on the tag "final". Run them by hand on any branch from
+# Pipelines > Run pipeline > custom: all-checks.
+
+image: python:3.12
+
+definitions:
+  caches:
+    uv: ~/.cache/uv
+  steps:
+    - step: &check
+        name: make check
+        max-time: 30
+        caches:
+          - uv
+        script:
+          - pip install --quiet uv
+          - make setup
+          - make check
+    - step: &frontend
+        name: Front end
+        image: node:22
+        max-time: 10
+        caches:
+          - node
+        script:
+          - make ui-check
+    - step: &offline-gate
+        name: Offline gate (data, eval, demo)
+        max-time: 20
+        caches:
+          - uv
+        script:
+          - pip install --quiet uv
+          - make setup
+          - bash deploy/scripts/ci_offline_gate.sh
+    - step: &deploy-files
+        name: Deployment files
+        max-time: 10
+        caches:
+          - uv
+        script:
+          - pip install --quiet uv
+          - bash deploy/scripts/ci_deploy_files.sh
+
+pipelines:
+  pull-requests:
+    '**':
+      - parallel:
+          - step: *check
+          - step: *frontend
+          - step: *offline-gate
+          - step: *deploy-files
+  branches:
+    main:
+      - parallel:
+          - step: *check
+          - step: *frontend
+          - step: *offline-gate
+          - step: *deploy-files
+  tags:
+    final:
+      - parallel:
+          - step: *check
+          - step: *frontend
+          - step: *offline-gate
+          - step: *deploy-files
+  custom:
+    all-checks:
+      - parallel:
+          - step: *check
+          - step: *frontend
+          - step: *offline-gate
+          - step: *deploy-files

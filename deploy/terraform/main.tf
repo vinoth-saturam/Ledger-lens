@@ -72,6 +72,7 @@ locals {
     "pyproject.toml",
     "uv.lock",
     "deploy/docker/**",
+    ".dockerignore",
   ]
   source_files = sort(distinct(flatten([
     for g in local.source_globs : tolist(fileset(local.repo_root, g))
@@ -81,7 +82,10 @@ locals {
     [for f in local.source_files_clean : filesha1("${local.repo_root}/${f}")],
     [tostring(var.data_seed)],
   )))
-  image_tag = substr(local.source_hash, 0, 12)
+  image_tag = var.image_tag_override != "" ? var.image_tag_override : substr(local.source_hash, 0, 12)
+
+  # What the running image was built from, e.g. 3f9c1a2b7d10 or 3f9c1a2b7d10-dirty
+  commit = "${var.git_sha}${var.git_dirty ? "-dirty" : ""}"
 }
 
 module "registry" {
@@ -147,11 +151,21 @@ module "graph" {
 # Build the image in Azure Container Registry (no local Docker needed). Needs the az CLI,
 # signed in to the same subscription. Re-runs only when the source hash changes.
 resource "terraform_data" "image" {
-  triggers_replace = [local.source_hash, module.registry.name]
+  # Skipped on a rollback: the image already exists in the registry.
+  count = var.image_tag_override == "" ? 1 : 0
+
+  triggers_replace = [local.source_hash, local.commit, module.registry.name]
 
   provisioner "local-exec" {
     working_dir = local.repo_root
-    command     = "az acr build --subscription ${var.subscription_id} --registry ${module.registry.name} --image shelfguard:${local.image_tag} --build-arg DATA_SEED=${var.data_seed} --file deploy/docker/Dockerfile ."
+    command     = <<-EOT
+      az acr build --subscription ${var.subscription_id} --registry ${module.registry.name} \
+        --image shelfguard:${local.image_tag} \
+        --image shelfguard:git-${local.commit} \
+        --build-arg DATA_SEED=${var.data_seed} \
+        --build-arg GIT_COMMIT=${local.commit} \
+        --file deploy/docker/Dockerfile .
+    EOT
   }
 }
 
@@ -190,6 +204,7 @@ module "web_app" {
       MODEL_PROVIDER        = "azure"
       MODEL_ID              = var.model_deployment
       AZURE_OPENAI_ENDPOINT = local.openai_endpoint
+      DEPLOYED_COMMIT       = local.commit
     },
     var.model_price_per_mtok != "" ? { MODEL_PRICE_PER_MTOK = var.model_price_per_mtok } : {},
     var.model_budget_usd != "" ? { MODEL_BUDGET_USD = var.model_budget_usd } : {},

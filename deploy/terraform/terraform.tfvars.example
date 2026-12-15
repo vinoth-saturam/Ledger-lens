@@ -6,7 +6,7 @@ admin_email = "you@saturam.com"
 # admin_password = ""
 
 # From the provider's price page, "input,output" dollars per million tokens:
-# model_price_per_mtok = "5,25"
+# model_price_per_mtok = "2,10"   # gpt-6.2-sol, short context, global: $2 in and $10 out per million tokens
 # model_budget_usd     = "2.00"
 
 # Your own IP, to reach PostgreSQL with psql:
@@ -14,3 +14,18 @@ admin_email = "you@saturam.com"
 
 # enable_neo4j     = true
 # neo4j_persistent = false
+
+# --- Your own subscription: change these, or leave the team's values ---------------------
+# The resource group, the Log Analytics workspace and the Azure OpenAI account must already
+# exist. Terraform never creates or deletes them. deploy.sh also reads ARM_SUBSCRIPTION_ID.
+# subscription_id              = "00000000-0000-0000-0000-000000000000"
+# resource_group_name          = "rg-hack-ledger-lens"
+# log_analytics_workspace_name = "log-ledger-lens-d67u5ombu2doo"
+# openai_account_name          = "ledger-lens"
+# model_deployment             = "gpt-6.2-sol"    # becomes MODEL_ID
+
+# PostgreSQL is not offered in every region for every subscription (it was refused in eastus
+# and eastus2 for the team's). If the apply says the SKU is not available, try another region
+# here and, if needed, a zone.
+# database_location = "centralus"
+# database_zone     = "1"

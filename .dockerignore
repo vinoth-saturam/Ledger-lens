@@ -1,19 +1,35 @@
-.git
-.venv
+# Allowlist: only what the image needs. Anything else in the working folder (local datasets,
+# answer keys, uploads, notes, state files, secrets) stays out. Add a path here to include it.
+*
+
+# Application code
+!service
+!contract
+!blocks
+!usecase
+!graph
+!research
+!docs
+!problem-statement
+!frontend
+!deploy/docker
+!.python-version
+!pyproject.toml
+!uv.lock
+
+# The data generator and its templates only. The image runs it to make the seed-42 dataset.
+# No generated data, no answer keys.
+!data
+data/*
+!data/generate.py
+!data/gen
+!data/templates
+!data/SCHEMA.md
+!data/README.md
+
+# Never inside the image, even under an allowed folder
 **/__pycache__
-.mypy_cache
-.ruff_cache
-.pytest_cache
-.env
-*.env
+**/*.pyc
 frontend/node_modules
 frontend/dist
-data/out
-data/other
-data/seed*
-runs
-outbox
 research/results.json
-deploy/terraform/**/.terraform
-deploy/terraform/**/*.tfstate*
-deploy/terraform/**/*.tfvars
