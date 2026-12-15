@@ -136,7 +136,7 @@ Optional extensions in the statement: vision check of store photos, propose exte
 | Valid is never auto-filed, enforced twice: in `route_by_limits` and by a check in `file_disputes` | Belt and braces for the zero-tolerance line |
 | A name found in no agreement of the retailer means no agreement; we never fall back to store-and-date fit or accept a near-miss for it | Statement, binding matching rule. Only the naming forms in SCHEMA §6 count as naming. Fuzzy near-miss matching is one research method, not the default |
 | An agreement with any file we could not read fully is never auto-filed against | An ignored amendment could turn a valid deduction into `outside_dates` |
-| Agreement extraction must work on the other team's phrasing | The judges run our system on **both** teams' generators. `parse_agreement_terms` reads our templates; `extract_agreement_terms` (model, validated) covers theirs |
+| Agreement extraction must work on the other team's phrasing | The judges run our system on **both** teams' generators. `parse_agreement_terms` reads our templates; `extract_agreement_terms` (model, validated) covers theirs. **Checked 14 Dec:** all 138 agreement files of their seed 6000 folder were read by the rules, 0 unreadable (`research/other_team_seed6000.md`) |
 | Per-run cap and rollback exist even though the statement does not ask for them | ROIzor's Act shape refuses to compile a write without hard limits, a per-run cap and a rollback point. The cap is off in `make eval` (it would lower the auto-filed pass line) and on in production |
 
 ### 3.2 When a case is "unclear" (goes to the agent)
@@ -234,7 +234,7 @@ What the scorecard and decision note report:
 2. Split by case: names id / names code / names nothing / two_promotions / no_agreement.
 3. Cost and runtime per method; model runs repeated 2–3 times with the spread.
 4. **Error flow:** for each method, how many matching errors became wrong findings, wrong routes, and wrong auto-filings (the dangerous one).
-5. The same table on the other team's data folder.
+5. The same table on the other team's data folder (done on a clean folder, 14 Dec: `research/other_team_seed6000.md`; their messy-reference case is untested).
 6. The decision, tied to the numbers.
 
 Hand-labelled set (`research/hand_labels.csv`, `data/SCHEMA.md` §11): 100 deductions covering every finding and tag, at least 30 naming nothing and 15 tagged `notes_contradict`. `research/hand_labels.py pick` chooses them; a team member labels agreement ids and contradicting visit ids from the data files only; `compare` adds the generator's labels. Record the disagreement rate, the cause of each disagreement and each generator fix it caused.
@@ -357,7 +357,7 @@ D1–D7 are done (merged; self-checks pass). D8 is open.
 |---|---|---|---|
 | R1 | `research/eval.py`: pass-test lines exactly as the statement, per-tag table, `ID_FIELDS = ["deduction_id"]`; skips scoring when `_key/` is missing | B0 | First `results.json` + scorecard (then re-run as blocks deepen) |
 | R2 | Matching comparison (A, B, C, D) on 600 + hand set + error-flow table | B8, B9, D8, R1 | Table in scorecard |
-| R3 | Run on the other team's data folder (mid-point); fix what breaks | R1, mentor folder | Pass-test lines on their data reported |
+| R3 | Run on the other team's data folder (mid-point); fix what breaks | R1, mentor folder | Pass-test lines on their data reported. **Done 14 and 15 Dec:** seed 6000 passes all five lines (`research/other_team_seed6000.md`); not yet run on their messy references |
 | R4 | Fresh-seed final evaluation (several seeds) | all B, A | Margin above each threshold |
 | R5 | Decision note (1–2 pages): question, methods, numbers, decision, what failed; hand-label disagreement rate, cost per run, cases that hit a cap | R2, R3, R4 | `research/decision_note.md`; every claim has a number from the scorecard |
 | R6 | End-to-end smoke test on a small generated seed | B17 | `tests/test_end_to_end.py` in `make check`: no valid deduction auto-filed, every cited id exists |
@@ -389,7 +389,7 @@ D1–D7 are done (merged; self-checks pass). D8 is open.
 | The answer key | D7 |
 | Hand-labelled set with its disagreement rate | D8 |
 | A first `results.json` and scorecard | B0, R1 |
-| Result on the other team's data folder | R3 |
+| Result on the other team's data folder | R3 (done: `research/other_team_seed6000.md`) |
 | One block passing the contract test | B0 (all of them) |
 
 ### Critical path

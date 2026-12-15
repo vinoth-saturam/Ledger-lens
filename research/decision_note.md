@@ -21,7 +21,7 @@ Saved live runs use a placeholder price ($5 in, $25 out per million tokens), abo
 
 Made-up seed 42: 600 deductions, 120 agreements (plus amendments); 455 valid, 120 planted invalid or partial, 15 no agreement, 10 too few visits. We matched 100 deductions by hand, blind (`research/hand_labels.csv`): **0 disagreements with the generator**. The set has no no-agreement deduction and is our own generator's data, so 100% is a ceiling, not a measure of difficulty.
 
-**The other team's data (14 Dec).** Their seed 6000 folder passes all five pass-test lines offline (agreements 585/585, planted 120/120, 105 of 120 filed automatically, valid filed 0). Two earlier folders did not load: one broke the agreed id formats, one dated every deduction inside its own period, against `data/SCHEMA.md`. Both runs still reported success with 0 deductions read, a gap we have not closed.
+**The other team's data (14 Dec).** Their seed 6000 folder passes all five pass-test lines offline (agreements 585/585, planted 120/120, 105 of 120 filed automatically, valid filed 0; details in `research/other_team_seed6000.md`). Two earlier folders did not load: one broke the agreed id formats, one dated every deduction inside its own period, against `data/SCHEMA.md`. Both runs still reported success with 0 deductions read, a gap we have not closed.
 
 ## Results (share of the 100 right)
 

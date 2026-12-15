@@ -73,7 +73,7 @@ Statement 3 plants no injection case, so T1 is our own addition and counts as a 
 | Rule | Where |
 |---|---|
 | Our `eval.py` computes the same pass-test numbers as the judges | R1 |
-| The judges run both teams' generators with fresh seeds | R3 (other team's folder), R4 (fresh seeds); model fallback for unseen agreement wording (B3) |
+| The judges run both teams' generators with fresh seeds | R3 (other team's folder: done, `research/other_team_seed6000.md`), R4 (fresh seeds); model fallback for unseen agreement wording (B3) |
 | Generator checked at the mid-point: sizes, counts, no-action rows, documents change with the seed, under 10 minutes | D7 |
 | `make eval` needs no input, writes nothing to the outbox, and still writes `results.json` without `_key/` | R1 |
 | Leave margin above each threshold; run model comparisons 2 to 3 times and report the spread | targets in BUILD_PLAN §12; R2, A5 |
