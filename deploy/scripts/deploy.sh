@@ -27,6 +27,8 @@ command -v terraform >/dev/null || { echo "Install Terraform (>= 1.6) first."; e
 command -v git >/dev/null || { echo "Install git first."; exit 1; }
 az account show >/dev/null 2>&1 || { echo "Run: az login"; exit 1; }
 az account set --subscription "$sub"
+# Terraform reads var.subscription_id, not ARM_SUBSCRIPTION_ID: keep both on the same one.
+export TF_VAR_subscription_id="$sub"
 [ -f "$tf/terraform.tfvars" ] || { echo "Create $tf/terraform.tfvars from terraform.tfvars.example (admin_email is required)."; exit 1; }
 
 # Which commit is going out?

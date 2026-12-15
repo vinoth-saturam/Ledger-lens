@@ -13,6 +13,8 @@ sub="${ARM_SUBSCRIPTION_ID:-c13edc96-9b36-40ad-b0f3-6111336ca4bd}"
 
 az account show >/dev/null 2>&1 || { echo "Run: az login"; exit 1; }
 az account set --subscription "$sub"
+# Terraform reads var.subscription_id, not ARM_SUBSCRIPTION_ID: keep both on the same one.
+export TF_VAR_subscription_id="$sub"
 registry="$(terraform -chdir="$tf" output -raw registry_name)"
 live="$(terraform -chdir="$tf" output -raw image | sed 's/.*://')"
 

@@ -121,7 +121,7 @@ Sign in with the account you made. In the app: open the use case, start a **Test
 
 This is the route `deploy/` implements. It runs the web app as an Azure Container App, with PostgreSQL, a private Neo4j, Azure Files for the outbox and run records, and Azure OpenAI for the model. The full description is in `deploy/README.md`.
 
-**It is written for the team's own subscription.** The resource group `rg-hack-ledger-lens`, the Log Analytics workspace and the Azure OpenAI account `ledger-lens` must already exist, and the account that deploys needs Contributor on that group. To use another subscription, set `ARM_SUBSCRIPTION_ID` and change the existing-resource names in `deploy/terraform/main.tf`.
+**It is written for the team's own subscription.** The resource group `rg-hack-ledger-lens`, the Log Analytics workspace and the Azure OpenAI account `ledger-lens` must already exist, and the account that deploys needs Contributor on that group. To use another subscription, set `ARM_SUBSCRIPTION_ID` and the names of those existing resources in `terraform.tfvars` (the commented block at the end of `terraform.tfvars.example` lists each one). If the apply says the PostgreSQL size is not available, set `database_location` to another region.
 
 ```bash
 az login

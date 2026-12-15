@@ -30,6 +30,31 @@ terraform -chdir=deploy/terraform fmt -check -recursive
 terraform -chdir=deploy/terraform init -backend=false -input=false >/dev/null
 terraform -chdir=deploy/terraform validate
 
+echo "== terraform.tfvars.example matches variables.tf"
+python3 - <<'PY'
+import re
+tf = "deploy/terraform/"
+declared = {}
+for m in re.finditer(r'variable "(\w+)" \{(.*?)\n\}\n', open(tf + "variables.tf").read(), re.S):
+    declared[m.group(1)] = "default" in m.group(2)
+active, every = set(), set()
+for line in open(tf + "terraform.tfvars.example"):
+    m = re.match(r"^\s*(#\s*)?(\w+)\s*=", line)
+    if m:
+        every.add(m.group(2))
+        if not m.group(1):
+            active.add(m.group(2))
+required = {k for k, has_default in declared.items() if not has_default}
+problems = []
+if every - set(declared):
+    problems.append(f"example sets variables that do not exist: {sorted(every - set(declared))}")
+if required - active:
+    problems.append(f"required variables missing (uncommented) from the example: {sorted(required - active)}")
+if problems:
+    raise SystemExit("FAIL: " + "; ".join(problems))
+print(f"ok: {len(declared)} variables, {len(required)} required, all in the example")
+PY
+
 echo "== Shell scripts"
 for f in deploy/scripts/*.sh deploy/docker/entrypoint.sh; do bash -n "$f"; done
 shellcheck_run deploy/scripts/*.sh deploy/docker/entrypoint.sh
