@@ -13,6 +13,7 @@ import { TextField } from "@/components/ui/text-field";
 import { TileIcon } from "./Dashboard";
 import { allSubjectAreas, businessAreas } from "@/data/taxonomy";
 import { activity, onActivity } from "@/lib/backend";
+import { listToStart } from "@/lib/pinned";
 import { rupees } from "@/lib/format";
 import { CircleCheckIcon, GaugeIcon, SparklesIcon, XIcon, type IconData } from "@/lib/icons";
 import { insightsApi, type Kpi } from "@/lib/insights";
@@ -280,17 +281,6 @@ function Waiting({ kpi, canDecide, onDone }: { kpi: Kpi; canDecide: boolean; onD
  * The KPIs page: three boxes (approved, waiting, turned down) that pick what shows below, a search and a Business Area
  * filter, then the KPIs grouped by Business and Subject Area. Suggestions are approved or turned down right here.
  */
-/** Scrolled down a list: a new choice shows its list from the start, under the controls that stay on top */
-const toStart = () => {
-  const board = document.getElementById("kpi-board");
-  const top = board?.previousElementSibling;
-  if (!board || !top) return;
-  const strip = top.getBoundingClientRect();
-  if (board.getBoundingClientRect().top >= strip.bottom) return;
-  board.style.scrollMarginTop = `${strip.height + 8}px`; // the strip is taller when its controls wrap
-  board.scrollIntoView({ block: "start" });
-};
-
 export function KpiBoard() {
   const { kpis, error, retry } = useKpis();
   const role = useSession()?.role ?? "";
@@ -302,17 +292,17 @@ export function KpiBoard() {
   const setView = (v: View) => {
     sessionStorage.setItem(VIEW_KEY, v);
     setViewOnly(v);
-    toStart();
+    listToStart("kpi-board");
   };
   const [query, setQueryOnly] = useState("");
   const setQuery = (v: string) => {
     setQueryOnly(v);
-    toStart();
+    listToStart("kpi-board");
   };
   const [area, setAreaOnly] = useState("all");
   const setArea = (v: string) => {
     setAreaOnly(v);
-    toStart();
+    listToStart("kpi-board");
   };
   const all = kpis ?? [];
   const approved = all.filter((k) => k.status === "approved");
@@ -334,7 +324,7 @@ export function KpiBoard() {
   }[view];
   return (
     <>
-      <div className="kpi-top">
+      <div className="pinned-top">
         <div className="mon__tiles" role="tablist" aria-label="Which KPIs">
           {tiles.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={t.id === view} aria-controls="kpi-board" className="mon__tile" data-on={t.id === view || undefined} onClick={() => setView(t.id)}>
@@ -347,7 +337,7 @@ export function KpiBoard() {
             </button>
           ))}
         </div>
-        <div className="kpi-board__bar">
+        <div className="pinned-top__bar">
           <TextField size="sm" aria-label="Search KPIs" placeholder="Search KPI, definition or area" value={query} onChange={(e) => setQuery(e.target.value)} />
           {areas.length > 1 && (
             <SegmentedControl size="sm" aria-label="Business Area" value={area} onChange={setArea} options={[{ value: "all", label: "All areas" }, ...areas.map((a) => ({ value: a, label: a }))]} />

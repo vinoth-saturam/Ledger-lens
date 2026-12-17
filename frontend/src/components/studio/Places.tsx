@@ -17,6 +17,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { TextField } from "@/components/ui/text-field";
 import { allSubjectAreas, businessAreas } from "@/data/taxonomy";
 import { activity, api, onActivity, type RunLine } from "@/lib/backend";
+import { listToStart } from "@/lib/pinned";
 import { modeName, stateTone, when, words } from "@/lib/format";
 import { ActivityIcon, BriefcaseIcon, GaugeIcon, HistoryIcon, MailIcon, PlusIcon, RocketIcon, UserCheckIcon, WorkflowIcon, type IconData } from "@/lib/icons";
 import { navigate } from "@/lib/router";
@@ -77,8 +78,16 @@ export function OverviewView({ current, onOpen }: { current: number | null; onOp
   const areaName = (id: string) => businessAreas.find((a) => a.id === id)?.name ?? pretty(id);
   const subjectName = (id: string) => allSubjectAreas.find((s) => s.id === id)?.name ?? pretty(id.split("/").pop() ?? id);
   const count = (f: (u: (typeof all)[number]) => boolean) => all.filter(f).length;
-  const [query, setQuery] = useState("");
-  const [stage, setStage] = useState("all");
+  const [query, setQueryOnly] = useState("");
+  const setQuery = (v: string) => {
+    setQueryOnly(v);
+    listToStart("overview-list");
+  };
+  const [stage, setStageOnly] = useState("all");
+  const setStage = (v: string) => {
+    setStageOnly(v);
+    listToStart("overview-list");
+  };
   const q = query.trim().toLowerCase();
   // The open use case first, then the newest
   const shown = [...all]
@@ -97,6 +106,7 @@ export function OverviewView({ current, onOpen }: { current: number | null; onOp
   ];
   return (
     <Page
+      pinned
       icon={BriefcaseIcon}
       title="Overview"
       text="Your use cases. Open one to work on its canvas, or go straight to the report of one of its Subject Areas."
@@ -119,33 +129,35 @@ export function OverviewView({ current, onOpen }: { current: number | null; onOp
         </div>
       ) : (
         <>
-      <div className="overview__stats">
-        {stats.map((x) => (
-          <Card key={x.label}>
-            <CardContent className="overview__stat">
-              <span className="overview__stat-head">
-                <TileIcon icon={x.icon} active />
-                <span className="muted small">{x.label}</span>
-              </span>
-              <span className="overview__value">{x.value}</span>
-              <span className="muted small">{x.note}</span>
-            </CardContent>
-          </Card>
-        ))}
+      <div className="pinned-top">
+        <div className="overview__stats">
+          {stats.map((x) => (
+            <Card key={x.label}>
+              <CardContent className="overview__stat">
+                <span className="overview__stat-head">
+                  <TileIcon icon={x.icon} active />
+                  <span className="muted small">{x.label}</span>
+                </span>
+                <span className="overview__value">{x.value}</span>
+                <span className="muted small">{x.note}</span>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+        {all.length > 0 && (
+          <div className="pinned-top__bar">
+            <TextField size="sm" aria-label="Search use cases" placeholder="Search name, owner or area" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <SegmentedControl size="sm" aria-label="Stage" value={stage} onChange={setStage} options={[{ value: "all", label: "All", count: all.length }, { value: "live", label: "Live" }, { value: "sandbox", label: "Sandbox" }, { value: "draft", label: "Draft" }]} />
+          </div>
+        )}
       </div>
       {all.length ? (
-        <Card className="overview__list">
+        <Card id="overview-list" className="overview__list">
           <CardHeader
             icon={<TileIcon icon={WorkflowIcon} active />}
             title="Use cases"
             description="Every use case, its Subject Areas and its latest run. Open one to work on its canvas, or a Subject Area for its report."
             titleAs="h2"
-            action={
-              <span className="overview__tools">
-                <TextField size="sm" aria-label="Search use cases" placeholder="Search name, owner or area" value={query} onChange={(e) => setQuery(e.target.value)} />
-                <SegmentedControl size="sm" aria-label="Stage" value={stage} onChange={setStage} options={[{ value: "all", label: "All", count: all.length }, { value: "live", label: "Live" }, { value: "sandbox", label: "Sandbox" }, { value: "draft", label: "Draft" }]} />
-              </span>
-            }
           />
           <CardContent>
             <div className="rtable overview__table">
