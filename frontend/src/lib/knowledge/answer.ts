@@ -316,7 +316,10 @@ export function pageSuggestions(where: PageId, kc: KnowledgeContext): string[] {
       out.push("Did any run fail?", "Where are the emails written?");
       break;
     case "configure":
-      out.push("Which dataset is active?", "How do I change the dataset?", "How do I set up email?");
+      out.push("Is my dataset fit to use?", "How do I upload my own data?", "How do I change the dataset?");
+      break;
+    case "settings":
+      out.push("How do I set up email?", "Who can do what?");
       break;
     case "overview":
     case "deployments":

@@ -12,9 +12,12 @@ export type GLink = { from: string; to: string; label?: string };
 /** `col`: in the column layout, groups with the same `col` share a column (e.g. approved and suggested KPIs) */
 export type GGroup = { id: string; label: string; color: string; col?: number };
 
-type Pos = Record<string, { x: number; y: number }>;
+/** `name`: where a crowded column writes its names, so they never run into the next node. Unset: above, with `sub` below */
+type Pos = Record<string, { x: number; y: number; name?: "right" | "line" }>;
 const W = 1000;
 const H = 560;
+/** Below this gap a node has no room for a line above and a line below it */
+const ROOM = 56;
 
 /** Deterministic: starting places come from the group's band and the node's order, never from a random number */
 function simulate(nodes: GNode[], links: GLink[], groups: GGroup[]): Pos {
@@ -81,9 +84,12 @@ function columns(nodes: GNode[], groups: GGroup[]): Pos {
   const pos: Pos = {};
   used.forEach((c, ci) => {
     const here = nodes.filter((n) => colOf(n.group) === c);
-    const x = used.length === 1 ? W / 2 : 110 + (ci * (W - 220)) / (used.length - 1);
+    const tight = (H - 72) / here.length < ROOM;
+    const last = ci === used.length - 1;
+    const name = !tight ? undefined : last ? "right" : "line";
+    const x = used.length === 1 ? W / 2 : name === "right" ? W - 240 : 110 + (ci * (W - 220 - (tight ? 60 : 0))) / (used.length - 1);
     here.forEach((n, i) => {
-      pos[n.id] = { x, y: 36 + ((i + 0.5) / here.length) * (H - 72) };
+      pos[n.id] = { x, y: 36 + ((i + 0.5) / here.length) * (H - 72), name };
     });
   });
   return pos;
@@ -206,8 +212,17 @@ export function ForceGraph({ nodes, links, groups, layout = "force" }: { nodes: 
                 onPointerLeave={() => setLit(null)}
               >
                 <circle r={on ? 13 : 10} fill={color(n.group)} stroke="#fff" strokeWidth={2.5} />
-                <text y={-16} textAnchor="middle" className="fg__label">{n.label}</text>
-                {n.sub && <text y={25} textAnchor="middle" className="fg__sub">{n.sub}</text>}
+                {base[n.id].name ? (
+                  <text {...(base[n.id].name === "right" ? { x: 18, y: 4 } : { y: -16, textAnchor: "middle" })} className="fg__label">
+                    {n.label}
+                    {n.sub && <tspan dx={6} className="fg__sub fg__sub--line">{n.sub}</tspan>}
+                  </text>
+                ) : (
+                  <>
+                    <text y={-16} textAnchor="middle" className="fg__label">{n.label}</text>
+                    {n.sub && <text y={25} textAnchor="middle" className="fg__sub">{n.sub}</text>}
+                  </>
+                )}
                 <title>{`${n.label}${n.sub ? ` · ${n.sub}` : ""}`}</title>
               </g>
             );

@@ -74,7 +74,7 @@ export type AssistantContext = {
 };
 
 const knowledgeOf = (ctx: AssistantContext) => (ctx.knowledge ? { where: ctx.where ?? ctx.page ?? "design", subject: ctx.subject ?? null, knowledge: ctx.knowledge } : null);
-const PLACES: PageId[] = ["overview", "deployments", "monitor", "kpis", "configure", "playground"];
+const PLACES: PageId[] = ["overview", "deployments", "monitor", "kpis", "configure", "settings", "playground"];
 
 /* ---------- Reading the question ---------- */
 

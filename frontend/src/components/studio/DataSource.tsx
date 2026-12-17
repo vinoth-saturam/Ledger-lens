@@ -1,7 +1,7 @@
 /*
  * Configure → Data source. The way the data travels, as a flow you can click:
- *   data folder → raw → clean → KPI
- * A layer lists its tables; a table opens in full: its columns with types, and its rows, page by page.
+ *   data folder → raw → quality checks → clean → KPI
+ * The quality checks go to the Data quality part of the page. A layer lists its tables; a table opens in full: its columns with types, and its rows, page by page.
  * Below it, the same tables and the Neo4j graph are drawn as graphs.
  *
  * The Business map needs neither the warehouse nor Neo4j: it is drawn from the app's own
@@ -18,6 +18,8 @@ import { insightsApi, type AreaTree, type GraphOverview, type Kpi, type TablePag
 import { ForceGraph, type GGroup, type GLink, type GNode } from "./ForceGraph";
 
 const LAYERS = ["raw", "clean", "kpi"] as const;
+/** As a reader says them: "Kpi" is not a word */
+const LAYER_NAME: Record<string, string> = { raw: "Raw", clean: "Clean", kpi: "KPI" };
 const LAYER_TEXT: Record<string, string> = {
   raw: "As the files came in",
   clean: "Checked and joined",
@@ -129,7 +131,8 @@ function TableViewer({ table, siblings, onOpen }: { table: WarehouseTable; sibli
 
 /* ---------- the flow ---------- */
 
-export function DataSourceView({ dataset }: { dataset: Dataset | null }) {
+/** `onQuality`: goes to the data quality checks, which sit between the raw and the clean tables */
+export function DataSourceView({ dataset, onQuality }: { dataset: Dataset | null; onQuality: () => void }) {
   const { data, error, load } = useWarehouse();
   const [pick, setPick] = useState<Pick>("source");
   const [open, setOpen] = useState<Shown | null>(null);
@@ -147,14 +150,23 @@ export function DataSourceView({ dataset }: { dataset: Dataset | null }) {
   return (
     <div className="ds">
       {error && <p className="small runs__err" role="alert">{error} <Button size="sm" variant="ghost" onClick={load}>Try again</Button></p>}
-      {data && !data.connected && <p className="muted small">The warehouse is not connected: run `make infra-up` and restart the service. The data folder is still shown below.</p>}
+      {data && !data.connected && <p className="muted small">The warehouse is not connected: run <code>make infra-up</code> and restart the service. The files of the active dataset are shown below.</p>}
       <div className="ds-flow" role="group" aria-label="How the data flows">
         {node("source", "Data source", dataset ? `${dataset.name} · ${files.length} files` : "No data folder")}
         {arrow}
         {LAYERS.map((l, i) => (
           <span key={l} className="ds-flow__step">
-            {node(l, l[0].toUpperCase() + l.slice(1), data?.connected ? `${inLayer(l).length} tables · ${LAYER_TEXT[l]}` : LAYER_TEXT[l], LAYER_COLOR[l])}
+            {node(l, LAYER_NAME[l], data?.connected ? `${inLayer(l).length} tables · ${LAYER_TEXT[l]}` : LAYER_TEXT[l], LAYER_COLOR[l])}
             {i < LAYERS.length - 1 && arrow}
+            {l === "raw" && (
+              <>
+                <button type="button" className="ds-node ds-node--gate" onClick={onQuality}>
+                  <span className="ds-node__title">Quality checks</span>
+                  <span className="ds-node__line">Bad rows kept out · Qualdo advised</span>
+                </button>
+                {arrow}
+              </>
+            )}
           </span>
         ))}
       </div>
@@ -198,7 +210,7 @@ export function DataSourceView({ dataset }: { dataset: Dataset | null }) {
 
 /* ---------- the graphs ---------- */
 
-const TABLE_GROUPS: GGroup[] = LAYERS.map((l) => ({ id: l, label: l[0].toUpperCase() + l.slice(1), color: LAYER_COLOR[l] }));
+const TABLE_GROUPS: GGroup[] = LAYERS.map((l) => ({ id: l, label: LAYER_NAME[l], color: LAYER_COLOR[l] }));
 const GRAPH_GROUPS: GGroup[] = [
   { id: "business", label: "Business Area", color: "#6d28d9", col: 0 },
   { id: "subject", label: "Subject Area", color: "#2563eb" },

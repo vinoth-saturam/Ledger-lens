@@ -28,6 +28,7 @@ from service import (
     catalog,
     draft,
     notify,
+    quality,
     readiness,
     reports,
     studio,
@@ -149,6 +150,22 @@ def uploaded_dataset(dataset_id: int, db: Db, user: Me, config: Cfg) -> dict[str
         "originals": originals,
         "amendments": len(files) - originals,
     }
+
+
+@router.post("/datasets/{dataset_id}/quality")
+def check_dataset(dataset_id: int, db: Db, user: Me, config: Cfg) -> dict[str, Any]:
+    """Check a dataset before a run uses it and keep the result. It reads the files and changes none of them."""
+    require(user, "admin", "analyst")
+    dataset = db.get(Dataset, dataset_id)
+    if dataset is None or not dataset.available:
+        raise HTTPException(404, "No such dataset")
+    found = quality.examine(catalog.dataset_dir(config, dataset))
+    dataset.quality = found
+    audit.record(
+        db, user.id, "dataset.checked", "dataset", dataset.name,
+        verdict=found["verdict"]["status"],
+    )  # fmt: skip
+    return found
 
 
 class SaveSpec(Body):

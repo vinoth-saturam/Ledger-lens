@@ -309,6 +309,7 @@ def sync_datasets(db: Session, config: Config) -> list[Dataset]:
             counts = {p.stem: count_rows(p) for p in sorted(folder.glob("*.csv"))}
             counts["agreements"] = len(list((folder / "agreements").glob("*.md")))
             row.row_counts = counts
+            row.quality = None
         row.seed = meta.get("seed")
         row.as_of_date = str(meta.get("as_of_date", ""))
         row.filing_limit = None if limit is None else Decimal(str(limit))

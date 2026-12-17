@@ -127,6 +127,8 @@ class Dataset(Base):
     as_of_date: Mapped[str] = mapped_column(String(10), default="")
     filing_limit: Mapped[Decimal | None] = mapped_column(Money)
     row_counts: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    # The last data quality check (service/quality.py); None until it is checked, or once the files change
+    quality: Mapped[dict[str, Any] | None] = mapped_column(Json, default=None)
     available: Mapped[bool] = mapped_column(Boolean, default=True)
 
 

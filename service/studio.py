@@ -1959,6 +1959,8 @@ def configure(db: Session, config: Config, is_admin: bool) -> dict[str, Any]:
                 "name": d.name,
                 "asOf": d.as_of_date,
                 "rows": d.row_counts,
+                "seed": d.seed,
+                "quality": d.quality,
                 "limit": None if d.filing_limit is None else float(d.filing_limit),
                 "active": d.id == app.active_dataset_id,
             }

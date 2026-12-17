@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -28,6 +29,7 @@ from contract.model import FakeModel, ModelError  # noqa: E402
 from service import (
     canvas_flow,
     notify,
+    quality,
     reports,
     scorecard,
     security,
@@ -2664,3 +2666,100 @@ def test_recommendations_show_only_with_the_card_and_its_run(
     assert shown(mine) == []  # back on the canvas, not run yet
     test_run(mine)
     assert len(shown(mine)) == 1
+
+
+def _broken_copy(world: dict[str, Any], name: str) -> Path:
+    """A copy of the dataset with one deduction broken in each way the checks look for."""
+    data = world["app"].state.config.data_root
+    folder: Path = data / name
+    shutil.copytree(data / "out", folder, ignore=shutil.ignore_patterns("_key"))
+    with (folder / "deductions.csv").open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.reader(handle))
+    at = {column: i for i, column in enumerate(rows[0])}
+    rows[1][at["amount"]] = ""
+    rows[2][at["amount"]] = "-50"
+    rows[3][at["retailer_id"]] = "R99"
+    rows[4][at["date"]] = "2031-01-01"
+    rows.append(list(rows[5]))
+    with (folder / "deductions.csv").open("w", encoding="utf-8", newline="") as handle:
+        csv.writer(handle).writerows(rows)
+    return folder
+
+
+def test_a_dataset_is_checked_before_it_is_used(world: dict[str, Any]) -> None:
+    admin, analyst = world["admin"], world["analyst"]
+
+    def setup() -> dict[str, dict[str, Any]]:
+        return {
+            d["name"]: d for d in ok(admin.get("/api/studio/configure"))["datasets"]
+        }
+
+    good = setup()["out"]
+    url = f"/api/studio/datasets/{good['id']}/quality"
+    assert world["account_manager"].post(url).status_code == 403
+    found = ok(analyst.post(url))
+    assert found["verdict"]["status"] == "fit"
+    assert found["passed"] == len(found["checks"]) == 8
+    assert found["deductions"] == {"total": 600, "usable": 600}
+    assert setup()["out"]["quality"] == found  # kept for the next visit
+    assert admin.post("/api/studio/datasets/999999/quality").status_code == 404
+
+    folder = _broken_copy(world, "broken")
+    before = {p.name: p.read_bytes() for p in folder.glob("*.*")}
+    try:
+        ok(admin.get("/api/datasets"))  # registers the folder
+        broken = setup()["broken"]
+        assert broken["quality"] is None
+        got = ok(admin.post(f"/api/studio/datasets/{broken['id']}/quality"))
+        states = {c["id"]: c["state"] for c in got["checks"]}
+        for check in (
+            "completeness",
+            "validity",
+            "uniqueness",
+            "consistency",
+            "timeliness",
+        ):
+            assert states[check] == "warn", check
+        assert states["layout"] == states["documents"] == "pass"
+        assert got["verdict"]["status"] == "review"
+        assert got["deductions"] == {"total": 601, "usable": 596}
+        assert "do not reach the analyst queue" in got["verdict"]["text"]
+        assert {p.name: p.read_bytes() for p in folder.glob("*.*")} == before
+        assert "_key" not in json.dumps(got)
+
+        # New files under the same name: the old verdict no longer stands
+        meta = json.loads((folder / "meta.json").read_text("utf-8"))
+        (folder / "meta.json").write_text(json.dumps({**meta, "seed": 4343}), "utf-8")
+        ok(admin.get("/api/datasets"))
+        assert setup()["broken"]["quality"] is None
+    finally:
+        shutil.rmtree(folder)
+        ok(admin.get("/api/datasets"))
+
+
+def test_a_dataset_no_run_could_use_is_not_fit(tmp_path: Path) -> None:
+    """Missing files stop the checks; rows that all break one rule are a blocker, with the reason."""
+    found = quality.examine(tmp_path)
+    assert found["verdict"]["status"] == "not_fit"
+    assert [c["state"] for c in found["checks"]] == ["fail"] + ["skipped"] * 7
+    assert "Missing required files" in found["checks"][0]["detail"]
+
+    folder = tmp_path / "d"
+    subprocess.run(
+        [sys.executable, "data/generate.py", "--seed", "5", "--out", str(folder)],
+        cwd=ROOT, check=True, capture_output=True,
+    )  # fmt: skip
+    with (folder / "deductions.csv").open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    for row in rows:
+        row["deduction_id"] = "DED-" + row["deduction_id"][1:]
+    with (folder / "deductions.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    found = quality.examine(folder)
+    assert found["verdict"]["status"] == "not_fit"
+    assert found["deductions"]["usable"] == 0
+    validity = next(c for c in found["checks"] if c["id"] == "validity")
+    assert validity["state"] == "fail"
+    assert validity["examples"][0]["column"] == "deduction_id"

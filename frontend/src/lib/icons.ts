@@ -77,6 +77,7 @@ import {
   Rocket,
   Search,
   Send,
+  Settings,
   ShieldCheck,
   Sigma,
   Sparkles,
@@ -176,6 +177,7 @@ export const RedoIcon = lu(Redo2);
 export const RocketIcon = lu(Rocket);
 export const SearchIcon = lu(Search);
 export const SendIcon = lu(Send);
+export const SettingsIcon = lu(Settings);
 export const ShieldCheckIcon = lu(ShieldCheck);
 export const SigmaIcon = lu(Sigma);
 export const SparklesIcon = lu(Sparkles);

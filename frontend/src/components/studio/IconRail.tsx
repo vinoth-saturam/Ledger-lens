@@ -37,11 +37,11 @@ import { signOut, useSession } from "@/lib/session";
 import { useTheme } from "@/lib/theme";
 import { Icon } from "./Icon";
 
-export type RailId = "playground" | "configure" | "kpis" | "optimization" | "automation" | "deployments" | "monitor";
+export type RailId = "playground" | "configure" | "kpis" | "optimization" | "automation" | "deployments" | "monitor" | "settings";
 
 type RailItem = { id: RailId; icon: IconData; label: string; group: string; inStudio?: boolean };
 
-/** ROIzor's navigation, grouped as the app groups it. `inStudio`: it opens something in this prototype */
+/** ROIzor's navigation, grouped as the app groups it. Settings is not in it: it opens from the profile menu. `inStudio`: it opens something in this prototype */
 export const railItems: RailItem[] = [
   { id: "playground", icon: MessageIcon, label: "Playground", group: "", inStudio: true },
   { id: "configure", icon: DatabaseIcon, label: "Configure", group: "Set up", inStudio: true },
@@ -187,7 +187,7 @@ export function IconRail({ active, onChange, locked, expanded, onToggle }: { act
           <Notifications />
           <ThemeToggle />
           <span className="rail__spacer" />
-          <AccountMenu onSettings={locked ? undefined : () => onChange("configure")} />
+          <AccountMenu onSettings={locked ? undefined : () => onChange("settings")} />
         </span>
       </nav>
     );
@@ -210,7 +210,7 @@ export function IconRail({ active, onChange, locked, expanded, onToggle }: { act
       <Notifications />
       <ThemeToggle />
       <Separator className="rail__sep" />
-      <AccountMenu onSettings={locked ? undefined : () => onChange("configure")} />
+      <AccountMenu onSettings={locked ? undefined : () => onChange("settings")} />
     </nav>
   );
 }

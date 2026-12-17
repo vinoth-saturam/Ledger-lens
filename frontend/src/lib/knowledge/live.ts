@@ -319,7 +319,7 @@ function configureDoc(c: Setup): Doc {
     id: "configure:setup",
     kind: "data",
     title: "How this installation is set up",
-    pages: ["configure"],
+    pages: ["configure", "settings"],
     tags: "configure dataset active model email users sign in",
     text: `${c.datasets.length} dataset${c.datasets.length === 1 ? "" : "s"} found; active: ${active?.name ?? "none"}. Model: ${c.model || "none, so rules run offline"}. Email: ${c.email.mode === "smtp" ? "sent by SMTP to the allowed addresses" : "written to the outbox, not sent"}. Sign-in by ${c.signIn}.${c.users.length ? ` ${c.users.length} users: ${c.users.filter((u) => u.active).length} active.` : ""}`,
     points: c.datasets.map((d) => `${d.name}${d.active ? " (active)" : ""}, as of ${d.asOf}`),
@@ -363,7 +363,7 @@ export async function loadKnowledge(scope: Scope): Promise<void> {
     insightsApi.status(),
     insightsApi.areas(),
     wantReports ? api<{ reports: { id: string; title: string }[] }>(`/studio/reports/available?useCase=${scope.useCase}`) : Promise.resolve({ reports: [] }),
-    scope.where === "configure" ? api<Setup>("/studio/configure") : Promise.resolve(null),
+    scope.where === "configure" || scope.where === "settings" ? api<Setup>("/studio/configure") : Promise.resolve(null),
     scope.where === "monitor" ? api<Monitor>("/studio/monitor") : Promise.resolve(null),
   ]);
   const list = ok(available)?.reports ?? [];

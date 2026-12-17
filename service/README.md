@@ -74,9 +74,29 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 | Rail: Monitor | Boxes for Runs (selected first), Notifications and the Audit trail (admins); the selected one's table shows below |
 | Rail: Playground | Ask anything about the whole application, narrowed to a use case, Business Area, Subject Area or chosen KPIs (see "The Playground") |
 | Rail: KPIs | Three boxes (Approved KPIs, Waiting for approval, Turned down) pick what shows below, grouped by Business and Subject Area, with a search and a Business Area filter. Approved KPIs show their latest value (by month: the latest month and its change from the month before). An admin or analyst approves or turns down (with a reason) a suggestion here, or reopens one: `POST /api/insights/kpis/{id}/decision` |
-| Rail: Configure | A grid of boxes with their state: Datasets (an admin picks the active one), Data source, Graphs, Model, Email, Users (admins). The boxes fill the page. Pressing one opens its details in a resizable panel on the right (Esc or the close button shuts it); a banner on top opens the setup checklist (dataset, model, warehouse, knowledge graph, email) with the fix for each. Settings from `.env` are shown, never edited; keys and passwords never. Graphs opens on a Business map (Business Area → Subject Area → KPI → table) built from the app database, so it shows even with no warehouse or Neo4j |
+| Rail: Configure | One page that follows the data. **1 Datasets**: every dataset with where it came from, its size, its quality verdict and "Use this data" (admin); "Upload dataset" takes the layout of `data/out` and keeps it in `data/import_<id>`; "Generate sample data" runs `data/generate.py` for a seed into `data/seed_<n>`. Both are checked as soon as they arrive. **2 Data quality**: the eight checks and the verdict (see "Data quality"), beside the recommendation of Qualdo. **3 Data source**: the tables of each layer (raw, quality checks, clean, KPI), each opened in full, and how they link: the Business map, the tables, and the knowledge graph from Neo4j |
+| Profile menu: Settings | General (setup checklist for the dataset, model, warehouse, knowledge graph and email, with the fix for each), Model, Email and Users (admins). Settings from `.env` are shown, never edited; keys and passwords never |
 
 Automation studio on the rail is not built.
+
+## Data quality
+
+`quality.py` answers one question before a run: is this dataset fit for the use case? `POST /api/studio/datasets/{id}/quality` (admin or analyst) runs eight checks and keeps the answer. It reads the files, never changes them, never opens `_key/`, and calls no model.
+
+| Check | Fails or warns when |
+|---|---|
+| Files and layout | A file, a column or a `meta.json` setting is missing (the upload's own check). The other checks are then skipped |
+| Completeness, validity, uniqueness, consistency, timeliness | `load_tables` would keep a row out: the checks run that block, so the screen and a run cannot disagree |
+| Agreement files | `parse_agreement_terms` cannot read a term |
+| Volume | Fewer rows than the statement's minimum sizes |
+
+| Verdict | Meaning |
+|---|---|
+| Fit for use | Every check passed |
+| Has gaps | A run works, but some rows are left out; left-out deductions get no finding and do not reach the analyst queue |
+| Not fit | The layout is wrong, or a check loses more than 10% of a table the findings need |
+
+The verdict advises; it never blocks a run, and findings, filing and `make eval` are the same with or without it. The page recommends **Qualdo**, Saturam's data quality product, for watching live pipelines all the time. It is a recommendation with links: the app is not connected to Qualdo and sends it nothing.
 
 ## Business areas and reports
 
@@ -252,7 +272,7 @@ The API has these; the Studio has no place for them: recording a dispute as won 
 | Table | Holds |
 |---|---|
 | `users`, `auth_sessions` | Accounts (scrypt password hashes) and sessions (token hashes) |
-| `app_config`, `datasets`, `setting_overrides` | How this installation is set up |
+| `app_config`, `datasets`, `setting_overrides` | How this installation is set up; `datasets.quality` keeps the last quality check, emptied when the dataset's files change |
 | `use_cases` | Each use case as the Studio saves it, with its settings and whether it is live |
 | `business_areas`, `subject_areas` | The built-in areas (seeded) and the ones people added, with their problem and tables |
 | `semantic_models`, `kpi_proposals`, `recommendations`, `step_explanations` | The latest semantic layer per dataset, each KPI suggestion with its status and value, the latest AI recommendations per Subject Area, and saved step explanations |
