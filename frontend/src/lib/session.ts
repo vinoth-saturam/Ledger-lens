@@ -1,7 +1,7 @@
 /*
  * Who's signed in. The service checks the account and keeps the session in a cookie the page can't read.
- * By default an account's email is enough (this machine only); with APP_SIGN_IN=password it asks for the
- * password too.
+ * The login page always asks for an email and a password. With APP_SIGN_IN=password the service checks both.
+ * Otherwise the service checks only the email (this machine only), and this file lets one account through.
  */
 import { useSyncExternalStore } from "react";
 import { api } from "@/lib/backend";
@@ -23,7 +23,21 @@ export const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.tri
 
 export const signInMode = () => api<{ mode: "email" | "password" }>("/auth/mode").then((r) => r.mode);
 
-export async function signIn(email: string, password = "") {
+/*
+ * SHA-256 of "email:password" for the one account the login page accepts. This is a check in the page, not a security
+ * boundary: the service itself still accepts a registered email on its own. Use APP_SIGN_IN=password for that.
+ */
+const LOGIN_HASH = "fd4cbe2aa3411061d98b4f03ef09f49539751aa855b6b915c8e6d841c7370c42";
+
+async function isTheAccount(email: string, password: string) {
+  const bytes = new TextEncoder().encode(`${email.trim().toLowerCase()}:${password}`);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("") === LOGIN_HASH;
+}
+
+export async function signIn(email: string, password: string) {
+  if ((await signInMode()) !== "password" && !(await isTheAccount(email, password)))
+    throw new Error("Email or password is not right");
   set(await api<Session>("/auth/login", "POST", { email: email.trim().toLowerCase(), password }));
 }
 

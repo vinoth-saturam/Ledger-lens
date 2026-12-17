@@ -18,7 +18,7 @@ Then open http://localhost:5173.
 
 ## 2. Sign in
 
-Enter your work email and select **Sign in**. There's no password: the email only names your account in this browser. **Log out** is in the account menu at the bottom of the left rail.
+Enter the admin email and password and select **Sign in**. **Log out** is in the account menu at the bottom of the left rail.
 
 ## 3. Set up a use case
 

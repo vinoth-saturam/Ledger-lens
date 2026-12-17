@@ -19,14 +19,14 @@ Then open http://localhost:5173.
 
 | Route | What it is |
 | --- | --- |
-| `/login` | Sign in with an account's email (a password too when the service asks) |
+| `/login` | Sign in with the admin email and password |
 | `/new` | Start screen: set up a new use case |
 | `/` | The Studio |
 | `/components` | Reference page: every component the Studio uses, in each state it uses (not linked from the app) |
 
 ## Try it in five minutes
 
-1. **Sign in** with any email.
+1. **Sign in** with the admin email and password.
 2. **Set up a use case** on `/new`.
    - Pick a kind, or type the use case in a sentence and press **Draft it**.
    - Then fill in the fields and press **Continue**. The canvas starts from what you filled in.

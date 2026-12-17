@@ -1,9 +1,9 @@
 /*
- * Sign in: a centred card with the ROIzor logo and one field, the work email. Laid out like affectUI's own sign-in
- * page, built from affectUI's TextField and Button. The service checks the account (see src/lib/session.ts); a
- * password field appears only when the service is set to ask for one.
+ * Sign in: a centred card with the ROIzor logo, the work email and the password. Laid out like affectUI's own sign-in
+ * page, built from affectUI's TextField and Button. How the account is
+ * checked is in src/lib/session.ts.
  */
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/text-field";
@@ -12,22 +12,22 @@ import { ThemeToggle } from "@/components/studio/IconRail";
 import { Icon } from "@/components/studio/Icon";
 import { MailIcon } from "@/lib/icons";
 import { navigate } from "@/lib/router";
-import { isEmail, signIn, signInMode } from "@/lib/session";
+import { isEmail, signIn } from "@/lib/session";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState("");
-  const [needsPassword, setNeedsPassword] = useState(false);
-  useEffect(() => void signInMode().then((m) => setNeedsPassword(m === "password"), () => undefined), []);
+  // An error about a well-formed email belongs under the password
+  const onPassword = isEmail(email);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
     if (!email.trim()) return setError("Enter your work email.");
     if (!isEmail(email)) return setError("That doesn't look like an email address – check for typos.");
-    if (needsPassword && !password) return setError("Enter your password.");
+    if (!password) return setError("Enter your password.");
     setError(null);
     setBusy(true);
     signIn(email, password).then(
@@ -67,28 +67,26 @@ export default function LoginPage() {
             setEmail(e.target.value);
             if (error) setError(null);
           }}
-          error={error ?? undefined}
+          error={error && !onPassword ? error : undefined}
           autoFocus
           disabled={busy}
         />
-        {needsPassword && (
-          <TextField
-            label="Password"
-            type="password"
-            name="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value);
-              if (error) setError(null);
-            }}
-            disabled={busy}
-          />
-        )}
+        <TextField
+          label="Password"
+          type="password"
+          name="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (error) setError(null);
+          }}
+          error={error && onPassword ? error : undefined}
+          disabled={busy}
+        />
         <Button type="submit" variant="primary" size="lg" className="login__submit" loading={busy}>
-          {busy ? "Signing in" : "Continue with email"}
+          {busy ? "Signing in" : "Sign in"}
         </Button>
-        {!needsPassword && <p className="muted small login__note">No password needed in this prototype: your email names your account on this device.</p>}
       </form>
     </main>
   );
