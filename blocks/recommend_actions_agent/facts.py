@@ -363,6 +363,12 @@ QUESTIONS: tuple[Question, ...] = (
 
 # Good practice that holds whatever the data says. Shown as general advice, never as a finding.
 GENERAL: dict[str, tuple[tuple[str, str], ...]] = {
+    "agreements": (
+        (
+            "Write every change to an agreement as a numbered amendment.",
+            "A change agreed by phone or email cannot be shown when a deduction is questioned.",
+        ),
+    ),
     "kpi.recovery_forecast": (
         (
             "Give every held case an owner and a date to decide by.",

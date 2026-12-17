@@ -58,6 +58,11 @@ STANDARD_TABLES = (
 # layer and the KPI suggestions are never told to serve it (see `area_scopes`).
 STATEMENT_SUBJECT = "shelfguard-report"
 
+# The terms in force are a step's output, not a table. The recommendations read them under this name
+# (blocks/recommend_actions_agent/terms.py) for the Subject Area that reports on them.
+AGREEMENTS = "agreements"
+AGREEMENTS_AREA = "key-account-management/promotion-agreements"
+
 # The statement's two users and the subject areas each looks at (ids match service/studio.py).
 BUILTIN: tuple[dict[str, Any], ...] = (
     {
@@ -619,9 +624,12 @@ def advice_areas(
 ) -> list[dict[str, Any]]:
     """The Subject Area(s) the recommendations are written for: the canvas's own. The areas a person
     made in the same Business Area have canvases, and recommendations, of their own.
-    linked: KPI tables of the steps drawn into the recommendations card, read beside the area's own.
+    linked: what the steps drawn into the recommendations card make, read beside the area's own.
     Only tables some Subject Area reports on count; a step's working tables do not."""
     found = area_scopes(db, scope, statement=True)
+    for area in found:
+        if area["key"] == AGREEMENTS_AREA:
+            area["tables"] = [AGREEMENTS, *area["tables"]]
     if scope is None:
         return found
     own = {f"{scope[0]}/{subject}" for subject in scope[1]}
@@ -629,7 +637,7 @@ def advice_areas(
     if linked:
         reported = {
             t for tables in db.scalars(select(SubjectArea.tables)) for t in tables
-        }
+        } | {AGREEMENTS}
         for area in mine:
             if area["tables"]:  # none listed means the area reads every table already
                 area["linked"] = sorted((linked & reported) - set(area["tables"]))

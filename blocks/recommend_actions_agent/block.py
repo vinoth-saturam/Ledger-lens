@@ -9,11 +9,14 @@ labelled so. Code then checks every one: the
 cited facts exist, every number and id in the text is in those facts, a general one holds no
 figures, and none asks to change a finding, an amount or a limit. An answer that fails is sent
 back to be corrected, and what still fails is dropped. With no model, the rules' suggestions
-from the same facts are the result. Nothing here changes a finding, an amount or a filing.
+from the same facts are the result. Without a semantic layer the block lists the run's tables
+itself, and the agreements' own terms can be handed in as facts. Nothing here changes a finding,
+an amount or a filing.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import re
@@ -31,6 +34,8 @@ from .facts import (
     TOTALS,
     Goal,
     Priority,
+    Question,
+    Total,
     fact_text,
     idents_in,
     inr,
@@ -38,6 +43,7 @@ from .facts import (
     shown,
 )
 from .sqlguard import check_sql
+from .terms import AGREEMENTS, EffectiveTerms, TermFacts, read_terms
 
 Kind = Literal["data", "general"]
 Origin = Literal["agent", "rules"]
@@ -154,8 +160,9 @@ class AreaRecommendations(BaseModel):
 
 class RecommendActionsAgentInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    semantic: SemanticModel
+    semantic: SemanticModel | None = None
     kpis: list[ComputedKpi] = Field(default_factory=list)
+    agreements: list[EffectiveTerms] = Field(default_factory=list)
 
 
 class RecommendActionsAgentOutput(BaseModel):
@@ -270,6 +277,47 @@ def tidy(row: dict[str, Any], withheld: set[str]) -> dict[str, Any]:
     }
 
 
+def tables_as_found(ctx: BlockContext) -> SemanticModel:
+    """The clean and KPI tables as they are, for a run that built no semantic layer: names, columns
+    and row counts, with no meanings and no measures."""
+    entities = []
+    for table in ctx.store.tables():
+        layer, name = table.split(".", 1)
+        if layer not in ("clean", "kpi"):
+            continue
+        columns = ctx.store.query(f"DESCRIBE {table}")
+        count = ctx.store.query(f"SELECT count(*) AS n FROM {table}")[0]["n"]
+        entities.append(
+            Entity.model_validate(
+                {
+                    "name": name,
+                    "table": table,
+                    "layer": layer,
+                    "row_count": count,
+                    "columns": [
+                        {
+                            "name": c["column_name"],
+                            "type": c["column_type"],
+                            "role": "dimension",
+                        }
+                        for c in columns
+                    ],
+                }
+            )
+        )
+    said = [[e.table, [(c.name, c.type) for c in e.columns]] for e in entities]
+    digest = hashlib.sha256(json.dumps(said).encode()).hexdigest()[:24]
+    return SemanticModel(entities=entities, schema_hash=digest)
+
+
+def today(ctx: BlockContext) -> dt.date | None:
+    """The run's as_of_date; None when the data does not say."""
+    try:
+        return dt.date.fromisoformat(str((ctx.store.meta or {}).get("as_of_date")))
+    except ValueError:
+        return None
+
+
 def area_tables(area: AreaScope, semantic: SemanticModel) -> list[str]:
     have = [e.table for e in semantic.entities]
     if not area.tables:
@@ -283,6 +331,7 @@ def collect(
     semantic: SemanticModel,
     kpis: list[ComputedKpi],
     s: RecommendActionsAgentSettings,
+    terms: TermFacts,
 ) -> tuple[Facts, list[Recommendation], str]:
     """The area's facts (its report's totals first), the rules' suggestions drawn from them, and
     the totals read in words."""
@@ -291,27 +340,14 @@ def collect(
     withheld = {c.lower() for c in s.withheld_columns}
     asked: set[str] = set()
     linked = set(area.linked) - set(area.tables) if area.tables else set()
-    for t in sorted(TOTALS, key=lambda t: t.table in linked):  # the area's own first
-        if t.table not in tables:
-            continue
-        try:
-            rows = ctx.store.query(t.sql)
-        except Exception as exc:  # another data layout: the total is left out
-            ctx.note(f"{t.title}: not read ({type(exc).__name__})")
-            continue
+
+    def add_total(t: Total, rows: list[dict[str, Any]]) -> None:
         whose = "Connected step total" if t.table in linked else "Report total"
         for row in rows:
             facts.add(t.table, fact_text(f"{whose}, {t.title.lower()}", row))
             said.append(t.says.format(**{k: shown(k, v) for k, v in row.items()}))
-    for q in QUESTIONS:
-        if q.table not in tables:
-            continue
-        asked.add(q.table)
-        try:
-            rows = ctx.store.query(f"{q.sql} LIMIT {int(s.rows_per_question)}")
-        except Exception as exc:  # another data layout: the fact is left out
-            ctx.note(f"{q.title}: not read ({type(exc).__name__})")
-            continue
+
+    def add_rows(q: Question, rows: list[dict[str, Any]]) -> None:
         for i, row in enumerate(rows):
             fact = facts.add(q.table, fact_text(q.title, tidy(row, withheld)))
             if i or not q.action:
@@ -328,6 +364,38 @@ def collect(
                     evidence=[fact],
                 )
             )
+
+    def add_terms() -> None:
+        for t, figures in terms.totals:
+            add_total(t, [figures])
+        for q, rows in terms.asked:
+            add_rows(q, rows[: max(0, s.rows_per_question)])
+
+    # The agreements are handed in, not a table: an area that names them has them first, and one
+    # they are only connected to, or that names no table at all, after its own totals
+    if AGREEMENTS in area.tables:
+        add_terms()
+    for t in sorted(TOTALS, key=lambda t: t.table in linked):  # the area's own first
+        if t.table not in tables:
+            continue
+        try:
+            rows = ctx.store.query(t.sql)
+        except Exception as exc:  # another data layout: the total is left out
+            ctx.note(f"{t.title}: not read ({type(exc).__name__})")
+            continue
+        add_total(t, rows)
+    if AGREEMENTS in linked or not area.tables:
+        add_terms()
+    for q in QUESTIONS:
+        if q.table not in tables:
+            continue
+        asked.add(q.table)
+        try:
+            rows = ctx.store.query(f"{q.sql} LIMIT {int(s.rows_per_question)}")
+        except Exception as exc:  # another data layout: the fact is left out
+            ctx.note(f"{q.title}: not read ({type(exc).__name__})")
+            continue
+        add_rows(q, rows)
     # A table with no question of its own (one a person added) still gives its measures
     by_name = {e.name: e for e in semantic.entities}
     for m in semantic.measures:
@@ -618,7 +686,11 @@ class RecommendActionsAgent(
         self, inputs: RecommendActionsAgentInput, ctx: BlockContext
     ) -> BlockResult[RecommendActionsAgentOutput]:
         s = RecommendActionsAgentSettings.model_validate(ctx.settings)
+        # A canvas may leave the semantic layer out: the tables then speak for themselves
         semantic = inputs.semantic
+        if semantic is None or not semantic.entities:
+            semantic = tables_as_found(ctx)
+        terms = read_terms(inputs.agreements, today(ctx))
         areas = read_areas(s.areas) or [
             AreaScope(key="all", business_area="All", subject_area="All data")
         ]
@@ -628,7 +700,7 @@ class RecommendActionsAgent(
         asked = reused = dropped = 0
         for area in areas:
             key = area.key or f"{area.business_area}/{area.subject_area}"
-            facts, advice, reading = collect(ctx, area, semantic, inputs.kpis, s)
+            facts, advice, reading = collect(ctx, area, semantic, inputs.kpis, s, terms)
             stamp = fingerprint(area, facts, s, semantic.schema_hash)
             kept = previous.get(key)
             # The same figures give the same advice: a run does not pay the model to repeat
@@ -656,7 +728,10 @@ class RecommendActionsAgent(
             if not items:
                 items = advice[: s.max_data]
                 if s.include_general:
-                    items += general_advice(area_tables(area, semantic), s.max_general)
+                    named = [t for t in area.tables if t == AGREEMENTS]
+                    items += general_advice(
+                        named + area_tables(area, semantic), s.max_general
+                    )
             note = (
                 ""
                 if any(i.kind == "data" for i in items)

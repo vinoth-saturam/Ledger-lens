@@ -157,7 +157,7 @@ The `recommend_actions_agent` block runs last and fills the "AI recommendations"
 
 | Part | What happens |
 |---|---|
-| What it reads | The totals of the Subject Area's report (fees paid, return on fees, missed sales, money filed and held…), the rows behind them, its approved KPIs, and the tables of every step drawn into the card |
+| What it reads | The totals of the Subject Area's report (fees paid, return on fees, missed sales, money filed and held…), the rows behind them, its approved KPIs, and the tables of every step drawn into the card. For Promotion agreements, whose report comes from the agreements and not from a table: the terms in force (fees, fee per store, dates, thresholds, amendments) |
 | Reading | One or two sentences on what the report's totals mean. From the rules when there is no model |
 | What to improve for a better return | Each one says what to do, why, and what it does for the business, under one of five goals: recover money, earn more from what works, cut fees that do not pay, fix store execution, strengthen the proof. It cites figures of the run; code drops any with a number or id that is not in the figures it cites |
 | General good practice | Advice for this kind of work, with no figures, shown apart under its own title |
@@ -166,7 +166,7 @@ The `recommend_actions_agent` block runs last and fills the "AI recommendations"
 | Ask again | "Get new recommendations" (admin or analyst) runs the flow up to this step as a dry run: `POST /api/insights/recommendations`; `GET` reads them |
 | House rules | The `house_rules` setting in `usecase/insights.yaml` tells the agent how the work is done (INR, no approval step) |
 | When it shows | Only while the card is on the canvas and connected, and only advice from the run the report shows or a newer "Get new recommendations". Take the card off and the section goes; put it back and it fills after the next run |
-| What leads into it | "Compute approved KPIs" (its typed inputs) and the steps whose tables it should read, such as "Estimate promotion ROI": connect both. "Get new recommendations" runs what leads into the card, and the steps on the canvas that make this Subject Area's own figures (`lineage.feed`) |
+| What leads into it | "Compute approved KPIs" (its typed inputs) and the steps whose tables it should read, such as "Estimate promotion ROI": connect both. None of them is required: on a small canvas without "Build the semantic layer" the block lists the run's tables itself. "Get new recommendations" runs what leads into the card, and the steps on the canvas that make this Subject Area's own figures (`lineage.feed`) |
 | Kept per | Use case, dataset and the canvas's own Subject Area: two canvases never show each other's |
 | Older canvases | A saved canvas that has the Approved KPIs card gets the new card once; taken off, it stays off |
 | Effect | None on a finding, an amount or a filing |

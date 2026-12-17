@@ -69,8 +69,8 @@ def _steps(
 
 
 def built_by(config: Config) -> dict[str, str]:
-    """KPI table -> the step that builds it."""
-    return _steps(config)[2]
+    """KPI table -> the step that builds it; the agreements' terms in force count as one."""
+    return {**_steps(config)[2], insights.AGREEMENTS: REPORT_STEP["agreements"]}
 
 
 def feed(

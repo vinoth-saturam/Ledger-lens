@@ -1163,6 +1163,47 @@ def test_a_subject_areas_starter_flow_runs_but_cannot_go_live(
     assert ran == {n["id"] for n in graph["nodes"] if n["type"] != "trigger"}
 
 
+def test_the_recommendations_card_works_on_a_subject_areas_small_canvas(
+    world: dict[str, Any],
+) -> None:
+    """Promotion agreements draws no semantic layer and no KPI card. The advice needs neither: it
+    reads the terms the run worked out, also when asked for again or not wired straight from them."""
+    admin, config = world["admin"], world["app"].state.config
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    graph = starter_graph(catalog, "promotion-agreements")
+    card = next(n for n in catalog["graph"]["nodes"] if n["id"] == "recommend")
+
+    def wired(source: str) -> dict[str, Any]:
+        edge = {"id": "adv", "from": source, "to": "recommend", "port": "out"}
+        return {"nodes": [*graph["nodes"], card], "edges": [*graph["edges"], edge]}
+
+    spec = {
+        **_finance_spec(wired("agreements"), 111),
+        "area": "key-account-management", "subjects": ["promotion-agreements"],
+    }  # fmt: skip
+    assert studio.graph_problems(config, spec["graph"], full=False) == []
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ident = activity(admin)["spec"]["id"]
+    ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    with world["app"].state.sessions() as db:
+        run = db.scalars(
+            select(Run).where(Run.use_case_id == ident).order_by(Run.id.desc())
+        ).first()
+        assert run is not None and run.status == "ok", run and run.log[-800:]
+    url = f"/api/insights/recommendations?useCase={ident}"
+    (mine,) = ok(admin.get(url))["areas"]
+    assert mine["areaKey"] == "key-account-management/promotion-agreements"
+    assert "agreements with" in mine["reading"]
+    data = [i for i in mine["items"] if i["kind"] == "data"]
+    assert data and {f["table"] for i in data for f in i["evidence"]} == {"agreements"}
+    asked = ok(admin.post(url), 202)["runId"]
+    with world["app"].state.sessions() as db:
+        assert db.get(Run, asked).status == "ok"
+    fed = lineage.feed(config, wired("load"), "recommend", {"agreements"})
+    into = {e["from"] for e in fed["edges"] if e["to"] == "recommend"}
+    assert into == {"load", "agreements"}
+
+
 def test_pipeline_steps_follow_each_other_on_success_only() -> None:
     nodes = [
         {"id": "t", "type": "trigger"},

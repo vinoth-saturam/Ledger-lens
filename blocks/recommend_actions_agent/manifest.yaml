@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../contract/manifest.schema.json
 name: recommend_actions_agent
-version: 1.1.0
+version: 1.2.0
 description: Recommends what to improve in each business and subject area to get a better return, with the reason and what it is worth. Two kinds - data recommendations, each citing the figures of this run it rests on, and general good practice that does not depend on the data and is labelled so. Code collects the figures first, the totals of the area and then the rows behind them; a capped agent reads them with the area's problem and may look up more with a read-only query. Code then checks every recommendation - the cited figures exist, every number and id in the text is in them, a general one holds no figures, and none asks to change a finding, an amount or a limit - sends a failed answer back to be corrected, and drops what still fails. Without a model, the rules' suggestions from the same figures are the result. Advice only; it changes nothing.
 use_when:
   - A report shows figures and its reader needs to know what to do about them.
@@ -13,10 +13,13 @@ not_for:
 inputs:
   - name: semantic
     type: SemanticModel
-    description: The checked vocabulary of the clean and KPI tables (build_semantic_layer). Says which tables exist and what they mean.
+    description: The checked vocabulary of the clean and KPI tables (build_semantic_layer). Optional; says which tables exist and what they mean. Without it the block lists the run's clean and KPI tables itself.
   - name: kpis
     type: list[ComputedKpi]
     description: The approved KPIs this run computed (compute_approved_kpis). Optional; single-value KPIs of the area become facts.
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: The terms in force of each agreement (consolidate_amendments). Optional; their fees, dates, thresholds and amendments become facts for an area that lists `agreements` among its tables, or lists no tables.
 outputs:
   - name: areas
     type: list[AreaRecommendations]
@@ -77,7 +80,7 @@ settings:
     description: A recommendation with one of these phrases is dropped, because advice may not change what the rules or the limits decide.
   areas:
     default: []
-    description: The business and subject areas to advise, each as a JSON text (key, business_area, subject_area, description, problem, tables, linked, user). `tables` are the area's own, `linked` those of other steps that give context. The app fills this in from its list of areas.
+    description: The business and subject areas to advise, each as a JSON text (key, business_area, subject_area, description, problem, tables, linked, user). `tables` are the area's own, `linked` those of other steps that give context; the name `agreements` in either stands for the agreements input. The app fills this in from its list of areas.
   previous:
     default: ""
     description: The earlier recommendations with their fingerprints, as JSON text. When an area's figures did not change, its recommendations are kept and the model is not called. The app fills this in.

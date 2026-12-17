@@ -37,4 +37,5 @@ steps:
         them: win back fees that were not earned, spend less on promotions that do not pay, repeat the
         ones that do, and get stores to run what is paid for. Return on fees is an estimate made from
         sales revenue, not profit.
-    inputs: {semantic: $semantic.semantic, kpis: $approved.computed}
+    # A canvas may leave any of these steps out: the block then works without that input
+    inputs: {semantic: $semantic.semantic, kpis: $approved.computed, agreements: $agreements.agreements}

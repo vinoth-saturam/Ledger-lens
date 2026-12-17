@@ -137,7 +137,7 @@ Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras 
 | 28 | `compute_approved_kpis` | app only: computes only the KPIs a person approved | executor | `sqlguard.py` | Y10 | APP |
 | 29 | `check_condition` | flow helper: yes or no on a number or a list, so a flow can branch | branch | none | Y11 | APP |
 | 30 | `notify_email` | flow helper: writes an .eml to the outbox, never sends | executor | none | Y12 | APP |
-| 31 | `recommend_actions_agent` | app only: what to do next in each Subject Area, citing the run's figures, plus labelled general good practice | agent | `prompt.md`, `facts.py`, `sqlguard.py` | added after hand-in | APP |
+| 31 | `recommend_actions_agent` | app only: what to do next in each Subject Area, citing the run's figures, plus labelled general good practice | agent | `prompt.md`, `facts.py`, `terms.py`, `sqlguard.py` | added after hand-in | APP |
 
 `prompt.md` follows ROIzor's 8-section skill shape (header, identity, inputs, phases, rules, output, worked example, refusal and uncertainty).
 
