@@ -31,7 +31,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from contract.store import Store, StoreError
-from service import audit, canvas_flow, catalog, insights, notify, readiness
+from service import audit, canvas_flow, catalog, insights, lineage, notify, readiness
 from service import studio_state as studio
 from service.cases import add_event, outbox_dir
 from service.config import ROOT, Config
@@ -51,7 +51,7 @@ from service.models import (
     UseCase,
     utcnow,
 )
-from service.studio import OPTIONAL_STEPS
+from service.studio import OPTIONAL_STEPS, RECOMMEND
 from service.warehouse import Warehouse
 from usecase.model_guard import redact
 from usecase.run import RunResult, run_tokens, run_usecase
@@ -225,6 +225,17 @@ class Runner:
                 # The recovery forecast and the promotion ROI are Subject Areas of their own: a canvas
                 # without them still runs the whole pipeline, with its findings
                 required = every - set(OPTIONAL_STEPS)
+                if use_case is not None and run.until_step == RECOMMEND:
+                    # Asked for on its own, the advice still needs the figures its report shows
+                    mine = insights.advice_areas(
+                        db, insights.canvas_scope(use_case.spec)
+                    )
+                    canvas = lineage.feed(
+                        self.config,
+                        canvas,
+                        RECOMMEND,
+                        {t for a in mine for t in a["tables"]},
+                    )
                 spec["steps"] = canvas_flow.flow_steps(
                     spec["steps"], canvas, run.until_step or None
                 )
@@ -261,14 +272,25 @@ class Runner:
             run.settings_used = overrides
             # What the app fills in for the insight steps: areas, saved model draft, decisions
             scope = insights.canvas_scope(use_case.spec if use_case else None)
+            drawn_in = {
+                d["step"]
+                for x in spec["steps"]
+                if canvas and x["id"] == RECOMMEND
+                for d in x.get("after", [])
+            }
             filled = insights.run_settings(
                 db,
                 dataset,
                 # A person asked again, for the step the run goes up to
-                force_agent=force_agent and run.until_step != "recommend",
-                force_recommend=force_agent and run.until_step == "recommend",
+                force_agent=force_agent and run.until_step != RECOMMEND,
+                force_recommend=force_agent and run.until_step == RECOMMEND,
                 scope=scope,
                 use_case_id=run.use_case_id,
+                linked={
+                    t
+                    for t, by in lineage.built_by(self.config).items()
+                    if by in drawn_in
+                },
             )
             step_now = {x["id"] for x in spec["steps"]}
             overrides = {

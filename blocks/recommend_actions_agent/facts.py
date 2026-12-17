@@ -14,6 +14,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
 Priority = Literal["high", "medium", "low"]
+# What a recommendation does for the return the business gets on its promotion money
+Goal = Literal[
+    "recover_money", "earn_more", "cut_spend", "fix_execution", "strengthen_proof"
+]
 
 MONEY = re.compile(
     r"(amount|revenue|fee|value|price|margin|worth|cost|range_low|range_high)", re.I
@@ -32,6 +36,131 @@ class Question:
     action: str = ""  # "" = a fact for context, with no suggestion of its own
     why: str = ""
     priority: Priority = "medium"
+    goal: Goal = "recover_money"
+    impact: str = ""  # what acting on it does for the business
+
+
+@dataclass(frozen=True)
+class Total:
+    """The headline figures of one table, worked out the way its report does, and one sentence
+    that reads them."""
+
+    table: str
+    title: str
+    sql: str
+    says: str
+
+
+# Return on fees, as the Promotion ROI report works it out: only agreements with enough data count
+ROI = "100.0 * (sum(incremental_margin) - sum(fee_paid)) / nullif(sum(fee_paid), 0) AS roi_pct"
+MEASURED = "FROM kpi.promo_roi WHERE recommendation <> 'not_enough_data'"
+
+TOTALS: tuple[Total, ...] = (
+    Total(
+        "kpi.promo_roi",
+        "All promotions measured",
+        f"SELECT count(*) AS agreements, sum(fee_paid) AS fee_paid, {ROI}, "
+        "sum(incremental_revenue) AS incremental_revenue, "
+        f"sum(missed_revenue) AS missed_revenue {MEASURED} HAVING count(*) > 0",
+        "Promotion fees of {fee_paid} returned {roi_pct}, and poor store execution missed "
+        "{missed_revenue} of sales.",
+    ),
+    Total(
+        "kpi.promo_roi",
+        "Promotions that cost more than they returned",
+        "SELECT count(*) AS agreements, sum(fee_paid) AS fee_paid, "
+        "sum(fee_paid - incremental_margin) AS fee_not_earned_back "
+        f"{MEASURED} AND incremental_margin < fee_paid HAVING count(*) > 0",
+        "{agreements} promotions did not earn back their fee; {fee_not_earned_back} was lost "
+        "on them.",
+    ),
+    Total(
+        "kpi.recovery_scores",
+        "All open disputes",
+        "SELECT count(*) AS disputes, sum(amount) AS amount, "
+        "sum(expected_amount) AS expected_amount FROM kpi.recovery_scores HAVING count(*) > 0",
+        "{disputes} open disputes are worth {amount}, with {expected_amount} expected back.",
+    ),
+    Total(
+        "kpi.recovery_forecast",
+        "All held cases",
+        "SELECT count(*) AS cases, sum(amount_deducted) AS amount_deducted, "
+        "sum(expected_amount) AS expected_amount, sum(range_high) AS highest_possible_amount "
+        "FROM kpi.recovery_forecast HAVING count(*) > 0",
+        "{cases} held cases took {amount_deducted}; {expected_amount} of it is expected back.",
+    ),
+    Total(
+        "kpi.dispute_ledger",
+        "Filed automatically",
+        "SELECT count(*) AS disputes, sum(amount) AS disputable_amount "
+        "FROM kpi.dispute_ledger WHERE status = 'filed' HAVING count(*) > 0",
+        "{disputes} disputes worth {disputable_amount} are within the filing limit.",
+    ),
+    Total(
+        "kpi.dispute_ledger",
+        "Waiting in the analyst queue",
+        "SELECT count(*) AS cases, sum(amount) AS disputable_amount "
+        "FROM kpi.dispute_ledger WHERE status = 'queued' HAVING count(*) > 0",
+        "{cases} cases wait for the analyst, with {disputable_amount} already found disputable.",
+    ),
+    Total(
+        "kpi.deduction_anomalies",
+        "All unusual retailer months",
+        "SELECT count(*) AS retailer_months, sum(amount_at_stake) AS amount_at_stake "
+        "FROM kpi.deduction_anomalies HAVING count(*) > 0",
+        "{retailer_months} unusual retailer months put {amount_at_stake} at stake.",
+    ),
+    Total(
+        "kpi.store_visit_plan",
+        "All agreements with too few visits",
+        "SELECT count(*) AS agreements, sum(visits_needed) AS visits_needed, "
+        "sum(held_amount) AS held_amount, sum(fee_exposed_per_month) AS fee_exposed_per_month "
+        "FROM kpi.store_visit_plan HAVING count(*) > 0",
+        "{agreements} agreements have too few visits, so {fee_exposed_per_month} of fee a month "
+        "cannot be checked.",
+    ),
+    Total(
+        "kpi.agreement_month_compliance",
+        "All agreement months",
+        "SELECT count(*) AS agreement_months, sum(CASE WHEN enough_visits AND "
+        "compliance_rate * 100 < threshold_pct THEN 1 ELSE 0 END) AS below_threshold, "
+        "sum(CASE WHEN enough_visits THEN 0 ELSE 1 END) AS not_enough_visits, "
+        "100.0 * sum(stores_complying) / nullif(sum(stores_visited), 0) AS store_compliance_pct "
+        "FROM kpi.agreement_month_compliance HAVING count(*) > 0",
+        "Stores ran the promotion as agreed in {store_compliance_pct} of store checks; "
+        "{below_threshold} of {agreement_months} agreement months fell below the threshold.",
+    ),
+    Total(
+        "kpi.promo_reorder",
+        "The whole reorder plan, an upper bound because promotions can overlap",
+        "SELECT count(DISTINCT agreement_id) AS promotions, sum(reorder_units) AS units, "
+        "sum(value) AS value FROM kpi.promo_reorder HAVING count(*) > 0",
+        "{promotions} promotions need a reorder of up to {units} units, worth up to {value}.",
+    ),
+    Total(
+        "clean.deductions",
+        "All deductions",
+        "SELECT count(*) AS deductions, count(DISTINCT retailer_id) AS retailers, "
+        "sum(amount) AS amount FROM clean.deductions HAVING count(*) > 0",
+        "{retailers} retailers deducted {amount} over {deductions} deductions.",
+    ),
+    Total(
+        "clean.sales_weekly",
+        "All sales",
+        "SELECT sum(units) AS units, sum(units * price) AS revenue "
+        "FROM clean.sales_weekly HAVING count(*) > 0",
+        "{units} units were sold for {revenue}.",
+    ),
+    Total(
+        "clean.visits",
+        "All store visits",
+        "SELECT count(*) AS visits, count(DISTINCT store_id) AS stores, "
+        "avg(CASE WHEN out_of_stock THEN 100.0 ELSE 0 END) AS out_of_stock_pct "
+        "FROM clean.visits HAVING count(*) > 0",
+        "{visits} visits to {stores} stores found the product out of stock on "
+        "{out_of_stock_pct} of them.",
+    ),
+)
 
 
 QUESTIONS: tuple[Question, ...] = (
@@ -44,6 +173,8 @@ QUESTIONS: tuple[Question, ...] = (
         "Work the open disputes with retailer {retailer_id} first.",
         "Its {disputes} open disputes have the highest expected recovery: {expected_amount}.",
         "high",
+        goal="recover_money",
+        impact="Money won back here goes straight to margin: {expected_amount} is expected.",
     ),
     Question(
         "kpi.recovery_forecast",
@@ -53,6 +184,8 @@ QUESTIONS: tuple[Question, ...] = (
         "Clear the cases held because of {held_because} first.",
         "They are {cases} cases with {expected_amount} of expected recovery.",
         "high",
+        goal="recover_money",
+        impact="Deciding them can bring back about {expected_amount}.",
     ),
     Question(
         "kpi.recovery_forecast",
@@ -62,6 +195,8 @@ QUESTIONS: tuple[Question, ...] = (
         "Review case {deduction_id} of retailer {retailer_id} next.",
         "It has the highest expected recovery of the held cases: {expected_amount}.",
         "high",
+        goal="recover_money",
+        impact="It can bring back about {expected_amount}.",
     ),
     Question(
         "kpi.dispute_ledger",
@@ -70,6 +205,30 @@ QUESTIONS: tuple[Question, ...] = (
         "sum(amount) AS amount FROM kpi.dispute_ledger GROUP BY 1, 2 ORDER BY 4 DESC, 1, 2",
         "Follow up the {status} deductions for {reason} first.",
         "They hold the largest amount in the ledger: {amount} over {deductions} deductions.",
+        goal="recover_money",
+        impact="It is the largest block of promotion money to win back: {amount}.",
+    ),
+    Question(
+        "kpi.promo_roi",
+        "Return on fees by mechanic, lowest first",
+        f"SELECT mechanic, count(*) AS agreements, sum(fee_paid) AS fee_paid, {ROI} "
+        f"{MEASURED} GROUP BY 1 ORDER BY 4, 1",
+    ),
+    Question(
+        "kpi.promo_roi",
+        "Return on fees by retailer, lowest first",
+        f"SELECT retailer_id, count(*) AS agreements, sum(fee_paid) AS fee_paid, {ROI} "
+        f"{MEASURED} GROUP BY 1 ORDER BY 4, 1",
+    ),
+    Question(
+        "clean.sales_weekly",
+        "Products with the highest sales",
+        "SELECT product_id, sum(units) AS units, sum(units * price) AS revenue "
+        "FROM clean.sales_weekly GROUP BY 1 ORDER BY 3 DESC, 1",
+        "Protect the supply of product {product_id} during promotions.",
+        "It sells the most: {revenue} over {units} units.",
+        goal="earn_more",
+        impact="It carries the most revenue, so an empty shelf costs the most here.",
     ),
     Question(
         "kpi.promo_roi",
@@ -79,6 +238,8 @@ QUESTIONS: tuple[Question, ...] = (
         "ORDER BY incremental_margin DESC, 1",
         "Discuss extending promotion {agreement_id} with retailer {retailer_id}.",
         "It returned {roi_pct} on {fee_paid} of fees, with {confidence} confidence.",
+        goal="earn_more",
+        impact="The same fee would go to a promotion that already brought {incremental_margin} more.",
     ),
     Question(
         "kpi.promo_roi",
@@ -88,6 +249,8 @@ QUESTIONS: tuple[Question, ...] = (
         "Renegotiate promotion {agreement_id} with retailer {retailer_id}.",
         "It returned {roi_pct} on {fee_paid} of fees, with {confidence} confidence.",
         "high",
+        goal="cut_spend",
+        impact="A lower fee, or none, stops spending {fee_paid} on a promotion that did not pay.",
     ),
     Question(
         "kpi.promo_roi",
@@ -97,6 +260,8 @@ QUESTIONS: tuple[Question, ...] = (
         "Fix the store execution of promotion {agreement_id} with retailer {retailer_id}.",
         "Compliance is {compliance_pct} and the missed revenue is {missed_revenue}.",
         "high",
+        goal="fix_execution",
+        impact="Running it as agreed could win back up to {missed_revenue} of sales for the same fee.",
     ),
     Question(
         "kpi.deduction_anomalies",
@@ -106,6 +271,8 @@ QUESTIONS: tuple[Question, ...] = (
         "Raise the {month} deductions with retailer {retailer_id}.",
         "That month is unusual against its own history, with {amount_at_stake} at stake.",
         "high",
+        goal="recover_money",
+        impact="Up to {amount_at_stake} can be questioned with the retailer.",
     ),
     Question(
         "kpi.store_visit_plan",
@@ -115,6 +282,8 @@ QUESTIONS: tuple[Question, ...] = (
         "ORDER BY fee_exposed_per_month DESC, 1",
         "Plan {visits_needed} more store visits a month for agreement {agreement_id}.",
         "{fee_exposed_per_month} of monthly fee cannot be checked while visits are too few.",
+        goal="strengthen_proof",
+        impact="Enough visits make {fee_exposed_per_month} of fee a month possible to check.",
     ),
     Question(
         "kpi.agreement_month_compliance",
@@ -127,6 +296,8 @@ QUESTIONS: tuple[Question, ...] = (
         "Agree a store execution plan for agreement {agreement_id}.",
         "It was below its threshold in {months_below} of {months_checked} checked months.",
         "high",
+        goal="fix_execution",
+        impact="Better execution earns more sales from the fee that is already paid.",
     ),
     Question(
         "kpi.store_month_compliance",
@@ -137,6 +308,8 @@ QUESTIONS: tuple[Question, ...] = (
         "HAVING sum(CASE WHEN complies THEN 0 ELSE 1 END) > 0 ORDER BY 3 DESC, 1",
         "Visit store {store_id} and fix the promotion setup there.",
         "It did not comply in {months_missed} of {months_checked} store months.",
+        goal="fix_execution",
+        impact="A store that runs the promotion as agreed earns sales on the same fee.",
     ),
     Question(
         "kpi.promo_reorder",
@@ -145,6 +318,8 @@ QUESTIONS: tuple[Question, ...] = (
         "FROM kpi.promo_reorder ORDER BY urgent DESC, value DESC, 1, 2",
         "Plan the reorder of {product_id} for promotion {agreement_id}.",
         "The plan is {reorder_units} units worth {value}; check the stock on hand first.",
+        goal="earn_more",
+        impact="Stock on the shelf keeps {value} of planned sales possible.",
     ),
     Question(
         "kpi.promo_sales_lift",
@@ -155,6 +330,8 @@ QUESTIONS: tuple[Question, ...] = (
         "Use promotion {agreement_id} as an example for the next one.",
         "It has the highest average weekly lift: {lift_pct} over {weeks} weeks.",
         "low",
+        goal="earn_more",
+        impact="Repeating what worked raises the sales earned per rupee of fee.",
     ),
     Question(
         "clean.deductions",
@@ -163,6 +340,8 @@ QUESTIONS: tuple[Question, ...] = (
         "FROM clean.deductions GROUP BY 1 ORDER BY 3 DESC, 1",
         "Start the next deduction review with retailer {retailer_id}.",
         "It deducted the most: {amount} over {deductions} deductions.",
+        goal="recover_money",
+        impact="The largest deductions are where an unearned one costs the most.",
     ),
     Question(
         "clean.visits",
@@ -172,6 +351,8 @@ QUESTIONS: tuple[Question, ...] = (
         "FROM clean.visits GROUP BY 1 ORDER BY 3 DESC, 1",
         "Check supply for the promoted products against the {month} visits.",
         "It is the month with the highest out-of-stock rate: {out_of_stock_pct} of {visits} visits.",
+        goal="fix_execution",
+        impact="A promotion earns nothing while its product is off the shelf.",
     ),
     Question(
         "clean.stores",

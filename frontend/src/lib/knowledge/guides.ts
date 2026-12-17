@@ -99,7 +99,7 @@ export const GUIDES: Doc[] = [
     text: "Report shows what the latest run produced for the Subject Area picked on the canvas. Each Subject Area has its own report; they are never merged.",
     points: [
       "Approved KPIs: every KPI a person approved for this Subject Area, with its latest value.",
-      "AI recommendations: what to do next because of the run's figures, each with the figures it rests on, and general good practice under its own title. Advice only.",
+      "AI recommendations: what the report's totals mean, then what to improve for a better return: what to do, why, what it does for the business, and the figures it rests on. General good practice has its own title. Advice only.",
       "Client reports: tables with the figures behind each number; open a row to see its evidence. Every table exports to CSV.",
       "ShelfGuard Report is the statement's own use case: Results (every deduction, as in Runs, Results) and Validation (checks on the run, and the pass test from research/scorecard.md). It has no Overview.",
       "Promotion deductions has the Overview: its approved KPIs and AI recommendations first, then figures by week, month or quarter and the held cases to decide.",

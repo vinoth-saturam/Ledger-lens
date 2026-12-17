@@ -35,12 +35,15 @@ export type Advice = {
   kind: "data" | "general";
   action: string;
   why: string;
+  /** What acting on it does for the business; empty for general good practice */
+  impact?: string;
+  goal?: "recover_money" | "earn_more" | "cut_spend" | "fix_execution" | "strengthen_proof" | null;
   priority: "high" | "medium" | "low";
   origin: "agent" | "rules";
   /** The figures of the run it rests on; empty for general good practice */
   evidence: { id: string; table: string; text: string }[];
 };
-export type AreaAdvice = { areaKey: string; source: "agent" | "rules"; runId: number | null; writtenAt: string; note: string; items: Advice[] };
+export type AreaAdvice = { areaKey: string; source: "agent" | "rules"; runId: number | null; writtenAt: string; note: string; /** The report's totals in one or two sentences */ reading?: string; items: Advice[] };
 
 export type KpiDetail = Kpi & {
   lineage: { table: string; layer: string; meaning: string; rows: number }[];

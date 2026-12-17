@@ -1,14 +1,14 @@
 # yaml-language-server: $schema=../../contract/manifest.schema.json
 name: recommend_actions_agent
-version: 1.0.0
-description: Recommends what to do next in each business and subject area, with the reason. Two kinds - data recommendations, each citing the figures of this run it rests on, and general good practice that does not depend on the data and is labelled so. Code collects the figures first; a capped agent reads them with the area's problem and may look up more with a read-only query. Code then checks every recommendation - the cited figures exist, every number and id in the text is in them, a general one holds no figures, and none asks to change a finding, an amount or a limit - sends a failed answer back to be corrected, and drops what still fails. Without a model, the rules' suggestions from the same figures are the result. Advice only; it changes nothing.
+version: 1.1.0
+description: Recommends what to improve in each business and subject area to get a better return, with the reason and what it is worth. Two kinds - data recommendations, each citing the figures of this run it rests on, and general good practice that does not depend on the data and is labelled so. Code collects the figures first, the totals of the area and then the rows behind them; a capped agent reads them with the area's problem and may look up more with a read-only query. Code then checks every recommendation - the cited figures exist, every number and id in the text is in them, a general one holds no figures, and none asks to change a finding, an amount or a limit - sends a failed answer back to be corrected, and drops what still fails. Without a model, the rules' suggestions from the same figures are the result. Advice only; it changes nothing.
 use_when:
   - A report shows figures and its reader needs to know what to do about them.
   - Several results of a run (forecasts, returns, visit plans) should be read together, by area.
   - Advice must be traceable to the figures behind it.
 not_for:
   - Deciding or changing a finding, an amount, a limit or a filing.
-  - Computing a business figure; it quotes figures other steps computed.
+  - Deciding a business figure; it quotes or adds up figures other steps computed.
   - Acting on a recommendation; a person decides.
 inputs:
   - name: semantic
@@ -20,7 +20,7 @@ inputs:
 outputs:
   - name: areas
     type: list[AreaRecommendations]
-    description: For each area its recommendations (kind, action, why, priority, the facts cited, agent or rules), where they came from and a fingerprint of the figures.
+    description: For each area a short reading of its figures and its recommendations (kind, action, why, impact on the business, the goal it serves, priority, the facts cited, agent or rules), where they came from and a fingerprint of the figures.
   - name: agent_areas
     type: int
     description: Areas the agent was asked about in this run.
@@ -65,7 +65,7 @@ settings:
     description: The longest an action may be, in characters. It is read as a heading.
   max_chars:
     default: 400
-    description: The longest a reason may be, in characters.
+    description: The longest a reason, an impact or a reading may be, in characters.
   house_rules:
     default: ""
     description: How the work is done here, in plain words (who decides what, the currency, what the system already does), so that advice fits the process. The use case fills this in.
@@ -77,7 +77,7 @@ settings:
     description: A recommendation with one of these phrases is dropped, because advice may not change what the rules or the limits decide.
   areas:
     default: []
-    description: The business and subject areas to advise, each as a JSON text (key, business_area, subject_area, description, problem, tables, user). The app fills this in from its list of areas.
+    description: The business and subject areas to advise, each as a JSON text (key, business_area, subject_area, description, problem, tables, linked, user). `tables` are the area's own, `linked` those of other steps that give context. The app fills this in from its list of areas.
   previous:
     default: ""
     description: The earlier recommendations with their fingerprints, as JSON text. When an area's figures did not change, its recommendations are kept and the model is not called. The app fills this in.

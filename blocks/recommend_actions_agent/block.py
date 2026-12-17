@@ -1,9 +1,11 @@
 """recommend_actions_agent: what to do next in each business and subject area, with the reason.
 
-Code first collects facts: figures the run already computed, each with an id. An agent reads
-them with the area's problem, may look up more with a read-only query, and answers with two
-kinds of recommendation. A `data` one cites the facts it rests on; a `general` one is good
-practice that does not depend on the data and is labelled so. Code then checks every one: the
+Code first collects facts: the totals the area's report shows, then the rows behind them, each
+with an id. An agent reads them with the area's problem, may look up more with a read-only
+query, and answers with a short reading of the figures and two kinds of recommendation. A
+`data` one cites the facts it rests on and says what acting on it does for the return on
+promotion money; a `general` one is good practice that does not depend on the data and is
+labelled so. Code then checks every one: the
 cited facts exist, every number and id in the text is in those facts, a general one holds no
 figures, and none asks to change a finding, an amount or a limit. An answer that fails is sent
 back to be corrected, and what still fails is dropped. With no model, the rules' suggestions
@@ -26,6 +28,8 @@ from contract.block import Block, BlockContext, BlockResult
 from .facts import (
     GENERAL,
     QUESTIONS,
+    TOTALS,
+    Goal,
     Priority,
     fact_text,
     idents_in,
@@ -37,6 +41,10 @@ from .sqlguard import check_sql
 
 Kind = Literal["data", "general"]
 Origin = Literal["agent", "rules"]
+READING_TOTALS = 2  # how many totals the rules put into words
+METHOD = (
+    2  # raise it when the advice itself changes, so that kept advice is written again
+)
 
 
 class Column(BaseModel):
@@ -111,6 +119,7 @@ class AreaScope(BaseModel):
     description: str = ""
     problem: str = ""
     tables: list[str] = Field(default_factory=list)
+    linked: list[str] = Field(default_factory=list)  # context: other steps' tables
     user: str = ""
 
 
@@ -124,6 +133,8 @@ class Recommendation(BaseModel):
     kind: Kind
     action: str
     why: str = ""
+    impact: str = ""
+    goal: Goal | None = None
     priority: Priority = "medium"
     origin: Origin = "rules"
     evidence: list[Fact] = Field(default_factory=list)
@@ -136,6 +147,7 @@ class AreaRecommendations(BaseModel):
     source: Origin = "rules"
     fingerprint: str = ""
     reused: bool = False
+    reading: str = ""
     items: list[Recommendation] = Field(default_factory=list)
     note: str = ""
 
@@ -190,6 +202,8 @@ class RecommendActionsAgentSettings(BaseModel):
 class DataAdvice(BaseModel):
     action: str
     why: str
+    impact: str
+    goal: Goal
     priority: Priority = "medium"
     facts: list[str]
 
@@ -200,7 +214,13 @@ class GeneralAdvice(BaseModel):
     priority: Priority = "low"
 
 
+class Reading(BaseModel):
+    text: str = ""
+    facts: list[str] = Field(default_factory=list)
+
+
 class Advice(BaseModel):
+    reading: Reading = Field(default_factory=Reading)
     data: list[DataAdvice] = Field(default_factory=list)
     general: list[GeneralAdvice] = Field(default_factory=list)
 
@@ -252,7 +272,9 @@ def tidy(row: dict[str, Any], withheld: set[str]) -> dict[str, Any]:
 
 def area_tables(area: AreaScope, semantic: SemanticModel) -> list[str]:
     have = [e.table for e in semantic.entities]
-    return [t for t in area.tables if t in have] if area.tables else have
+    if not area.tables:
+        return have
+    return [t for t in dict.fromkeys([*area.tables, *area.linked]) if t in have]
 
 
 def collect(
@@ -261,12 +283,26 @@ def collect(
     semantic: SemanticModel,
     kpis: list[ComputedKpi],
     s: RecommendActionsAgentSettings,
-) -> tuple[Facts, list[Recommendation]]:
-    """The area's facts, and the rules' suggestions drawn from them."""
-    facts, advice = Facts(), []
+) -> tuple[Facts, list[Recommendation], str]:
+    """The area's facts (its report's totals first), the rules' suggestions drawn from them, and
+    the totals read in words."""
+    facts, advice, said = Facts(), [], []
     tables = area_tables(area, semantic)
     withheld = {c.lower() for c in s.withheld_columns}
     asked: set[str] = set()
+    linked = set(area.linked) - set(area.tables) if area.tables else set()
+    for t in sorted(TOTALS, key=lambda t: t.table in linked):  # the area's own first
+        if t.table not in tables:
+            continue
+        try:
+            rows = ctx.store.query(t.sql)
+        except Exception as exc:  # another data layout: the total is left out
+            ctx.note(f"{t.title}: not read ({type(exc).__name__})")
+            continue
+        whose = "Connected step total" if t.table in linked else "Report total"
+        for row in rows:
+            facts.add(t.table, fact_text(f"{whose}, {t.title.lower()}", row))
+            said.append(t.says.format(**{k: shown(k, v) for k, v in row.items()}))
     for q in QUESTIONS:
         if q.table not in tables:
             continue
@@ -286,6 +322,8 @@ def collect(
                     kind="data",
                     action=q.action.format(**cells),
                     why=q.why.format(**cells),
+                    impact=q.impact.format(**cells),
+                    goal=q.goal,
                     priority=q.priority,
                     evidence=[fact],
                 )
@@ -317,8 +355,8 @@ def collect(
             unit = "" if k.unit.upper() == "INR" else f" {k.unit}".rstrip()
             facts.add(k.table, f"Approved KPI {k.name}: {text}{unit}")
     order = {"high": 0, "medium": 1, "low": 2}
-    advice.sort(key=lambda r: order[r.priority])
-    return facts, advice
+    advice.sort(key=lambda r: (r.evidence[0].table in linked, order[r.priority]))
+    return facts, advice, " ".join(said[:READING_TOTALS])
 
 
 def general_advice(tables: list[str], limit: int) -> list[Recommendation]:
@@ -334,6 +372,7 @@ def fingerprint(
 ) -> str:
     """Changes when the area, its figures or the settings change: then the agent is asked again."""
     said = [
+        METHOD,
         area.model_dump(),
         [f.text for f in facts.by_id.values()],
         [s.max_data, s.max_general, s.include_general, s.max_action_chars, s.max_chars],
@@ -350,10 +389,11 @@ def problems_of(
     cited: list[str] | None,
     facts: Facts,
     s: RecommendActionsAgentSettings,
+    impact: str = "",
 ) -> list[str]:
     """What is wrong with one recommendation, in words; empty when it may be shown.
     cited: the fact ids of a data one, None for a general one."""
-    text = f"{action} {why}"
+    text = f"{action} {why} {impact}"
     found = []
     if not action.strip():
         found.append("it has no action")
@@ -361,6 +401,10 @@ def problems_of(
         found.append(f"keep the action under {s.max_action_chars} characters")
     if len(why) > s.max_chars:
         found.append(f"keep the why under {s.max_chars} characters")
+    if len(impact) > s.max_chars:
+        found.append(f"keep the impact under {s.max_chars} characters")
+    if cited is not None and not impact.strip():
+        found.append("say in impact what it does for the business")
     low = " ".join(text.lower().split())
     found += [f"it may not say {p!r}" for p in s.blocked_phrases if p.lower() in low]
     if cited is None:
@@ -381,6 +425,15 @@ def problems_of(
     if strangers:
         found.append(f"these ids are not in the facts it cites: {', '.join(strangers)}")
     return found
+
+
+def reading_problems(
+    reading: Reading, facts: Facts, s: RecommendActionsAgentSettings
+) -> list[str]:
+    """The reading keeps to the same rules as a data recommendation. None given is allowed."""
+    if not reading.text.strip():
+        return []
+    return problems_of("Reading", reading.text, reading.facts, facts, s, "shown above")
 
 
 def agent_tools(
@@ -457,8 +510,8 @@ def ask_agent(
     facts: Facts,
     s: RecommendActionsAgentSettings,
 ) -> tuple[list[Recommendation], int, str] | None:
-    """The agent's recommendations that passed the checks, how many were dropped, and why it
-    stopped. None when it gave no answer."""
+    """The agent's recommendations that passed the checks, how many were dropped, and its reading
+    of the figures ("" when that failed). None when it gave no answer."""
     assert ctx.model is not None
     sent_back = 0
 
@@ -471,12 +524,13 @@ def ask_agent(
             wrong = [
                 f"data[{i}]: {p}"
                 for i, d in enumerate(self.data)
-                for p in problems_of(d.action, d.why, d.facts, facts, s)
+                for p in problems_of(d.action, d.why, d.facts, facts, s, d.impact)
             ] + [
                 f"general[{i}]: {p}"
                 for i, g in enumerate(self.general)
                 for p in problems_of(g.action, g.why, None, facts, s)
             ]
+            wrong += [f"reading: {p}" for p in reading_problems(self.reading, facts, s)]
             if wrong and sent_back < s.max_repairs:
                 sent_back += 1
                 raise ValueError("; ".join(wrong))
@@ -513,7 +567,7 @@ def ask_agent(
     kept: list[Recommendation] = []
     dropped = 0
     for d in run.answer.data:
-        wrong = problems_of(d.action, d.why, d.facts, facts, s)
+        wrong = problems_of(d.action, d.why, d.facts, facts, s, d.impact)
         if wrong:
             dropped += 1
             ctx.note(f"dropped one for {area.subject_area}: {'; '.join(wrong)[:200]}")
@@ -523,6 +577,8 @@ def ask_agent(
                 kind="data",
                 action=d.action.strip(),
                 why=d.why.strip(),
+                impact=d.impact.strip(),
+                goal=d.goal,
                 priority=d.priority,
                 origin="agent",
                 evidence=[facts.by_id[i] for i in dict.fromkeys(d.facts)],
@@ -545,7 +601,9 @@ def ask_agent(
                 origin="agent",
             )
         )
-    return kept + general[: s.max_general], dropped, run.stop_reason
+    reading = run.answer.reading
+    said = "" if reading_problems(reading, facts, s) else reading.text.strip()
+    return kept + general[: s.max_general], dropped, said
 
 
 class RecommendActionsAgent(
@@ -570,7 +628,7 @@ class RecommendActionsAgent(
         asked = reused = dropped = 0
         for area in areas:
             key = area.key or f"{area.business_area}/{area.subject_area}"
-            facts, advice = collect(ctx, area, semantic, inputs.kpis, s)
+            facts, advice, reading = collect(ctx, area, semantic, inputs.kpis, s)
             stamp = fingerprint(area, facts, s, semantic.schema_hash)
             kept = previous.get(key)
             # The same figures give the same advice: a run does not pay the model to repeat
@@ -591,8 +649,9 @@ class RecommendActionsAgent(
                 found = ask_agent(ctx, semantic, area, facts, s)
             items: list[Recommendation] = []
             if found is not None:
-                items, lost, _ = found
+                items, lost, said = found
                 dropped += lost
+                reading = said or reading
             source: Origin = "agent" if items else "rules"
             if not items:
                 items = advice[: s.max_data]
@@ -610,6 +669,7 @@ class RecommendActionsAgent(
                     subject_area=area.subject_area,
                     source=source,
                     fingerprint=stamp,
+                    reading=reading,
                     items=items,
                     note=note,
                 )

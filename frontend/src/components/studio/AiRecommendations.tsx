@@ -1,6 +1,6 @@
 /*
- * The AI recommendations of one Subject Area (the recommend_actions_agent block): what to do next because of this run's
- * figures, each with the figures it rests on, and apart from them general good practice. Advice only: nothing here
+ * The AI recommendations of one Subject Area (the recommend_actions_agent block): what its report says in a sentence or
+ * two, what to improve for a better return, each with its effect on the business and the figures it rests on, and apart from them general good practice. Advice only: nothing here
  * changes a finding, an amount or a filing. Read again whenever a run ends. Shown only while the block is on the canvas.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -19,6 +19,13 @@ import { Icon } from "./Icon";
 
 const tones = { high: "danger", medium: "warning", low: "neutral" } as const;
 const levels = { high: "High priority", medium: "Medium priority", low: "Low priority" } as const;
+const goals = {
+  recover_money: "Recover money",
+  earn_more: "Earn more from what works",
+  cut_spend: "Cut fees that do not pay",
+  fix_execution: "Fix store execution",
+  strengthen_proof: "Strengthen the proof",
+} as const;
 const say = (e: unknown) => (e instanceof Error ? e.message : "The request failed");
 
 function Item({ item }: { item: Advice }) {
@@ -31,6 +38,12 @@ function Item({ item }: { item: Advice }) {
             {item.kind === "data" && <Badge tone={tones[item.priority]}>{levels[item.priority]}</Badge>}
           </span>
           {item.why && <p className="muted small">{item.why}</p>}
+          {item.impact && (
+            <p className="advice__impact small">
+              <strong>{item.goal ? goals[item.goal] : "Business effect"}</strong>
+              <span>{item.impact}</span>
+            </p>
+          )}
           {item.evidence.length > 0 && (
             <details className="advice__facts small">
               <summary>{`Based on ${item.evidence.length} ${item.evidence.length === 1 ? "figure" : "figures"}`}</summary>
@@ -120,7 +133,8 @@ export function AiRecommendations({ areaKey, name }: { areaKey: string; name: st
         <p className="muted small">The latest run gave no recommendations. Check that the AI recommendations block is connected, then run the flow.</p>
       ) : (
         <>
-          <Group title="From your data" text="Each one shows the figures it rests on. Check them before you act." items={items.filter((i) => i.kind === "data")} />
+          {mine?.reading && <p className="advice__reading">{mine.reading}</p>}
+          <Group title="What to improve for a better return" text="From this report's figures and the blocks connected to the card. Open “Based on” to check them before you act." items={items.filter((i) => i.kind === "data")} />
           {mine?.note && <p className="muted small">{mine.note}</p>}
           <Group title="General good practice" text="Advice for this kind of work. It does not come from your data." items={items.filter((i) => i.kind === "general")} />
           <p className="muted small">{`Advice only: it changes no finding, amount or filing.${mine?.runId ? ` From run ${mine.runId}.` : ""}`}</p>

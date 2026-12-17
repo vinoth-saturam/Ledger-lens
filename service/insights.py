@@ -614,14 +614,26 @@ def saved_advice(
     )
 
 
-def advice_areas(db: Session, scope: Scope | None) -> list[dict[str, Any]]:
+def advice_areas(
+    db: Session, scope: Scope | None, linked: set[str] | None = None
+) -> list[dict[str, Any]]:
     """The Subject Area(s) the recommendations are written for: the canvas's own. The areas a person
-    made in the same Business Area have canvases, and recommendations, of their own."""
+    made in the same Business Area have canvases, and recommendations, of their own.
+    linked: KPI tables of the steps drawn into the recommendations card, read beside the area's own.
+    Only tables some Subject Area reports on count; a step's working tables do not."""
     found = area_scopes(db, scope, statement=True)
     if scope is None:
         return found
     own = {f"{scope[0]}/{subject}" for subject in scope[1]}
-    return [a for a in found if a["key"] in own] or found
+    mine = [a for a in found if a["key"] in own] or found
+    if linked:
+        reported = {
+            t for tables in db.scalars(select(SubjectArea.tables)) for t in tables
+        }
+        for area in mine:
+            if area["tables"]:  # none listed means the area reads every table already
+                area["linked"] = sorted((linked & reported) - set(area["tables"]))
+    return mine
 
 
 def advice_view(row: RecommendationRow) -> dict[str, Any]:
@@ -632,6 +644,7 @@ def advice_view(row: RecommendationRow) -> dict[str, Any]:
         "runId": row.run_id,
         "writtenAt": row.written_at.isoformat(),
         "note": row.content.get("note", ""),
+        "reading": row.content.get("reading", ""),
         "items": row.content.get("items", []),
     }
 
@@ -661,9 +674,11 @@ def run_settings(
     force_recommend: bool = False,
     scope: Scope | None = None,
     use_case_id: int | None = None,
+    linked: set[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Settings the insight steps get from the database for one run. force_agent asks for new KPI
-    suggestions, force_recommend for new recommendations, even when nothing changed."""
+    suggestions, force_recommend for new recommendations, even when nothing changed. linked: the
+    KPI tables of the steps drawn into the recommendations card."""
     kpis = list(
         db.scalars(
             select(KpiProposalRow).where(KpiProposalRow.dataset_id == dataset.id)
@@ -697,7 +712,7 @@ def run_settings(
             ]
         },
         "recommend": {
-            "areas": [json.dumps(a) for a in advice_areas(db, scope)],
+            "areas": [json.dumps(a) for a in advice_areas(db, scope, linked)],
             "previous": json.dumps(
                 [r.content for r in saved_advice(db, dataset.id, use_case_id)]
             ),

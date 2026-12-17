@@ -1655,5 +1655,7 @@ h1, h2, h3, h4 { margin: 0; }
 .advice__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .advice__head > :last-child:not(:first-child) { flex: none; }
 .advice__action { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.advice__reading { margin: 0; max-width: 90ch; line-height: 1.5; }
+.advice__impact { display: grid; gap: 2px; padding-top: 8px; border-top: 1px solid var(--page-line); line-height: 1.45; overflow-wrap: anywhere; }
 .advice__facts summary { cursor: pointer; }
 .advice__facts ul { display: grid; gap: 6px; margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }

@@ -29,6 +29,7 @@ from contract.model import FakeModel, ModelError  # noqa: E402
 from contract.store import Store  # noqa: E402
 from service import (
     canvas_flow,
+    lineage,
     notify,
     quality,
     reports,
@@ -2667,6 +2668,44 @@ def test_recommendations_show_only_with_the_card_and_its_run(
     assert shown(mine) == []  # back on the canvas, not run yet
     test_run(mine)
     assert len(shown(mine)) == 1
+
+
+def test_recommendations_read_the_report_and_the_steps_drawn_into_the_card(
+    world: dict[str, Any],
+) -> None:
+    """The advice reads its Subject Area's own tables, and those of the steps drawn into the card.
+    Asking again also runs a step that makes the area's figures but is not drawn into the card."""
+    admin, config = world["admin"], world["app"].state.config
+    full = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+
+    def wired(*sources: str) -> dict[str, Any]:
+        edges = [e for e in full["edges"] if e["to"] != "recommend"]
+        edges += [
+            {"id": f"w-{s}", "from": s, "to": "recommend", "port": "out"}
+            for s in sources
+        ]
+        return {"nodes": full["nodes"], "edges": edges}
+
+    roi = {"kpi.promo_roi"}
+    alone = lineage.feed(config, wired("approved"), "recommend", roi)
+    into = {e["from"] for e in alone["edges"] if e["to"] == "recommend"}
+    assert into == {"approved", "roi"}
+    joined = wired("approved", "roi")
+    assert lineage.feed(config, joined, "recommend", roi) == joined
+
+    def tables(graph: dict[str, Any], created: int) -> set[str]:
+        spec = _finance_spec(graph, created)
+        ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+        ident = activity(admin)["spec"]["id"]
+        ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+        areas = ok(admin.get(f"/api/insights/recommendations?useCase={ident}"))["areas"]
+        assert areas[0]["reading"]
+        data = [i for i in areas[0]["items"] if i["kind"] == "data"]
+        assert data and all(i["impact"] and i["goal"] for i in data)
+        return {f["table"] for i in data for f in i["evidence"]}
+
+    assert "kpi.promo_roi" not in tables(wired("approved"), 75)
+    assert "kpi.promo_roi" in tables(joined, 76)
 
 
 def _broken_copy(world: dict[str, Any], name: str) -> Path:

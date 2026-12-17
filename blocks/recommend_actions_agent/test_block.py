@@ -13,6 +13,7 @@ from .block import (
     RecommendActionsAgentInput,
     RecommendActionsAgentOutput,
 )
+from .facts import QUESTIONS
 
 AREA = {
     "key": "finance/deductions",
@@ -21,12 +22,14 @@ AREA = {
     "problem": "Recover deductions that were not earned.",
     "tables": ["clean.deductions"],
 }
-# The first fact the block collects is R01's total: 6 deductions, ₹66,000
+# F1 is the total of all deductions (10, ₹68,000), F2 is R01's: 6 deductions, ₹66,000
 GOOD = {
     "action": "Review the deductions of retailer R01 first.",
     "why": "It deducted ₹66,000 over 6 deductions.",
+    "impact": "It is where an unearned deduction costs the most.",
+    "goal": "recover_money",
     "priority": "high",
-    "facts": ["F1"],
+    "facts": ["F2"],
 }
 TIP = {"action": "Give every open case an owner.", "why": "Unowned cases wait."}
 
@@ -123,7 +126,7 @@ def test_the_agents_advice_keeps_the_figures_it_cites() -> None:
     area = only(out)
     assert (area.source, out.agent_areas, out.dropped) == ("agent", 1, 0)
     assert [i.kind for i in area.items] == ["data", "general"]
-    assert area.items[0].evidence[0].id == "F1"
+    assert area.items[0].evidence[0].id == "F2"
     assert area.items[0].priority == "high"
 
 
@@ -145,10 +148,12 @@ def test_what_still_fails_the_checks_is_dropped() -> None:
         {**GOOD, "action": "File automatically for retailer R01."},
         {**GOOD, "why": "x" * 500},
         {**GOOD, "action": "Review " + "x" * 200},
+        {**GOOD, "impact": "It wins back ₹99,999."},
+        {**GOOD, "impact": " "},
     ]
     tips = [{"action": "Cut fees by 15%.", "why": ""}, TIP]
     out = run(FakeModel([answer([*bad, GOOD], tips)]), max_repairs=0)
-    assert out.dropped == 8
+    assert out.dropped == 10
     assert [i.action for i in only(out).items] == [GOOD["action"], TIP["action"]]
 
 
@@ -157,7 +162,9 @@ def test_a_row_the_agent_looked_up_can_be_cited() -> None:
     looked = {
         "action": "Check the small deductions of retailer R02.",
         "why": "Its largest is ₹500.",
-        "facts": ["F3"],
+        "impact": "Small ones add up.",
+        "goal": "recover_money",
+        "facts": ["F4"],
     }
     out = run(
         FakeModel(
@@ -213,6 +220,8 @@ def test_a_table_the_block_does_not_know_still_gives_facts() -> None:
     advice = {
         "action": "Count the stock.",
         "why": "40 pallets are held.",
+        "impact": "Stock on hand can be sold.",
+        "goal": "earn_more",
         "facts": ["F1"],
     }
     item = only(run(FakeModel([answer([advice], [])]), area=depots)).items[0]
@@ -234,3 +243,39 @@ def test_an_approved_kpi_of_the_area_is_a_fact() -> None:
 def test_general_advice_can_be_switched_off() -> None:
     area = only(run(include_general=False))
     assert {i.kind for i in area.items} == {"data"}
+
+
+READING = {"text": "Retailers took ₹68,000 in deductions.", "facts": ["F1"]}
+
+
+def test_the_report_totals_come_first_and_are_read_in_words() -> None:
+    area = only(run())
+    assert area.reading == "2 retailers deducted ₹68,000 over 10 deductions."
+    first = next(i for i in area.items if i.kind == "data")
+    assert first.goal == "recover_money" and first.impact
+    model = FakeModel([json.dumps({"tool": "final_answer", "args": {
+        "reading": READING, "data": [GOOD], "general": []}})])  # fmt: skip
+    area = only(run(model))
+    assert area.reading == READING["text"]
+    assert area.items[0].impact == GOOD["impact"]
+    assert "Report total, all deductions" in model.seen[0][-1].content
+
+
+def test_a_reading_with_a_figure_of_its_own_gives_way_to_the_totals() -> None:
+    wrong = {**READING, "text": "Retailers took ₹99,999."}
+    reply = {"tool": "final_answer", "args": {"reading": wrong, "data": [GOOD]}}
+    area = only(run(FakeModel([json.dumps(reply)]), max_repairs=0))
+    assert area.source == "agent" and "₹68,000" in area.reading
+
+
+def test_every_prepared_question_says_what_it_is_worth() -> None:
+    assert all(q.impact for q in QUESTIONS if q.action)
+
+
+def test_a_connected_steps_figures_support_the_areas_own() -> None:
+    depots = {**AREA, "tables": ["clean.depots"], "linked": ["clean.deductions"]}
+    model = FakeModel([answer([GOOD], [])])
+    area = only(run(model, area=depots))
+    said = model.seen[0][-1].content
+    assert "Connected step total, all deductions" in said
+    assert "Report total" not in said and area.source == "agent"

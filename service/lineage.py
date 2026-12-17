@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from service import catalog, insights, studio
+from service import canvas_flow, catalog, insights, studio
 from service.config import ROOT, Config
 from service.models import Dataset, Run, UseCase
 from usecase.run import load_block
@@ -66,6 +66,43 @@ def _steps(
             if table.startswith("kpi.") and TABLE.match(table):
                 built.setdefault(table, step.id)
     return parents, reads, built
+
+
+def built_by(config: Config) -> dict[str, str]:
+    """KPI table -> the step that builds it."""
+    return _steps(config)[2]
+
+
+def feed(
+    config: Config, graph: dict[str, Any], step: str, tables: set[str]
+) -> dict[str, Any]:
+    """The canvas with the cards that build `tables` also leading to `step`, so that a run up to
+    that step makes them. Only cards that are drawn count; one that comes after the step is left."""
+    known = set(studio.all_step_ids(config))
+    cards = {
+        canvas_flow.step_of(n, known): n["id"]
+        for n in graph.get("nodes", [])
+        if not n.get("off")
+    }
+    edges = list(graph.get("edges", []))
+    target = cards.get(step)
+    if target is None:
+        return graph
+    builders = {by for table, by in built_by(config).items() if table in tables}
+    for maker in sorted(builders & {s for s in cards if s}):
+        source = cards[maker]
+        if any(e.get("from") == source and e.get("to") == target for e in edges):
+            continue
+        more = [
+            *edges,
+            {"id": f"feed-{source}", "from": source, "to": target, "port": "out"},
+        ]
+        try:
+            canvas_flow.flow_steps([{"id": s} for s in known], {**graph, "edges": more})
+        except ValueError:  # it would loop: that card comes after the step
+            continue
+        edges = more
+    return {**graph, "edges": edges}
 
 
 def _behind(step: str, parents: dict[str, set[str]]) -> set[str]:

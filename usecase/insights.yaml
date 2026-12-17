@@ -33,5 +33,8 @@ steps:
         no approval step before filing. Everything else (no agreement, too few visits, over the
         limit, undecided) waits in the analyst queue, where the deductions analyst decides. Key
         account managers talk to the retailers and plan the store visits. No filing deadline is
-        recorded in the data.
+        recorded in the data. The business pays retailers promotion fees and wants a better return on
+        them: win back fees that were not earned, spend less on promotions that do not pay, repeat the
+        ones that do, and get stores to run what is paid for. Return on fees is an estimate made from
+        sales revenue, not profit.
     inputs: {semantic: $semantic.semantic, kpis: $approved.computed}
