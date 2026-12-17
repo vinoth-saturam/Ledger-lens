@@ -8,7 +8,8 @@
  * (list[AgreementRef] is a narrower form of list[EffectiveTerms]: blocks copy their models, they do not import each other).
  * Plain types such as list[str] are not enough on their own: two lists of strings can mean different things.
  * Blocks that take no input (they read tables), the trigger's successors, the analyst queue and other non-pipeline
- * steps connect freely, except that a connection may never close a loop.
+ * steps connect freely, except that a connection may never close a loop. The AI recommendations also read the tables the
+ * steps before them built, so any pipeline step may lead into them, on top of the ones that fill their inputs.
  */
 import { defOf, type FlowEdge, type FlowNode, type Graph } from "./flow";
 
@@ -79,6 +80,10 @@ export function supplyOf(graph: Graph, node: FlowNode): { input: Port; from: Flo
   return inputsOf(node).map((input) => ({ input, from: upstream.find((u) => fits(u.port, input))?.from ?? null }));
 }
 
+/** Steps that read every table built before them: a pipeline step that fills none of their inputs may still lead into them */
+const READS_TABLES = new Set(["sg-recommend"]);
+const buildsTables = (node: FlowNode) => node.type.startsWith("sg-") && node.type !== "sg-queue";
+
 export type Verdict = {
   ok: boolean;
   /** Why not, in a sentence for the person wiring the flow */
@@ -105,7 +110,7 @@ export function canConnect(graph: Graph, fromId: string, toId: string): Verdict 
 
   const have = outputsBefore(graph, [from.id, ...ancestorsOf(graph, from.id)]);
   const carries = wants.filter((w) => have.some((h) => fits(h, w)));
-  if (carries.length) return { ok: true, reason: "", carries };
+  if (carries.length || (READS_TABLES.has(to.type) && buildsTables(from))) return { ok: true, reason: "", carries };
   return no(`“${to.title}” takes ${describe(wants)}. Nothing at or before “${from.title}” produces that.`);
 }
 

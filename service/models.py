@@ -275,14 +275,21 @@ class KpiProposalRow(Base):
 
 
 class RecommendationRow(Base):
-    """What recommend_actions_agent advises for one subject area of a dataset. One row per area: each
-    run that reaches the step replaces it. `content` is the block's own output for the area."""
+    """What recommend_actions_agent advises for one subject area of a use case's dataset. One row per
+    area: each run that reaches the step replaces it. `content` is the block's own output for the area."""
 
     __tablename__ = "recommendations"
-    __table_args__ = (UniqueConstraint("dataset_id", "area_key"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "dataset_id", "use_case_id", "area_key", name="uq_recommendations_use_case"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"), index=True)
+    use_case_id: Mapped[int | None] = mapped_column(
+        ForeignKey("use_cases.id", name="fk_recommendations_use_case_id")
+    )
     area_key: Mapped[str] = mapped_column(String(125))
     run_id: Mapped[int | None] = mapped_column(
         ForeignKey("runs.id", ondelete="SET NULL")

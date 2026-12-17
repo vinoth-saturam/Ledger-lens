@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 from contract.model import Message, ModelError
 from service import (
     audit,
-    canvas_flow,
     catalog,
     insights,
     readiness,
@@ -411,10 +410,13 @@ def suggest(
 
 
 @router.get("/recommendations")
-def recommendations(db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
-    """The AI recommendations kept for this canvas's dataset, one set per Subject Area."""
-    dataset = _dataset(db, useCase)
-    rows = insights.saved_advice(db, dataset.id) if dataset is not None else []
+def recommendations(
+    db: Db, user: Me, config: Cfg, useCase: int | None = None
+) -> dict[str, Any]:
+    """The AI recommendations of the run the report shows, one set per Subject Area. None when the
+    canvas has no card for them, or its last run was without it."""
+    found = studio_api._find(db, useCase)
+    rows = studio.shown_advice(db, config, found.id if found else None)
     return {"areas": [insights.advice_view(r) for r in rows]}
 
 
@@ -431,15 +433,11 @@ def recommend(
         problems = studio.graph_problems(config, graph, full=False) if graph else []
         if problems:
             raise HTTPException(409, f"The flow can't run: {problems[0]}")
-        if graph:
-            reached = canvas_flow.flow_steps(
-                [{"id": s} for s in studio.all_step_ids(config)], graph, until=step
+        if not studio.runs_step(config, graph, step):
+            raise HTTPException(
+                409,
+                "The AI recommendations card is not on this canvas, or not connected",
             )
-            if step not in {s["id"] for s in reached}:
-                raise HTTPException(
-                    409,
-                    "The AI recommendations card is not on this canvas, or not connected",
-                )
         if studio_api._busy(db):
             raise HTTPException(409, "A run is already in progress")
         dataset = studio_api._canvas_dataset(db, graph)

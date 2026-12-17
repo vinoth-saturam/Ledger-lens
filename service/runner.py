@@ -268,6 +268,7 @@ class Runner:
                 force_agent=force_agent and run.until_step != "recommend",
                 force_recommend=force_agent and run.until_step == "recommend",
                 scope=scope,
+                use_case_id=run.use_case_id,
             )
             step_now = {x["id"] for x in spec["steps"]}
             overrides = {

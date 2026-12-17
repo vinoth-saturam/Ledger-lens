@@ -1,7 +1,7 @@
 /*
  * The AI recommendations of one Subject Area (the recommend_actions_agent block): what to do next because of this run's
  * figures, each with the figures it rests on, and apart from them general good practice. Advice only: nothing here
- * changes a finding, an amount or a filing. Read again whenever a run ends.
+ * changes a finding, an amount or a filing. Read again whenever a run ends. Shown only while the block is on the canvas.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 
@@ -76,6 +76,7 @@ export function AiRecommendations({ areaKey, name }: { areaKey: string; name: st
   const stamp = useSyncExternalStore(onActivity, () => `${activity().latest?.id}:${activity().latest?.state}`);
   const running = /queued|running/i.test(activity().latest?.state ?? "");
   useEffect(() => {
+    if (!onCanvas) return;
     let current = true;
     setError("");
     insightsApi.recommendations().then(
@@ -83,8 +84,9 @@ export function AiRecommendations({ areaKey, name }: { areaKey: string; name: st
       (e: unknown) => current && setError(say(e)),
     );
     return () => { current = false; };
-  }, [useCase, stamp, attempt]);
+  }, [useCase, stamp, attempt, onCanvas]);
 
+  if (!onCanvas) return null;
   const mine = areas?.find((a) => a.areaKey === areaKey);
   const items = mine?.items ?? [];
   const ask = () => {
@@ -102,7 +104,7 @@ export function AiRecommendations({ areaKey, name }: { areaKey: string; name: st
           AI recommendations
           {mine && items.length > 0 && <Badge tone={mine.source === "agent" ? "info" : "neutral"}>{mine.source === "agent" ? "Written by AI" : "From rules, no AI"}</Badge>}
         </h2>
-        {onCanvas && (role === "admin" || role === "analyst") && (
+        {(role === "admin" || role === "analyst") && (
           <Button size="sm" variant="secondary" onClick={ask} disabled={running}>{running ? "Run in progress…" : "Get new recommendations"}</Button>
         )}
       </div>
@@ -115,9 +117,7 @@ export function AiRecommendations({ areaKey, name }: { areaKey: string; name: st
       ) : areas === null ? (
         <KpiSkeleton />
       ) : !items.length ? (
-        <p className="muted small">
-          {onCanvas ? "No recommendations yet. Run the flow to get them." : "Add the AI recommendations card to the canvas, after Compute approved KPIs, then run the flow."}
-        </p>
+        <p className="muted small">The latest run gave no recommendations. Check that the AI recommendations block is connected, then run the flow.</p>
       ) : (
         <>
           <Group title="From your data" text="Each one shows the figures it rests on. Check them before you act." items={items.filter((i) => i.kind === "data")} />

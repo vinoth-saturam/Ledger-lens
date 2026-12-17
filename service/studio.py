@@ -22,7 +22,7 @@ import yaml
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from service import canvas_flow, catalog, notify
+from service import canvas_flow, catalog, insights, notify
 from service.config import LOCKED_SETTINGS, ROOT, Config
 from service.models import (
     AuditEntry,
@@ -32,6 +32,7 @@ from service.models import (
     Dispute,
     KpiProposalRow,
     Notification,
+    RecommendationRow,
     Run,
     RunFinding,
     RunStep,
@@ -1589,6 +1590,40 @@ def good_run(
             # reports until a new run records the canvas signature.
             return run, True
     return earlier, False
+
+
+def runs_step(config: Config, graph: dict[str, Any] | None, step: str) -> bool:
+    """Whether a run of this canvas reaches the step: its card is drawn, on and connected."""
+    if not graph:
+        return True  # no canvas: the whole flow runs
+    try:
+        reached = canvas_flow.flow_steps(
+            [{"id": s} for s in all_step_ids(config)], graph, until=step
+        )
+    except ValueError:  # the drawing loops back on itself
+        return False
+    return step in {s["id"] for s in reached}
+
+
+def shown_advice(
+    db: Session, config: Config, use_case_id: int | None
+) -> list[RecommendationRow]:
+    """The recommendations the report may show: only while the canvas runs their step, and only from
+    the run the report reads or a newer one ("Get new recommendations"). A run without the step
+    leaves older advice behind, which no longer belongs to the figures shown."""
+    dataset = dataset_for_use_case(db, use_case_id)
+    use_case = db.get(UseCase, use_case_id) if use_case_id is not None else None
+    if dataset is None or use_case is None:
+        return []
+    if not runs_step(config, canvas_of(config, use_case.spec), RECOMMEND):
+        return []
+    read = latest_good_run(db, dataset.id, use_case_id)
+    since = read.id if read is not None else 0
+    return [
+        r
+        for r in insights.saved_advice(db, dataset.id, use_case_id)
+        if r.run_id is not None and r.run_id >= since
+    ]
 
 
 # Waiting-for-approval boxes shown at once: 7 rows of 3, so the grid has no empty place

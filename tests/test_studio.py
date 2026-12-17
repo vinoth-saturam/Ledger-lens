@@ -2599,3 +2599,68 @@ def test_asking_for_recommendations_needs_the_card(world: dict[str, Any]) -> Non
     ident = activity(admin)["spec"]["id"]
     reply = admin.post(f"/api/insights/recommendations?useCase={ident}")
     assert reply.status_code == 409 and "not on this canvas" in reply.text
+
+
+def test_recommendations_show_only_with_the_card_and_its_run(
+    world: dict[str, Any],
+) -> None:
+    """Take the card off and the report has none, before and after the next run, though older advice
+    is still kept; put it back and it waits for a run. Another use case never shows them."""
+    admin = world["admin"]
+    full = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    bare = {
+        "nodes": [n for n in full["nodes"] if n["id"] != "recommend"],
+        "edges": [e for e in full["edges"] if e["to"] != "recommend"],
+    }
+    loose = {
+        "nodes": full["nodes"],
+        "edges": [e for e in full["edges"] if e["to"] != "recommend"],
+    }
+
+    def save(graph: dict[str, Any], created: int, ident: int | None = None) -> int:
+        spec = _finance_spec(graph, created)
+        if ident is None:
+            body = {"spec": spec, "version": 0}
+        else:
+            now = ok(admin.get(f"/api/studio/activity?useCase={ident}"))
+            body = {"spec": {**spec, "id": ident}, "version": now["version"]}
+        reply = ok(admin.put("/api/studio/spec", json=body))
+        return int(reply["spec"]["id"])
+
+    def shown(ident: int) -> list[dict[str, Any]]:
+        url = f"/api/insights/recommendations?useCase={ident}"
+        return list(ok(admin.get(url))["areas"])
+
+    def test_run(ident: int) -> None:
+        ok(admin.post(f"/api/studio/test-run?useCase={ident}"), 202)
+
+    mine = save(full, 73)
+    other = save(full, 74)
+    test_run(mine)
+    # Only the canvas's own Subject Area is written for
+    assert [a["areaKey"] for a in shown(mine)] == [
+        "commercial-finance/promotion-deductions"
+    ]
+    assert shown(other) == []
+
+    save(loose, 73, mine)
+    assert shown(mine) == []  # drawn, but nothing leads to it
+    save(bare, 73, mine)
+    assert shown(mine) == []
+    test_run(mine)
+    assert shown(mine) == []
+
+    moved = {
+        "nodes": [
+            {**n, "id": "advice"} if n["id"] == "recommend" else n
+            for n in full["nodes"]
+        ],
+        "edges": [
+            {**e, "to": "advice"} if e["to"] == "recommend" else e
+            for e in full["edges"]
+        ],
+    }
+    save(moved, 73, mine)
+    assert shown(mine) == []  # back on the canvas, not run yet
+    test_run(mine)
+    assert len(shown(mine)) == 1

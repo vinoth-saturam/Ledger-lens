@@ -126,6 +126,9 @@ The `recommend_actions_agent` block runs last and fills the "AI recommendations"
 | Cost | Up to 8 model steps per Subject Area. Kept while the figures stay the same, so a repeat run calls no model |
 | Ask again | "Get new recommendations" (admin or analyst) runs the flow up to this step as a dry run: `POST /api/insights/recommendations`; `GET` reads them |
 | House rules | The `house_rules` setting in `usecase/insights.yaml` tells the agent how the work is done (INR, no approval step) |
+| When it shows | Only while the card is on the canvas and connected, and only advice from the run the report shows or a newer "Get new recommendations". Take the card off and the section goes; put it back and it fills after the next run |
+| What leads into it | "Compute approved KPIs" (its typed inputs) and the steps whose tables it should read, such as "Estimate promotion ROI": connect both. "Get new recommendations" runs only what leads into the card, so a step left unconnected is not run and its figures are missing |
+| Kept per | Use case, dataset and the canvas's own Subject Area: two canvases never show each other's |
 | Older canvases | A saved canvas that has the Approved KPIs card gets the new card once; taken off, it stays off |
 | Effect | None on a finding, an amount or a filing |
 

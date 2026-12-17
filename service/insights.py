@@ -598,14 +598,30 @@ def latest_semantic(db: Session, dataset_id: int) -> SemanticModelRow | None:
     ).first()
 
 
-def saved_advice(db: Session, dataset_id: int) -> list[RecommendationRow]:
+def saved_advice(
+    db: Session, dataset_id: int, use_case_id: int | None
+) -> list[RecommendationRow]:
+    """The recommendations kept for one use case on one dataset: another canvas's are never used."""
     return list(
         db.scalars(
             select(RecommendationRow)
-            .where(RecommendationRow.dataset_id == dataset_id)
+            .where(
+                RecommendationRow.dataset_id == dataset_id,
+                RecommendationRow.use_case_id == use_case_id,
+            )
             .order_by(RecommendationRow.id)
         )
     )
+
+
+def advice_areas(db: Session, scope: Scope | None) -> list[dict[str, Any]]:
+    """The Subject Area(s) the recommendations are written for: the canvas's own. The areas a person
+    made in the same Business Area have canvases, and recommendations, of their own."""
+    found = area_scopes(db, scope, statement=True)
+    if scope is None:
+        return found
+    own = {f"{scope[0]}/{subject}" for subject in scope[1]}
+    return [a for a in found if a["key"] in own] or found
 
 
 def advice_view(row: RecommendationRow) -> dict[str, Any]:
@@ -644,6 +660,7 @@ def run_settings(
     force_agent: bool = False,
     force_recommend: bool = False,
     scope: Scope | None = None,
+    use_case_id: int | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Settings the insight steps get from the database for one run. force_agent asks for new KPI
     suggestions, force_recommend for new recommendations, even when nothing changed."""
@@ -680,8 +697,10 @@ def run_settings(
             ]
         },
         "recommend": {
-            "areas": [json.dumps(a) for a in area_scopes(db, scope, statement=True)],
-            "previous": json.dumps([r.content for r in saved_advice(db, dataset.id)]),
+            "areas": [json.dumps(a) for a in advice_areas(db, scope)],
+            "previous": json.dumps(
+                [r.content for r in saved_advice(db, dataset.id, use_case_id)]
+            ),
             "force_agent": force_recommend,
         },
     }
@@ -793,8 +812,9 @@ def persist(
                 row.value, row.rows, row.computed_run_id = c.value, c.rows, run.id
                 made["computed"] += 1
     advised = outputs.get("recommend")
-    if advised is not None:
-        kept = {r.area_key: r for r in saved_advice(db, dataset.id)}
+    # A run that failed is not the one the report shows, so it leaves the last good run's advice
+    if advised is not None and run.status == "ok":
+        kept = {r.area_key: r for r in saved_advice(db, dataset.id, run.use_case_id)}
         for area in advised.areas:
             saved = kept.get(area.key)
             content = area.model_dump(mode="json")
@@ -802,6 +822,7 @@ def persist(
                 db.add(
                     RecommendationRow(
                         dataset_id=dataset.id,
+                        use_case_id=run.use_case_id,
                         area_key=area.key[:125],
                         run_id=run.id,
                         source=area.source,
