@@ -57,10 +57,11 @@ function evidenceFor<A>(i: AskInput<A>): { docs: Doc[]; body: { title: string; k
   };
   if (i.where === "report" || i.where === "kpis") always("kpi:summary");
   if (i.where === "runs" || i.where === "report" || i.where === "manage") always("run:latest");
-  const body = docs.slice(0, 7).map((d) => ({ title: d.title, kind: d.kind, text: cut(d.text, 1400), points: (d.points ?? []).slice(0, 8).map((p) => cut(p, 240)), asOf: d.asOf ?? "" }));
+  const body = docs.slice(0, 7).map((d) => ({ title: d.title, kind: d.kind, text: d.table ? `${cut(d.text, 1400)}\n\n${d.table}` : cut(d.text, 1400), points: (d.points ?? []).slice(0, 8).map((p) => cut(p, 240)), asOf: d.asOf ?? "" }));
+  // (a table in it is left out: the document it came from is above, whole)
   // The rules' own reading of the canvas, when it understood the question
   if (i.local.intent !== "unknown" && i.local.text)
-    body.push({ title: "Reading of the flow", kind: "flow", text: cut(i.local.text, 1400), points: (i.local.points ?? []).slice(0, 8).map((p) => cut(p, 240)), asOf: "" });
+    body.push({ title: "Reading of the flow", kind: "flow", text: cut(i.local.text.split("\n\n|")[0], 1400), points: (i.local.points ?? []).slice(0, 8).map((p) => cut(p, 240)), asOf: "" });
   return { docs, body: body.slice(0, 8) };
 }
 

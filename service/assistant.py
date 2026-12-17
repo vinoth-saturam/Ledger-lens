@@ -29,11 +29,13 @@ from service.config import ROOT
 MAX_QUESTION = 1000
 MAX_SNAPSHOT = 7000
 MAX_EVIDENCE = 8
-MAX_EVIDENCE_TEXT = 1400
+MAX_EVIDENCE_TEXT = 14000  # most are short; the held cases come as one whole table
 MAX_HISTORY = 6
 MAX_TURN = 700
 DOC_HITS = 4
 CHUNK = 1400
+MAX_ANSWER = 8000  # room for a table of every held case
+MAX_POINT = 300
 
 # What the Assistant may read of the project: the documents that describe the flow and its rules.
 # Not the handbook or the course (they describe the hackathon, not the product), never data or _key/.
@@ -71,7 +73,9 @@ How to answer:
 - Format `answer` and `points` in light Markdown: short paragraphs, `-` bullets or `1.` steps, **bold** for names of
   buttons, KPIs and values, `code` for ids and field names. A table only for comparing several items. No headings
   above a short answer, no HTML.
-- Tables: a blank line before the table, one row per line, and a `|---|` divider under the header. One value per
+- When the person asks which or what items there are, give every item the evidence lists, none left out, in one table
+  in `answer`. If the evidence says it shows only part of a longer list, say so.
+- Tables go in `answer`, never in `points`. A blank line before the table, one row per line, and a `|---|` divider under the header. One value per
   cell. When a KPI has values by month, agreement or store, give each one its own row (columns such as KPI,
   Group, Value, Run); never join several values with `;` or `,` inside a cell. Write each number with its unit
   exactly as given.
@@ -326,6 +330,29 @@ def _short(text: str, n: int) -> str:
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
+def _clip(text: str, n: int) -> str:
+    """At most n characters, with the line breaks Markdown needs. A table is cut between rows, never inside one."""
+    text = text.strip()
+    if len(text) <= n:
+        return text
+    cut = text[: n - 2]
+    if cut.rsplit("\n", 1)[-1].lstrip().startswith("|"):
+        return cut.rsplit("\n", 1)[0].rstrip() + "\n\n…"
+    return cut.rstrip() + "…"
+
+
+def layout(
+    answer: str, points: list[str], max_answer: int, max_point: int, max_points: int
+) -> tuple[str, list[str]]:
+    """The reply as the screen shows it. A table the model put in the bullets moves to the answer: a bullet is
+    too short for one, and a table split over several bullets is not a table."""
+    tables = [p.strip() for p in points if p.lstrip().startswith("|")]
+    rest = [p for p in points if p.strip() and not p.lstrip().startswith("|")]
+    if tables:
+        answer = answer.rstrip() + "\n\n" + "\n".join(tables)
+    return _clip(answer, max_answer), [_clip(p, max_point) for p in rest[:max_points]]
+
+
 def ask(
     model: Model, request: AskRequest, chunks: list[Chunk] | None = None
 ) -> dict[str, Any]:
@@ -360,10 +387,11 @@ def ask(
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ],
         schema=Reply,
-        max_tokens=900,
+        max_tokens=4000,
         purpose="assistant",
     )
     reply = response.parsed
+    answer, points = layout(reply.answer, reply.points, MAX_ANSWER, MAX_POINT, 6)
     sources: list[dict[str, str]] = []
     for n in dict.fromkeys(reply.used):
         if 1 <= n <= len(request.evidence):
@@ -374,8 +402,8 @@ def ask(
                 {"title": found[n - first_doc].title, "kind": "docs", "asOf": ""}
             )
     return {
-        "answer": _short(reply.answer, 1200),
-        "points": [_short(p, 300) for p in reply.points if p.strip()][:6],
+        "answer": answer,
+        "points": points,
         "followUps": [_short(q, 120) for q in reply.follow_ups if q.strip()][:3],
         "sources": sources,
         "enoughContext": reply.enough_context,

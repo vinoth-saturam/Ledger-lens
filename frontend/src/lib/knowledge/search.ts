@@ -24,6 +24,8 @@ export type Doc = {
   text: string;
   /** Details shown as bullets under the answer */
   points?: string[];
+  /** A Markdown table that belongs to the text. It is given and shown whole, never shortened */
+  table?: string;
   /** Words people use for it that the text does not: matched like the title */
   tags?: string;
   /** The pages it is most useful on; a hit there ranks higher */

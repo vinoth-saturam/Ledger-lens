@@ -58,6 +58,9 @@ export type ServerDecision = {
   actions: [string, string];
 };
 
+/** One waiting case in a line; amounts come formatted */
+export type QueueLine = { id: string; retailer: string; month: string; decision: string; amount: string; held: string };
+
 export type ServerPeriod = {
   /** The KPI each series is of, in order: the Overview's cards are these, whichever Subject Area is open */
   kpis?: string[];
@@ -74,6 +77,8 @@ export type ServerReport = {
   narrative: string[];
   decisions: ServerDecision[];
   waiting: number;
+  /** Every waiting case (up to 100), largest first; `decisions` holds only the boxes the Report shows */
+  queue: QueueLine[];
 };
 
 export type RunLine = {
@@ -150,7 +155,7 @@ export type Activity = {
   notices: { id: string; badge: string; title: string; text: string; pattern: string }[];
 };
 
-const empty: Activity = { latest: null, useCases: [], dataset: null, testRuns: [], sandboxRuns: [], liveRuns: [], notices: [], report: { source: null, periods: {}, narrative: [], decisions: [], waiting: 0 } };
+const empty: Activity = { latest: null, useCases: [], dataset: null, testRuns: [], sandboxRuns: [], liveRuns: [], notices: [], report: { source: null, periods: {}, narrative: [], decisions: [], waiting: 0, queue: [] } };
 
 let current: Activity = empty;
 const listeners = new Set<() => void>();

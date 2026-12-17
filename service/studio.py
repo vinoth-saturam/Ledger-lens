@@ -1378,6 +1378,21 @@ def _decision(case: Case, finding: RunFinding, retailer: str) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def _queue_line(case: Case, retailer: str) -> dict[str, Any]:
+    """One waiting case, short enough to list them all."""
+    can_file = case.finding in ("invalid", "partial") and case.disputable_amount > 0
+    return {
+        "id": case.deduction_id,
+        "retailer": retailer,
+        "month": case.month,
+        "decision": "Dispute" if can_file else "Review",
+        "amount": inr(case.disputable_amount if can_file else case.amount_deducted),
+        "held": HELD.get(
+            case.exception, case.exception.replace("_", " ") or "held for review"
+        ),
+    }
+
+
 def canvas_signature(graph: dict[str, Any] | None) -> str:
     """The execution relevant part of a saved canvas, excluding layout and labels."""
     graph = graph or {}
@@ -1494,12 +1509,15 @@ def good_run(
 
 # Waiting-for-approval boxes shown at once: 7 rows of 3, so the grid has no empty place
 WAITING_BOXES = 21
+# Every waiting case in one line each, for the Assistant; `waiting` still gives the full count
+QUEUE_LINES = 100
 
 
 def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, Any]:
     dataset = dataset_for_use_case(db, use_case_id)
     empty: dict[str, Any] = {
         "source": None, "periods": {}, "narrative": [], "decisions": [], "waiting": 0,
+        "queue": [],
     }  # fmt: skip
     if dataset is None:
         return empty
@@ -1513,15 +1531,19 @@ def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, An
         Case.dataset_id == dataset.id, Case.status.in_(("open", "in_review"))
     )
     waiting = db.scalar(select(func.count()).select_from(open_cases.subquery())) or 0
-    decisions = []
+    decisions: list[dict[str, Any]] = []
+    queue: list[dict[str, Any]] = []
     for case in db.scalars(
-        open_cases.order_by(Case.disputable_amount.desc(), Case.amount_deducted.desc())
-        .limit(WAITING_BOXES)
-    ):  # fmt: skip
-        finding = db.get(RunFinding, case.finding_id)
-        if finding is not None:
-            name = retailers.get(case.retailer_id, case.retailer_id)
-            decisions.append(_decision(case, finding, name))
+        open_cases.order_by(
+            Case.disputable_amount.desc(), Case.amount_deducted.desc(), Case.id
+        ).limit(QUEUE_LINES)
+    ):
+        name = retailers.get(case.retailer_id, case.retailer_id)
+        queue.append(_queue_line(case, name))
+        if len(decisions) < WAITING_BOXES:
+            finding = db.get(RunFinding, case.finding_id)
+            if finding is not None:
+                decisions.append(_decision(case, finding, name))
 
     summary = run.summary
     filed, amount = _count(summary, "auto_filed")
@@ -1565,6 +1587,7 @@ def report(db: Session, config: Config, use_case_id: int | None) -> dict[str, An
         "narrative": narrative,
         "decisions": decisions,
         "waiting": waiting,
+        "queue": queue,
     }
 
 

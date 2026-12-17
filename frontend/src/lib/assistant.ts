@@ -7,7 +7,7 @@
  * button: the Assistant never changes anything by itself.
  */
 import { blockTypes, kpis as registryKpis, outputExamples, type FieldDef } from "@/data/studio-mock";
-import { groundedAnswer, isKnowledgeQuestion, livePoints, pageSuggestions, placeTour, type Source } from "@/lib/knowledge/answer";
+import { groundedAnswer, heldCasesAnswer, isKnowledgeQuestion, livePoints, pageSuggestions, placeTour, type Source } from "@/lib/knowledge/answer";
 import type { Knowledge, SubjectRef } from "@/lib/knowledge/live";
 import type { PageId } from "@/lib/knowledge/search";
 import { defOf, isStep, kindLabel, needInputText, needsOf, runOrder, stageIndexOf, stageNames, summaryOf, type ConfigValue, type FlowNode, type Graph } from "@/lib/flow";
@@ -349,6 +349,8 @@ export function answer(question: string, ctx: AssistantContext): Reply {
   /* What the Assistant has read: KPIs and their values, reports, runs, and how to do things here. A step named in the
      question means it is about the flow, so those stay with the rules below */
   const kc = knowledgeOf(ctx);
+  const held = kc && heldCasesAnswer(raw, kc);
+  if (held) return held;
   if (kc && !target && isKnowledgeQuestion(q, kc.knowledge)) {
     const found = groundedAnswer(raw, kc);
     if (found) return found;

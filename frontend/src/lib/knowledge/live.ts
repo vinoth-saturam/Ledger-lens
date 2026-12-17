@@ -211,19 +211,22 @@ function runDocs(): Doc[] {
       }),
     );
   }
-  const decisions = a.report.decisions;
+  const queue = a.report.queue ?? [];
+  const cell = (s: string) => s.replace(/\|/g, "/");
   out.push(
     doc({
       id: "run:held",
       kind: "run",
       title: "Held cases waiting for a decision",
       pages: ["report", "runs", "manage", "overview"],
-      tags: "held cases waiting analyst queue decide why held pending open",
+      tags: "held cases waiting analyst queue decide decision awaiting why held pending open which",
       asOf: a.report.source ? `run ${a.report.source.runId}` : undefined,
       text: a.report.waiting
-        ? `${a.report.waiting} case${a.report.waiting === 1 ? " is" : "s are"} waiting for a person${r ? `; the latest run held ${r.held}` : ""}. ${decisions.slice(0, 3).map((d) => `${d.title}: ${d.detail}`).join(" ")}`
+        ? `${a.report.waiting} case${a.report.waiting === 1 ? " is" : "s are"} waiting for a person${r ? `; the latest run held ${r.held}` : ""}. ${queue.length < a.report.waiting ? `The table shows the ${queue.length} largest.` : "The table lists all of them, largest first."}`
         : "No case is waiting for a decision.",
-      points: decisions.slice(0, 6).map((d) => `${d.title}: ${d.impact}`),
+      table: queue.length
+        ? ["| Case | Retailer | Month | To decide | Amount | Why held |", "|---|---|---|---|---|---|", ...queue.map((c) => `| ${[c.id, c.retailer, c.month, c.decision, c.amount, c.held].map(cell).join(" | ")} |`)].join("\n")
+        : undefined,
       follow: ["How do I decide a held case?", "When is a dispute filed automatically?"],
     }),
   );

@@ -724,9 +724,10 @@ def ask(
         for n in dict.fromkeys(reply.used)
         if n in by_n
     ]
+    answer, points = assistant.layout(reply.answer, reply.points, 3500, 400, 8)
     return {
-        "answer": _short(reply.answer, 3500),
-        "points": [_short(p, 400) for p in reply.points if p.strip()][:8],
+        "answer": answer,
+        "points": points,
         "followUps": [_short(q, 120) for q in reply.follow_ups if q.strip()][:3],
         "sources": sources,
         "enoughContext": reply.enough_context,

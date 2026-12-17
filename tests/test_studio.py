@@ -344,6 +344,9 @@ def test_life_of_a_use_case(world: dict[str, Any]) -> None:
     decision = next(d for d in report["decisions"] if d["primary"] == "Approve")
     assert "held: over the filing limit" in decision["detail"]
     before_waiting = report["waiting"]
+    # The Assistant is given every waiting case, not only the boxes on the Report
+    assert len(report["queue"]) == min(before_waiting, studio.QUEUE_LINES)
+    assert any(c["held"] == "over the filing limit" for c in report["queue"])
     ok(
         analyst.post(
             f"/api/cases/{decision['id']}/actions",

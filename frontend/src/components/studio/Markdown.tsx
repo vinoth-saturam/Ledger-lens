@@ -43,8 +43,8 @@ function mendTables(text: string): string {
   return text
     .split("\n")
     .map((line) => {
-      // only a line that carries a divider and does not itself start as a table row (those are already one row)
-      if (/^\s*\|/.test(line) || !/\|\s*:?-{3,}:?\s*\|/.test(line)) return line;
+      // only a line that carries a divider next to other cells; a row or a divider on its own line is already right
+      if (isDivider(line) || !/\|\s*:?-{3,}:?\s*\|/.test(line)) return line;
       const at = line.indexOf("|");
       const lead = line.slice(0, at).trim();
       // a row ends where a pipe is followed by space and the next row's pipe: "| |"
@@ -111,7 +111,7 @@ export function Markdown({ text }: { text: string }) {
               {rows.map((r, j) => (
                 <tr key={j}>
                   {head.map((_, k) => (
-                    <td key={k}>{inline(r[k] ?? "")}</td>
+                    <td key={k} data-short={(r[k] ?? "").length <= 24 || undefined}>{inline(r[k] ?? "")}</td>
                   ))}
                 </tr>
               ))}

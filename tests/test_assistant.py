@@ -135,3 +135,34 @@ def test_a_reply_that_does_not_validate_is_repaired_once(chunks: list[Chunk]) ->
     model = FakeModel(["not json at all", json.dumps(good)])
     got = assistant.ask(model, request(), chunks)
     assert got["answer"] == "Fine." and got["enoughContext"] is False
+
+
+def answered(answer: str, points: list[str]) -> dict[str, object]:
+    reply = {"answer": answer, "points": points, "used": [1]}
+    return assistant.ask(FakeModel([json.dumps(reply)]), request(), [])
+
+
+HEAD = "| Case | Amount |\n|---|---|"
+
+
+def test_a_table_in_the_answer_keeps_its_lines() -> None:
+    text = f"29 cases wait.\n\n{HEAD}\n" + "\n".join(
+        f"| D{i:04} | ₹2,45,603 |" for i in range(29)
+    )
+    assert answered(text, [])["answer"] == text
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_a_table_in_the_bullets_moves_whole_to_the_answer(split: bool) -> None:
+    table = f"{HEAD}\n" + "\n".join(f"| D{i:04} | ₹2,45,603 |" for i in range(29))
+    points = table.split("\n") if split else [table]
+    got = answered("29 cases wait.", [*points, "Open Report."])
+    assert got["answer"] == f"29 cases wait.\n\n{table}"
+    assert got["points"] == ["Open Report."]
+
+
+def test_a_table_too_long_to_show_is_cut_between_rows() -> None:
+    row = "| D0001 | ₹2,45,603 |"
+    got = str(answered(f"{HEAD}\n" + "\n".join([row] * 900), [])["answer"])
+    assert len(got) <= assistant.MAX_ANSWER
+    assert got.endswith(f"{row}\n\n…")

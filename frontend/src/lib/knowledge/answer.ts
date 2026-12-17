@@ -176,7 +176,7 @@ function compose(intent: string, raw: string, kc: KnowledgeContext, hits: { doc:
   return reply(
     {
       intent,
-      text: `${cap(best.doc.text)}${asOf}`,
+      text: `${cap(best.doc.text)}${asOf}${best.doc.table ? `\n\n${best.doc.table}` : ""}`,
       points: [...(best.doc.points ?? []), ...related.slice(0, 2).map((h) => `Related, ${h.doc.title}: ${cap(h.doc.text, 150)}`)],
       followUps: [...new Set([...(best.doc.follow ?? []), ...related.flatMap((h) => h.doc.follow ?? [])])].filter((f) => f.toLowerCase() !== raw.trim().toLowerCase()).slice(0, 4),
     },
@@ -201,6 +201,14 @@ export function groundedAnswer(raw: string, kc: KnowledgeContext): Reply | null 
     if (hits.length && hits[0].score >= MIN_SCORE) return compose(how ? "how-to" : "knowledge", raw, kc, hits);
   }
   return null;
+}
+
+/** "Which cases are awaiting a decision?": about the analyst queue, even though a step's name also says "cases" */
+export function heldCasesAnswer(raw: string, kc: KnowledgeContext): Reply | null {
+  const q = raw.toLowerCase().trim();
+  if (HOW.test(q) || !/(?<!\buse )\bcases?\b/.test(q) || !/\b(await\w*|wait\w*|pending|held|open|decisions?|decided?|queue)\b/.test(q)) return null;
+  const doc = kc.knowledge.index.entries.find((e) => e.doc.id === "run:held")?.doc;
+  return doc ? compose("knowledge", raw, kc, [{ doc, score: 1 }]) : null;
 }
 
 /** Does the question belong to the Assistant's knowledge rather than to the flow on the canvas? */
