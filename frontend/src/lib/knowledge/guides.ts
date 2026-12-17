@@ -202,7 +202,7 @@ export const GUIDES: Doc[] = [
       "The steps are shown one after another, about a second each, with the one being checked marked. Press Skip to the result to see them all. Each step opens and closes; steps that found something stay open, and Open all opens every one.",
       "After a run, the Quality checks step under Data source checks the finished tables before the reports: no row lost between raw and clean, KPI tables filled, every id known, figures possible, and the ledger within the filing rules. It needs the warehouse.",
       "Checking changes no file and calls no model. An upload or a generated dataset is checked at once.",
-      "Qualdo is the product recommended for watching data quality continuously once data arrives every day. It is a link only: this app is not connected to it and sends it nothing.",
+      "Qualdo, Saturam's data quality product, is recommended for watching data continuously once it arrives every day. The card beside the checks sets what is checked here against what Qualdo adds: monitoring through every pipeline run, freshness and schema, anomalies and price and promotion drift, alerts by email, Slack and Teams, lineage to the root cause, and what to fix first. It also says which version is needed: Qualdo-RIX for retail data, Qualdo-DRX for any pipeline, Qualdo-MQX for machine learning models. It is links only: this app is not connected to Qualdo and sends it nothing.",
     ],
     follow: ["How do I upload my own data?", "How do I change the dataset?"],
   }),

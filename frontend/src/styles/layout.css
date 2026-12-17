@@ -1562,11 +1562,20 @@ h1, h2, h3, h4 { margin: 0; }
 .qualdo__logo { display: block; flex: none; border-radius: 6px; }
 .qualdo-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; padding: 10px 12px; border: 1px solid var(--page-line); border-radius: 10px; background: var(--details-bg); }
 .qualdo-line > span { flex: 1; min-width: 200px; }
-.qualdo__table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.qualdo__table th, .qualdo__table td { padding: 7px 8px 7px 0; text-align: left; vertical-align: top; font-weight: 400; border-top: 1px solid var(--page-line); }
+.qualdo__table { width: 100%; border-collapse: collapse; font-size: 12.5px; line-height: 1.4; }
+.qualdo__table th, .qualdo__table td { padding: 7px 10px 7px 0; text-align: left; vertical-align: top; font-weight: 400; border-top: 1px solid var(--page-line); }
 .qualdo__table thead th { border-top: 0; font-size: 11px; font-weight: 600; color: var(--page-muted); }
 .qualdo__table tbody th { color: var(--page-muted); white-space: nowrap; }
-.qualdo__table td:last-child { font-weight: 600; }
+.qualdo__table td:last-child { padding-right: 0; font-weight: 600; }
+.qualdo__versions { display: grid; gap: 8px; }
+.qualdo__versions h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.qualdo__versions ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.qualdo__version { display: grid; gap: 2px; align-content: start; height: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--page-line); border-radius: 10px; background: var(--page-surface); color: inherit; font-size: 13px; text-decoration: none; }
+.qualdo__version:hover { border-color: var(--page-dot); }
+.qualdo__version[data-first] { border-color: var(--brand-select); }
+.qualdo__version:focus-visible { outline: 2px solid var(--page-focus); outline-offset: 2px; }
+.qualdo__name { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+.qualdo__go { flex: none; }
 .qualdo__go { display: flex; gap: 8px; flex-wrap: wrap; }
 .qualdo__link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; box-sizing: border-box; padding: 5px 12px; border: 1px solid var(--page-line); border-radius: 8px; background: var(--page-surface); color: var(--page-ink); font-size: 13px; font-weight: 600; text-decoration: none; }
 .qualdo__link:hover { border-color: var(--page-dot); }

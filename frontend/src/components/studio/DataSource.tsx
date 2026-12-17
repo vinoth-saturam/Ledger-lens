@@ -16,7 +16,8 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ApiError } from "@/lib/backend";
 import { insightsApi, type AreaTree, type GraphOverview, type Kpi, type ReportSource, type TablePage, type WarehouseCatalog, type WarehouseTable } from "@/lib/insights";
-import { OpenAll, QualdoLine, QualitySteps, type Check } from "./DataQuality";
+import { OpenAll, QualitySteps, type Check } from "./DataQuality";
+import { QualdoLine } from "./Qualdo";
 import { ForceGraph, type GGroup, type GLink, type GNode } from "./ForceGraph";
 
 const LAYERS = ["raw", "clean", "kpi"] as const;

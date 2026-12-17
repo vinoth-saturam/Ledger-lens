@@ -3,8 +3,7 @@
  * (names, copies, format, rows), and the verdict: is it fit for this use case? The checks are the service's
  * (service/quality.py), which runs the same row checks a run makes.
  *
- * Beside them, Qualdo: the data quality product recommended for watching the data continuously. It is a recommendation
- * with a link. The app does not connect to it and sends it nothing.
+ * Beside them, Qualdo (Qualdo.tsx): the product recommended for watching the data continuously.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -12,8 +11,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { AlertIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, MinusIcon, XIcon, type IconData } from "@/lib/icons";
+import { AlertIcon, CheckIcon, ChevronDownIcon, MinusIcon, XIcon, type IconData } from "@/lib/icons";
 import { Icon } from "./Icon";
+import { QualdoCard } from "./Qualdo";
 
 type State = "pass" | "warn" | "fail" | "skipped";
 export type Fit = "fit" | "review" | "not_fit";
@@ -38,61 +38,6 @@ const STATES: Record<State, { icon: IconData; label: string }> = {
   skipped: { icon: MinusIcon, label: "Not checked" },
 };
 const TONES = { pass: "success", warn: "warning", fail: "danger", skipped: "neutral" } as const;
-
-const QUALDO = "https://www.qualdo.ai/verticals/retail/";
-const QUALDO_DEMO = "https://www.qualdo.ai/schedule-a-demo/";
-
-/** What each side covers: this page checks one dataset when asked; Qualdo is for data that keeps arriving */
-const COMPARE: [string, string, string][] = [
-  ["When", "When you run the checks", "Through every pipeline run"],
-  ["Looks at", "One dataset's files", "Freshness, schema and completeness of your pipelines"],
-  ["Finds", "Rows that break a known rule", "Anomalies, and price and promotion drift"],
-];
-
-export const QualdoLogo = ({ small }: { small?: boolean }) => <img className="qualdo__logo" src="/logo-qualdo.png" alt="Qualdo" width={small ? 50 : 66} height={small ? 32 : 43} />;
-
-/** The same recommendation in one line, for where the checks on the finished tables are shown */
-export function QualdoLine() {
-  return (
-    <p className="qualdo-line small">
-      <QualdoLogo small />
-      <span>To watch these tables through every pipeline run, we recommend Qualdo. It is not connected to this app.</span>
-      <a className="qualdo__link" href={QUALDO} target="_blank" rel="noreferrer noopener">See Qualdo for retail<Icon icon={ArrowRightIcon} size={14} /></a>
-    </p>
-  );
-}
-
-function QualdoCard({ found }: { found: boolean }) {
-  return (
-    <aside className="qualdo" aria-label="Recommended: Qualdo">
-      <div className="qualdo__top">
-        <QualdoLogo />
-        <span className="muted small">Data quality and observability, by Saturam</span>
-        <Badge tone="purple">Recommended</Badge>
-      </div>
-      <p className="small">
-        {found
-          ? "This check found problems after the files had already arrived. Qualdo is built to watch for problems like these all the time, on live data."
-          : "These checks cover one dataset at one moment. When retailer data arrives every day, Qualdo keeps watching it."}
-      </p>
-      <table className="qualdo__table">
-        <thead>
-          <tr><th><span className="sr-only">Aspect</span></th><th>Checked here</th><th>With Qualdo</th></tr>
-        </thead>
-        <tbody>
-          {COMPARE.map(([k, here, there]) => (
-            <tr key={k}><th scope="row">{k}</th><td>{here}</td><td>{there}</td></tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="qualdo__go">
-        <a className="qualdo__link qualdo__link--main" href={QUALDO} target="_blank" rel="noreferrer noopener">See Qualdo for retail<Icon icon={ArrowRightIcon} size={14} /></a>
-        <a className="qualdo__link" href={QUALDO_DEMO} target="_blank" rel="noreferrer noopener">Book a demo</a>
-      </div>
-      <p className="muted small">Not connected to this app. The links open qualdo.ai in a new tab; no data is sent.</p>
-    </aside>
-  );
-}
 
 /** How long each check is shown at work before its result, so the way through them can be followed */
 const PACE = 1000;

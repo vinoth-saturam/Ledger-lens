@@ -113,7 +113,7 @@ The service makes all the checks at once, in about two seconds. The screen then 
 | Figures are possible | A compliance rate outside 0 to 1, an amount below zero |
 | The ledger keeps the rules | A dispute larger than its deduction, or an automatic filing over the limit or without an invalid or partial finding |
 
-The verdicts advise; they never block a run, and findings, filing and `make eval` are the same with or without it. The page recommends **Qualdo**, Saturam's data quality product, for watching live pipelines all the time. It is a recommendation with links: the app is not connected to Qualdo and sends it nothing.
+The verdicts advise; they never block a run, and findings, filing and `make eval` are the same with or without it. The page recommends **Qualdo**, Saturam's data quality product, for watching live pipelines all the time. The card beside the checks sets what is checked here against what Qualdo adds and says which version is needed when; its claims are those of qualdo.ai, read in December 2026 (`Qualdo.tsx`). It is a recommendation with links: the app is not connected to Qualdo and sends it nothing.
 
 ## Business areas and reports
 
