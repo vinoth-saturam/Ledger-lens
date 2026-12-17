@@ -102,7 +102,7 @@ export const GUIDES: Doc[] = [
       "AI recommendations: what to do next because of the run's figures, each with the figures it rests on, and general good practice under its own title. Advice only.",
       "Client reports: tables with the figures behind each number; open a row to see its evidence. Every table exports to CSV.",
       "ShelfGuard Report is the statement's own use case: Results (every deduction, as in Runs, Results) and Validation (checks on the run, and the pass test from research/scorecard.md). It has no Overview.",
-      "Promotion deductions has the Overview: figures by week, month or quarter and the held cases to decide.",
+      "Promotion deductions has the Overview: its approved KPIs and AI recommendations first, then figures by week, month or quarter and the held cases to decide.",
       "A Subject Area you added shows its approved KPIs, KPI suggestions and the latest run's results.",
     ],
     follow: ["What are the approved KPIs and their values?", "Why were cases held?"],

@@ -189,6 +189,8 @@ export function ReportView({ spec, graph, live, onShowStep, approved }: { spec: 
           </div>
         )}
 
+        {approved}
+
         {r.kpis.length > 0 && (
           <section className="report__section" aria-labelledby="report-kpis">
             <SectionLabel id="report-kpis" aside={`${periodLabel[period]} · ${r.vs}`}>KPIs</SectionLabel>
@@ -378,7 +380,6 @@ export function ReportView({ spec, graph, live, onShowStep, approved }: { spec: 
             </Card>
           </div>
         </section>
-        {approved}
       </div>
     </ScrollArea>
   );
