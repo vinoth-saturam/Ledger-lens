@@ -493,7 +493,8 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     assert areas == {
         "commercial-finance": [
             "shelfguard-report", "promotion-deductions", "dispute-recovery",
-            "recovery-forecast", "promotion-roi", "revenue-opportunities",
+            "recovery-forecast", "promotion-roi", "promotion-pass-through",
+            "revenue-opportunities",
         ],
         "key-account-management": [
             "promotion-agreements", "store-execution", "sales-performance",
@@ -516,6 +517,7 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
         "score",
         "opportunities",
         "reorder",
+        "passthrough",
     ]
     assert len(subjects[0]["blocks"]) == 19 and subjects[0]["needs"] == []
     assert not {f"sg-{s}" for s in optional} & {b["id"] for b in subjects[0]["blocks"]}
@@ -566,6 +568,9 @@ def test_two_business_areas_view_the_one_pipeline(world: dict[str, Any]) -> None
     assert [r["id"] for r in by_id["promotion-roi"]["reports"]] == ["roi"]
     assert by_id["promotion-roi"]["kpis"] == [
         "Return on promotion fees", "Revenue missed by poor execution",
+    ]  # fmt: skip
+    assert by_id["promotion-pass-through"]["kpis"] == [
+        "Fees that reached shoppers", "Not passed on to shoppers",
     ]  # fmt: skip
     assert ids("blocks", "promotion-reorder") == ["sg-reorder"]
     assert [r["id"] for r in by_id["promotion-reorder"]["reports"]] == ["reorder"]
@@ -1178,7 +1183,7 @@ def test_the_recommendations_card_works_on_a_subject_areas_small_canvas(
         return {"nodes": [*graph["nodes"], card], "edges": [*graph["edges"], edge]}
 
     spec = {
-        **_finance_spec(wired("agreements"), 111),
+        **_finance_spec(wired("agreements"), 7711),
         "area": "key-account-management", "subjects": ["promotion-agreements"],
     }  # fmt: skip
     assert studio.graph_problems(config, spec["graph"], full=False) == []
@@ -2470,6 +2475,59 @@ def test_a_subject_areas_report_comes_back_when_you_switch_back_to_it(
     back = activity(admin)["report"]["source"]
     assert back is not None and back["runId"] == first["runId"]
     assert ok(admin.get("/api/studio/reports/available"))["reports"] == shown
+
+
+def test_promotion_pass_through_shows_where_the_money_went(
+    world: dict[str, Any],
+) -> None:
+    """Its own Subject Area of Commercial finance: the starter flow measures compliance first (the
+    gap is split by what a dispute can claim), and the report's parts add up to the fees."""
+    admin, analyst = world["admin"], world["analyst"]
+    catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
+    area = next(a for a in catalog["areas"] if a["id"] == "commercial-finance")
+    subject = next(s for s in area["subjects"] if s["id"] == "promotion-pass-through")
+    assert [b["id"] for b in subject["blocks"]] == ["sg-passthrough"]
+    assert "sg-kpis" in {b["id"] for b in subject["needs"]}
+    graph = _starter_flow(catalog, "commercial-finance", "promotion-pass-through")
+    card = next(n for n in catalog["graph"]["nodes"] if n["id"] == "recommend")
+    source = next(n["id"] for n in graph["nodes"] if n["type"] == "sg-passthrough")
+    graph = {
+        "nodes": [*graph["nodes"], card],
+        "edges": [*graph["edges"],
+                  {"id": "adv", "from": source, "to": "recommend", "port": "out"}],
+    }  # fmt: skip
+    spec = {
+        **_finance_spec(graph, 9_000_027), "subjects": ["promotion-pass-through"],
+        "title": "Promotion pass-through",
+    }  # fmt: skip
+    ok(admin.put("/api/studio/spec", json={"spec": spec, "version": 0}))
+    ident = activity(admin)["spec"]["id"]
+    ok(analyst.post(f"/api/studio/test-run?useCase={ident}"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", (run["errors"], run["ended"])
+    plan = run["plan"]
+    assert plan.index("kpis") < plan.index("passthrough")
+    assert "rules" not in plan  # no finding is made or changed on the way
+
+    report = ok(admin.get(f"/api/studio/reports/passthrough?useCase={ident}"))
+    stats = {s["label"]: s["value"] for s in report["stats"]}
+    parts = report["split"]["parts"]
+    assert sum(p["value"] for p in parts) == pytest.approx(stats["Paid for price cuts"])
+    assert sum(p["value"] for p in parts[1:]) == pytest.approx(stats["Not passed on"])
+    tables = {s["id"]: s["rows"] for s in report["sections"]}
+    assert sum(r["gap"] for r in tables["retailers"]) == pytest.approx(
+        stats["Not passed on"]
+    )
+    assert all(r["discount"] >= 0 and r["why"] for r in tables["agreements"])
+    key = tables["agreements"][0]["agreement"]
+    detail = ok(
+        admin.get(f"/api/studio/reports/passthrough/detail?key={key}&useCase={ident}")
+    )
+    assert detail["rows"] and "A" in detail["title"]
+    (advice,) = ok(admin.get(f"/api/insights/recommendations?useCase={ident}"))["areas"]
+    assert "reached shoppers" in advice["reading"]
+    cited = {f["table"] for i in advice["items"] for f in i["evidence"]}
+    assert "kpi.promo_pass_through" in cited
 
 
 def test_promotion_reorder_is_its_own_subject_area_with_its_own_flow_and_report(

@@ -26,6 +26,7 @@ area:
     - plan_store_visits
     - score_recovery
     - rank_revenue_opportunities
+    - estimate_promo_pass_through
 subject:
   promotion-reorder:
     - propose_promo_reorder

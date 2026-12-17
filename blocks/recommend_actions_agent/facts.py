@@ -75,6 +75,19 @@ TOTALS: tuple[Total, ...] = (
         "on them.",
     ),
     Total(
+        "kpi.promo_pass_through",
+        "All price-cut agreements",
+        "SELECT count(*) AS agreements, sum(fee_paid) AS fee_paid, "
+        "100.0 * (sum(fee_paid) - sum(not_passed_on_amount)) / nullif(sum(fee_paid), 0) "
+        "AS reached_shoppers_pct, sum(not_passed_on_amount) AS not_passed_on_amount, "
+        "sum(gap_beyond_disputes_amount) AS not_passed_on_beyond_disputes_amount, "
+        "sum(CASE WHEN not_passed_on_amount > 0 THEN 1 ELSE 0 END) AS fell_short "
+        "FROM kpi.promo_pass_through WHERE suggestion <> 'not_enough_data' HAVING count(*) > 0",
+        "Of {fee_paid} paid for price cuts, {reached_shoppers_pct} reached shoppers. "
+        "{not_passed_on_amount} was not passed on, {not_passed_on_beyond_disputes_amount} of it "
+        "in months no dispute can claim.",
+    ),
+    Total(
         "kpi.recovery_scores",
         "All open disputes",
         "SELECT count(*) AS disputes, sum(amount) AS amount, "
@@ -264,6 +277,57 @@ QUESTIONS: tuple[Question, ...] = (
         impact="Running it as agreed could win back up to {missed_revenue} of sales for the same fee.",
     ),
     Question(
+        "kpi.promo_pass_through",
+        "Price cuts worth less to shoppers than the fee, even in the weeks they ran",
+        "SELECT agreement_id, retailer_id, fee_paid, discount_amount, pass_through_pct, "
+        "not_passed_on_amount, fee_per_promo_unit, discount_per_promo_unit_amount, "
+        "fee_if_paid_per_unit FROM kpi.promo_pass_through WHERE suggestion = 'pay_per_unit' "
+        "ORDER BY not_passed_on_amount DESC, 1",
+        "Ask retailer {retailer_id} to replace the fixed fee of {agreement_id} with a payment "
+        "per unit sold.",
+        "Shoppers got {discount_amount} of discount for {fee_paid} of fees.",
+        "high",
+        goal="cut_spend",
+        impact="Paid per unit sold, the fee would have been about {fee_if_paid_per_unit}.",
+    ),
+    Question(
+        "kpi.promo_pass_through",
+        "Price cuts that were fair while they ran, but ran in too few weeks",
+        "SELECT agreement_id, retailer_id, fee_paid, live_weeks_pct, not_passed_on_amount "
+        "FROM kpi.promo_pass_through WHERE suggestion = 'pay_for_live_weeks' "
+        "ORDER BY not_passed_on_amount DESC, 1",
+        "Agree with retailer {retailer_id} to pay {agreement_id} only for weeks the price is "
+        "live.",
+        "The promotional price was live in {live_weeks_pct} of the weeks.",
+        goal="fix_execution",
+        impact="About {not_passed_on_amount} of the fee bought weeks at full price.",
+    ),
+    Question(
+        "kpi.promo_pass_through",
+        "Money not passed on, by retailer",
+        "SELECT retailer_id, count(*) AS agreements, sum(fee_paid) AS fee_paid, "
+        "sum(not_passed_on_amount) AS not_passed_on_amount, 100.0 * (sum(fee_paid) - "
+        "sum(not_passed_on_amount)) / nullif(sum(fee_paid), 0) AS reached_shoppers_pct "
+        "FROM kpi.promo_pass_through WHERE suggestion <> 'not_enough_data' GROUP BY 1 "
+        "HAVING sum(not_passed_on_amount) > 0 ORDER BY 4 DESC, 1",
+        "Ask retailer {retailer_id} for weekly sales and price data in the next contract.",
+        "It has the largest gap: {not_passed_on_amount} of {fee_paid} did not reach "
+        "shoppers.",
+        goal="strengthen_proof",
+        impact="Seeing the price each week lets the brand pay only for what shoppers got.",
+    ),
+    Question(
+        "kpi.promo_pass_through",
+        "Price cuts where the retailer added to what the brand paid",
+        "SELECT agreement_id, retailer_id, fee_paid, discount_amount, pass_through_pct "
+        "FROM kpi.promo_pass_through WHERE suggestion = 'invest' "
+        "ORDER BY discount_amount - fee_paid DESC, 1",
+        "Offer retailer {retailer_id} the next price cut, on the terms of {agreement_id}.",
+        "Shoppers got {discount_amount} of discount for {fee_paid} of fees.",
+        goal="earn_more",
+        impact="The same rupee of fee buys shoppers a bigger discount here.",
+    ),
+    Question(
         "kpi.deduction_anomalies",
         "Retailer months that look unusual",
         "SELECT retailer_id, month, kind, flagged, deductions, rate_pct, baseline_rate_pct, "
@@ -385,6 +449,12 @@ GENERAL: dict[str, tuple[tuple[str, str], ...]] = {
         (
             "Agree how success will be measured before a promotion starts.",
             "A shared measure makes it easier to extend or renegotiate on facts.",
+        ),
+    ),
+    "kpi.promo_pass_through": (
+        (
+            "Agree in each contract what the fee buys and how both sides will see it.",
+            "A shared view of price and sales makes a gap a fact to discuss, not an accusation.",
         ),
     ),
     "kpi.store_visit_plan": (

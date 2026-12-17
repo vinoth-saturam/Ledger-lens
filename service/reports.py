@@ -1283,6 +1283,247 @@ def reorder_detail(ctx: Context, key: str) -> Row | None:
     return None
 
 
+# --- promotion pass-through -----------------------------------------------------------
+
+NO_PASS_THROUGH = (
+    "The latest run did not include the promotion pass-through step. Run the Promotion "
+    "pass-through canvas (a test run is enough) to fill this report."
+)
+TERMS_TO_ASK = {
+    "pay_per_unit": (
+        "Pay per unit sold",
+        "The fee was worth more than the discount even while the price was live: pay for each "
+        "unit sold at the promotional price, up to today's fee.",
+    ),
+    "pay_for_live_weeks": (
+        "Pay for the live weeks",
+        "The discount was fair while it ran, but too many weeks were at full price: pay only "
+        "for the weeks the price was live.",
+    ),
+    "invest": (
+        "Invest here",
+        "Shoppers got clearly more than the brand paid for: a partner to move promotion money to.",
+    ),
+    "keep": ("Keep", "The fee was passed on to shoppers."),
+    "not_enough_data": (
+        "Not enough data",
+        "The regular price is not known, or nothing was sold while it ran.",
+    ),
+}
+
+
+def _pass_through_rows(ctx: Context) -> list[Row] | None:
+    """The run's estimates, or None when the run did not take the pass-through step."""
+    if ctx.run is None:
+        return []
+    if "passthrough" not in (ctx.run.progress or {}).get("plan", []):
+        return None
+    return list(ctx.run.pass_through or [])
+
+
+def _added(rows: list[Row], key: str) -> Decimal:
+    return sum((Decimal(str(r[key])) for r in rows), ZERO)
+
+
+def passthrough(ctx: Context) -> Row:
+    found = _pass_through_rows(ctx)
+    if found is None:
+        return _run_report(ctx, empty=NO_PASS_THROUGH)
+    found.sort(key=lambda e: (-e["not_passed_on_amount"], e["agreement_id"]))
+    known = [e for e in found if e["suggestion"] != "not_enough_data"]
+    fees = _added(known, "fee_paid")
+    gap = _added(known, "not_passed_on_amount")
+    beyond = _added(known, "gap_beyond_disputes_amount")
+
+    by_retailer: dict[str, list[Row]] = defaultdict(list)
+    for e in known:
+        by_retailer[e["retailer_id"]].append(e)
+    retailer_rows: list[Row] = []
+    for ident, some in by_retailer.items():
+        paid, short = _added(some, "fee_paid"), _added(some, "not_passed_on_amount")
+        retailer_rows.append(
+            {
+                "retailer": ctx.retailer(ident),
+                "agreements": len(some),
+                "fees": money(paid),
+                "reached": pct(paid - short, paid),
+                "gap": money(short),
+                "beyond": money(_added(some, "gap_beyond_disputes_amount")),
+                "short": sum(1 for e in some if e["not_passed_on_amount"] > 0),
+            }
+        )
+    retailer_rows.sort(key=lambda r: (-r["gap"], r["retailer"]))
+    terms: list[Row] = []
+    for code, (label, meaning) in TERMS_TO_ASK.items():
+        some = [e for e in found if e["suggestion"] == code]
+        if some:
+            terms.append(
+                {
+                    "action": label,
+                    "agreements": len(some),
+                    "fees": money(_added(some, "fee_paid")),
+                    "per_unit": money(_added(some, "fee_if_paid_per_unit")),
+                    "saving": money(
+                        _added(some, "fee_paid") - _added(some, "fee_if_paid_per_unit")
+                    ),
+                    "meaning": meaning,
+                }
+            )
+    rows: list[Row] = [
+        {
+            "_key": e["agreement_id"],
+            "agreement": e["agreement_id"],
+            "retailer": ctx.retailer(e["retailer_id"]),
+            "months": e["months"],
+            "fees": e["fee_paid"],
+            "discount": e["discount_amount"],
+            "through": e["pass_through_pct"],
+            "gap": e["not_passed_on_amount"],
+            "beyond": e["gap_beyond_disputes_amount"],
+            "live": e["live_weeks_pct"],
+            "paid_unit": e["fee_per_promo_unit"],
+            "got_unit": e["discount_per_promo_unit_amount"],
+            "action": TERMS_TO_ASK.get(e["suggestion"], (words(e["suggestion"]),))[0],
+            "why": e["why"],
+        }
+        for e in found
+    ]
+    return _run_report(
+        ctx,
+        stats=[
+            stat("Paid for price cuts", money(fees), "money"),
+            stat("Reached shoppers", pct(fees - gap, fees), "pct"),
+            stat("Not passed on", money(gap), "money"),
+            stat("Of that, beyond any dispute", money(beyond), "money"),
+            stat(
+                "Agreements that fell short",
+                sum(1 for e in known if e["not_passed_on_amount"] > 0),
+            ),
+        ],
+        split={
+            "title": "Where each ₹100 paid for price cuts went",
+            "parts": [
+                {
+                    "label": "Reached shoppers as a lower price",
+                    "value": money(fees - gap),
+                    "pct": pct(fees - gap, fees),
+                    "tone": "good",
+                },
+                {
+                    "label": "Not passed on, in months a dispute can claim",
+                    "value": money(gap - beyond),
+                    "pct": pct(gap - beyond, fees),
+                    "tone": "warn",
+                },
+                {
+                    "label": "Not passed on, only the next contract can fix",
+                    "value": money(beyond),
+                    "pct": pct(beyond, fees),
+                    "tone": "bad",
+                },
+            ],
+        }
+        if fees
+        else None,
+        sections=[
+            section(
+                "terms",
+                "What to ask for in the next contract",
+                [
+                    col("action", "Ask"),
+                    col("agreements", "Agreements", "int"),
+                    col("fees", "Fees paid", "money"),
+                    col("per_unit", "If paid per unit sold", "money"),
+                    col("saving", "Difference", "money"),
+                    col("meaning", "Why"),
+                ],
+                terms,
+                "If paid per unit sold: the brand pays for the discount shoppers really got, "
+                "never more than the fee it paid.",
+            ),
+            section(
+                "retailers",
+                "Retailers, by money not passed on",
+                [
+                    col("retailer", "Retailer"),
+                    col("agreements", "Agreements", "int"),
+                    col("short", "Fell short", "int"),
+                    col("fees", "Fees paid", "money"),
+                    col("reached", "Reached shoppers", "pct"),
+                    col("gap", "Not passed on", "money"),
+                    col("beyond", "Beyond any dispute", "money"),
+                ],
+                retailer_rows,
+                "Each agreement counts up to its own fee, so a generous one does not hide "
+                "another that fell short.",
+            ),
+            section(
+                "agreements",
+                "Every price-cut agreement",
+                [
+                    col("agreement", "Agreement"),
+                    col("retailer", "Retailer"),
+                    col("months", "Months", "int"),
+                    col("fees", "Fees paid", "money"),
+                    col("discount", "Discount shoppers got", "money"),
+                    col("through", "Passed through", "pct"),
+                    col("gap", "Not passed on", "money"),
+                    col("beyond", "Beyond any dispute", "money"),
+                    col("live", "Weeks the price was live", "pct"),
+                    col("paid_unit", "Paid per unit", "money"),
+                    col("got_unit", "Shopper got per unit", "money"),
+                    col("action", "Ask"),
+                ],
+                rows,
+                "The discount is units sold times the drop below the store's own regular "
+                "price. Above 100% the retailer gave more than the brand paid. Open an "
+                "agreement for the reason and its stores.",
+            ),
+        ]
+        if rows
+        else [],
+        note="An estimate to negotiate with, not a finding: it never changes a deduction, an "
+        "amount or a filing. What the retailer pays for the goods is not in the data, so this "
+        "is not its profit. The brand can change what it pays for, not set the shelf price: "
+        "have legal check the wording.",
+        empty=""
+        if rows
+        else NO_RUN
+        if ctx.run is None
+        else "No agreement in this run pays for a price cut.",
+    )
+
+
+def passthrough_detail(ctx: Context, key: str) -> Row | None:
+    for e in _pass_through_rows(ctx) or []:
+        if e["agreement_id"] != key:
+            continue
+        files = ", ".join(x["id"] for x in e["evidence"])
+        return {
+            "title": f"{key}: {TERMS_TO_ASK.get(e['suggestion'], (words(e['suggestion']),))[0]}",
+            "text": f"{e['why']} Paid per unit sold, the fee would have been "
+            f"{inr(e['fee_if_paid_per_unit'])}. {e['disputable_months']} of {e['months']} "
+            f"month(s) fell below the compliance threshold. Terms from {files}. The stores "
+            "that gave the least discount come first.",
+            "columns": [
+                col("store", "Store"),
+                col("live", "Weeks the price was live", "pct"),
+                col("units", "Units at the promotional price", "int"),
+                col("discount", "Discount shoppers got", "money"),
+            ],
+            "rows": [
+                {
+                    "store": x["store_id"],
+                    "live": x["live_weeks_pct"],
+                    "units": x["promo_units"],
+                    "discount": x["discount_amount"],
+                }
+                for x in e["stores"]
+            ],
+        }
+    return None
+
+
 # --- revenue opportunities ------------------------------------------------------------
 
 NO_OPPORTUNITIES = (
@@ -1833,6 +2074,7 @@ REPORTS: dict[str, tuple[Build, Detail]] = {
     "forecast": (forecast, forecast_detail),
     "roi": (roi, roi_detail),
     "reorder": (reorder, reorder_detail),
+    "passthrough": (passthrough, passthrough_detail),
     "opportunities": (opportunities, opportunity_detail),
     "results": (results, results_detail),
     "validation": (validation, lambda ctx, key: None),

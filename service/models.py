@@ -390,6 +390,8 @@ class Run(Base):
     roi: Mapped[list[Any]] = mapped_column(Json, default=list)
     # The promotion reorder step's proposal per promotion proposed for extension, read from the step's own output
     reorder: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # The promotion pass-through step's estimate per price-cut agreement, read from the step's own output
+    pass_through: Mapped[list[Any]] = mapped_column(Json, default=list)
     # What the revenue opportunities steps found: {"anomalies": [...], "visits": {...}, "scores": {...}}, each read from the
     # step's own output (so a run of a smaller flow keeps it too)
     opportunities: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)

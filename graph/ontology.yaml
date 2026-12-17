@@ -105,6 +105,11 @@ run_kpis:
     block: propose_promo_reorder
     definition: One row per agreement and product for each promotion proposed for extension - the weekly units of its last promoted weeks, the units to order for the extension plus lead time with a safety margin (whole cases), the recent selling price, the value, and whether a store reported out of stock recently.
     used_for: the Promotion ROI report; a proposal to order, it never decides a finding or a filing
+  promo_pass_through:
+    table: kpi.promo_pass_through
+    block: estimate_promo_pass_through
+    definition: One row per price-cut agreement - the fees paid, the discount shoppers got in its stores over the same months (units sold times the drop below the regular price), the share passed through, the amount not passed on, the part of it that no dispute can recover, the share of weeks the price was live, what the brand paid and the shopper got per unit, the fee had it been paid per unit, and a suggestion for the next contract.
+    used_for: the Promotion pass-through report; an estimate to negotiate with, it never decides a finding or a filing
   deduction_anomalies:
     table: kpi.deduction_anomalies
     block: detect_deduction_anomalies
@@ -177,6 +182,16 @@ area_kpis:
     unit: percent
     definition: Incremental revenue at the brand's gross margin, less the fees paid, over the fees paid, across agreements with a baseline. Incremental revenue is what the promoted store-product pairs sold above their own market-adjusted baseline. Supporting evidence only.
     source: kpi.promo_roi (estimate_promo_roi)
+  pass_through:
+    name: Fees that reached shoppers
+    unit: percent
+    definition: The part of price-cut fees that shoppers got back as a discount, each agreement counted up to its own fee, over those fees. The discount is units sold times the drop below the regular price. Supporting evidence only.
+    source: kpi.promo_pass_through (estimate_promo_pass_through)
+  not_passed_on:
+    name: Not passed on to shoppers
+    unit: INR
+    definition: Price-cut fees that the discount given to shoppers does not cover, added up over the agreements that fell short. It is not the retailer's profit, which the data cannot show. Supporting evidence only.
+    source: kpi.promo_pass_through (estimate_promo_pass_through)
   promo_reorder:
     name: Units to reorder for extended promotions
     unit: units

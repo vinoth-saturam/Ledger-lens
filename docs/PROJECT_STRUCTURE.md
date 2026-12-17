@@ -47,7 +47,7 @@ Gradient-2026/
 │   │   └── references.json      reference_text words                                     D4   exists
 │   └── out/                     generated data, git-ignored                                   created by make data
 │
-├── blocks/                      31 blocks, one folder each (section 2)                  B1–B16, A3, Y1–Y12
+├── blocks/                      32 blocks, one folder each (section 2)                  B1–B16, A3, Y1–Y12
 │   ├── layers.yaml              which layer each block belongs to, for the Studio library      exists
 │   └── README.md                how to write a block; the list                                exists
 │
@@ -63,7 +63,7 @@ Gradient-2026/
 ├── usecase/
 │   ├── run.py                   organisers' runner; writes the spend line with tokens and price  exists
 │   ├── model_guard.py           model retries, daily spend cap, log redaction (runner and app only)  exists
-│   └── usecase.yaml             the chain of 26 steps, settings, results: mapping        B17  exists
+│   └── usecase.yaml             the chain of 27 steps, settings, results: mapping        B17  exists
 │
 ├── research/
 │   ├── eval.py                  runs the chain, scores, writes the scorecard; we add     R1   exists (organisers' frame)
@@ -103,7 +103,7 @@ Gradient-2026/
 
 Every folder under `blocks/` is checked by the contract test (`find_block_dirs` in `contract/manifest.py`): it must hold a working `block.py`, `manifest.yaml` and `test_block.py`. So a block folder is created **by its owner when the task starts**, by copying a sample block from `examples/sample_reviews/blocks/` and renaming it. An empty placeholder folder would fail `make check`.
 
-Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras listed. Rows 1 to 17 are the blocks the statement's six stages need. Rows 18 to 25 run after the findings and change none of them (the Studio's report steps). Rows 26 to 28 are app-only insight steps (`usecase/insights.yaml`), and rows 29 and 30 are flow helpers the Studio canvas uses. `make eval` and `make demo` run 25 different blocks in 26 steps (`apply_finding_rules` runs twice).
+Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras listed. Rows 1 to 17 are the blocks the statement's six stages need. Rows 18 to 25 run after the findings and change none of them (the Studio's report steps). Rows 26 to 28 are app-only insight steps (`usecase/insights.yaml`), and rows 29 and 30 are flow helpers the Studio canvas uses. Rows 31 and 32 were added after the hand-in: an app-only insight step and a report step. `make eval` and `make demo` run 26 different blocks in 27 steps (`apply_finding_rules` runs twice).
 
 | # | Folder `blocks/<name>/` | Statement stage | ROIzor kind | Extra files | Task | Lane |
 |---|---|---|---|---|---|---|
@@ -138,6 +138,7 @@ Each folder holds `block.py`, `manifest.yaml`, `test_block.py`, plus the extras 
 | 29 | `check_condition` | flow helper: yes or no on a number or a list, so a flow can branch | branch | none | Y11 | APP |
 | 30 | `notify_email` | flow helper: writes an .eml to the outbox, never sends | executor | none | Y12 | APP |
 | 31 | `recommend_actions_agent` | app only: what to do next in each Subject Area, citing the run's figures, plus labelled general good practice | agent | `prompt.md`, `facts.py`, `terms.py`, `sqlguard.py` | added after hand-in | APP |
+| 32 | `estimate_promo_pass_through` | report: how much of a price-cut fee reached shoppers, and what to ask for in the next contract | executor | none | added after hand-in | REPORT |
 
 `prompt.md` follows ROIzor's 8-section skill shape (header, identity, inputs, phases, rules, output, worked example, refusal and uncertainty).
 

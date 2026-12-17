@@ -34,6 +34,7 @@ REPORT_STEP = {
     "forecast": "forecast",
     "roi": "roi",
     "reorder": "reorder",
+    "passthrough": "passthrough",
     "opportunities": "opportunities",
     # The statement's own report: the run's results and the checks behind the pass test
     "results": "route",

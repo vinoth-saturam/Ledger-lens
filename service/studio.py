@@ -70,7 +70,7 @@ COLUMNS = (
     ("match", "refs", "rules", "agent", "final", "verify", "selfcheck"),
     ("route",),
     ("cap", "file", "rollback", "outcomes", "forecast", "roi"),
-    ("anomaly", "visitplan", "score", "opportunities", "reorder"),
+    ("anomaly", "visitplan", "score", "opportunities", "reorder", "passthrough"),
     catalog.INSIGHT_IDS,
 )
 RECOMMEND = "recommend"  # the AI recommendations step (usecase/insights.yaml)
@@ -93,6 +93,7 @@ SUBJECT_REPORTS: dict[str, tuple[str, ...]] = {
     "dispute-recovery": ("ledger", "queue"),
     "recovery-forecast": ("forecast", "queue"),
     "promotion-roi": ("roi",),
+    "promotion-pass-through": ("passthrough",),
     "revenue-opportunities": ("opportunities",),
     "promotion-agreements": ("agreements",),
     "store-execution": ("compliance",),
@@ -127,6 +128,7 @@ REPORT_TITLES = {
     "forecast": "Recovery forecast",
     "roi": "Promotion ROI",
     "reorder": "Promotion reorder",
+    "passthrough": "Promotion pass-through",
     "opportunities": "Revenue opportunities",
     "results": "Run results",
     "validation": "Validation",
@@ -140,6 +142,7 @@ OPTIONAL_STEPS = (
     "score",
     "opportunities",
     "reorder",
+    "passthrough",
 )
 # A step that reads other optional steps is drawn after them, one connection from each
 FED_BY = {"opportunities": ("roi", "anomaly", "visitplan", "score")}
@@ -674,6 +677,13 @@ def business_areas(
                     ("promo_roi", "missed_promo_revenue"),
                     ("roi",),
                     SUBJECT_REPORTS["promotion-roi"],
+                ),
+                subject(
+                    "promotion-pass-through", "Promotion pass-through",
+                    ("agreements", "sales_weekly", "products", "stores"),
+                    ("pass_through", "not_passed_on"),
+                    ("passthrough",),
+                    SUBJECT_REPORTS["promotion-pass-through"],
                 ),
                 subject(
                     "revenue-opportunities", "Revenue opportunities",

@@ -1,5 +1,5 @@
 # The insight steps: the semantic layer, KPI proposals, the approved KPIs and the AI recommendations. They run after the
-# 26 evaluated steps and are NOT part of `make eval` / `make demo` (the scorecard describes the
+# 27 evaluated steps and are NOT part of `make eval` / `make demo` (the scorecard describes the
 # evaluated pipeline only). The web app appends them to its runs; the Studio shows them as cards
 # after "KPIs" (`sg-semantic`, `sg-proposals`, `sg-approved`, `sg-recommend`).
 #
@@ -36,6 +36,8 @@ steps:
         recorded in the data. The business pays retailers promotion fees and wants a better return on
         them: win back fees that were not earned, spend less on promotions that do not pay, repeat the
         ones that do, and get stores to run what is paid for. Return on fees is an estimate made from
-        sales revenue, not profit.
+        sales revenue, not profit. What a retailer pays for the goods is not in the data, so never claim
+        to know its profit. The brand may link its own fee to proof, such as paying per unit sold at the
+        promotional price or asking for weekly sales data; it never tells a retailer what price to charge.
     # A canvas may leave any of these steps out: the block then works without that input
     inputs: {semantic: $semantic.semantic, kpis: $approved.computed, agreements: $agreements.agreements}

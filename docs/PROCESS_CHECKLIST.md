@@ -8,7 +8,7 @@ Source: the organisers' one-page process note (generator = the exam, system = th
 |---|---|---|---|
 | 1 | `make data` makes every table, every document and the key; self-checks pass | done | `data/generate.py`, `data/gen/checks.py` (the oracle recomputes findings from the files). `make data SEED=n OUT=dir` |
 | 2 | Hand-labelled set done, disagreement rate known, generator fixed | done | `research/hand_labels.csv`: 100 labels, 0 disagreements. Items were picked with the key so every finding and tag appears; labels were made without it |
-| 3 | Every stage runs end to end | done | `usecase/usecase.yaml`: 26 steps. `make demo DATA_DIR=dir` prints "Run ok: 26/26 steps" |
+| 3 | Every stage runs end to end | done | `usecase/usecase.yaml`: 27 steps. `make demo DATA_DIR=dir` prints "Run ok: 27/27 steps" |
 | 4 | `make eval` writes `results.json` and `scorecard.md`; `make demo` runs | done | `make eval DATA_DIR=dir`; also runs with `_key/` removed |
 | 5 | At least one block passes the contract test | done | all 30 blocks: `tests/test_contract.py` (inside `make check`) |
 | 6 | Ran on the other team's data and fixed what broke | done | `research/other_team_seed6000.md`; the fix it led to is the empty-load guard in `load_tables` |
@@ -75,7 +75,7 @@ The list that matters tonight is `docs/SUBMISSION_CHECKLIST.md` section 2: the f
 ```bash
 make check
 make data SEED=1001 OUT=data/out
-make eval DATA_DIR=data/out        # expect: Run ok: 26/26 steps; five PASS lines in research/scorecard.md
-make demo DATA_DIR=data/out        # expect: Run ok: 26/26 steps; outbox/ unchanged
+make eval DATA_DIR=data/out        # expect: Run ok: 27/27 steps; five PASS lines in research/scorecard.md
+make demo DATA_DIR=data/out        # expect: Run ok: 27/27 steps; outbox/ unchanged
 rm -rf data/out/_key && make eval DATA_DIR=data/out   # expect: results.json written, scoring skipped
 ```

@@ -21,7 +21,7 @@ Sources: handbook §2, §6, §10, §11 and `problem-statement/Statement_3_CPG.md
 | 1 | Merge the docs branch into `main` through a pull request | team | `make check` must pass on `main` |
 | 2 | ~~Run `make eval` on **the other team's data folder** and fix what breaks~~ **Done 14 and 15 Dec:** their seed 6000 folder passes all five pass-test lines (`research/other_team_seed6000.md`). Two earlier folders did not load (id formats, deduction dates); the run still said ok with 0 deductions, which is listed as an open gap in the decision note | team + mentor | Handbook §6 and §9. The judges use both teams' generators, so this was the best test of the Result score (15 points) |
 | 3 | ~~Record the five-minute video~~ **Recorded 15 Dec:** `demo/video/Demo_Walkthrough.mp4` and `demo/video/Demo_walkthrough.srt`, about 5 min. It is new, so it needs a commit and a retag of `final`. Upload it where the hackathon channel says | team | Handbook §10 |
-| 4 | ~~Fresh-copy run of every `make` command~~ **Done 15 Dec, offline:** a new clone with `.env.example` copied to `.env`: `make setup`, `make check` (723 passed, 3 skipped), `make data SEED=1001`, `make eval` (26/26, all five lines pass), `make demo` (outbox empty), `make eval` without `_key/`. Not done: a run with a model provider filled in, and a clone from GitHub rather than from the local repo | team | Handbook §10 gate |
+| 4 | ~~Fresh-copy run of every `make` command~~ **Done 15 Dec, offline:** a new clone with `.env.example` copied to `.env`: `make setup`, `make check` (723 passed, 3 skipped), `make data SEED=1001`, `make eval` (27/27, all five lines pass), `make demo` (outbox empty), `make eval` without `_key/`. Not done: a run with a model provider filled in, and a clone from GitHub rather than from the local repo | team | Handbook §10 gate |
 | 5 | ~~Tag `final` and push the tag~~ **Done 15 Dec:** the tag was moved to `main` at `c21bbc5`. Code changes since (empty-load guard, price default) need a new retag; see the notes under this table | team | Hand-in; the demo runs from the tag |
 | 7 | ~~Add a guard so a run that loads 0 deductions fails~~ **Done 15 Dec:** `load_tables` 1.1.0 raises when `required_tables` (default `deductions`) keeps no clean row; the run ends `failed`, `results.json` has `complete: false` and the error. Tested on a folder with every deduction dated inside its own period | team | Was an open gap in the decision note |
 | 8 | Tell the mentor about the `contract/store.py` `write_query` addition (commit 8448a78, 5 Dec, 25 lines, used by `load_tables` and the KPI blocks). Suggested text: "We added `Store.write_query` to `contract/store.py` to build the clean and KPI layers as SQL; nothing else in `contract/` changed. Please confirm the judges' runner has it, or tell us to remove it." | team (needs a person to send) | Handbook says never change `contract/` |
@@ -40,8 +40,8 @@ cp .env.example .env            # edit only the variables .env.example lists
 make setup
 make check                      # expect: ruff and mypy clean, 723 passed, 3 skipped
 make data SEED=1001 OUT=data/out
-make eval DATA_DIR=data/out     # expect: "Run ok: 26/26 steps" and five PASS lines in research/scorecard.md
-make demo DATA_DIR=data/out     # expect: "Run ok: 26/26 steps", approvals pending, nothing in outbox/
+make eval DATA_DIR=data/out     # expect: "Run ok: 27/27 steps" and five PASS lines in research/scorecard.md
+make demo DATA_DIR=data/out     # expect: "Run ok: 27/27 steps", approvals pending, nothing in outbox/
 rm -rf data/out/_key && make eval DATA_DIR=data/out   # expect: results.json written, scoring skipped (how the judges run it)
 ```
 
@@ -74,7 +74,7 @@ If the local demo fails, the app also runs on Azure from the same code. The hand
 | Sign in | email from `terraform.tfvars`; password: `terraform -chdir=deploy/terraform output -raw admin_password` | the Studio opens |
 | Which commit is live | `terraform -chdir=deploy/terraform output -raw deployed_commit` | the `final` commit, with no `-dirty` |
 | Quick check | `bash deploy/scripts/smoke_test.sh` | `All checks passed.` |
-| Scored result | `bash deploy/scripts/smoke_test.sh --run` | 26/26 steps, no valid deduction filed, at least 72 auto-filed (about 10 minutes, uses the model) |
+| Scored result | `bash deploy/scripts/smoke_test.sh --run` | 27/27 steps, no valid deduction filed, at least 72 auto-filed (about 10 minutes, uses the model) |
 | Redeploy the tag | `git checkout final && bash deploy/scripts/deploy.sh --require-clean --verify` | image stamped with the `final` commit |
 | Go back | `bash deploy/scripts/rollback.sh` then `... <tag>` | the earlier image is live |
 

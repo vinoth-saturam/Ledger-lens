@@ -5,6 +5,7 @@
  */
 import {
   Activity,
+  HandCoins,
   Megaphone,
   MousePointerClick,
   Users,
@@ -103,6 +104,7 @@ const lu = (node: IconNode): IconData =>
   node.map(([tag, attrs]) => [tag, { ...(attrs as Record<string, string | number>), fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }] as const);
 
 export const ActivityIcon = lu(Activity);
+export const HandCoinsIcon = lu(HandCoins);
 export const PanelLeftCloseIcon = lu(PanelLeftClose);
 export const PanelLeftOpenIcon = lu(PanelLeftOpen);
 export const MegaphoneIcon = lu(Megaphone);

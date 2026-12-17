@@ -461,6 +461,20 @@ export const GUIDES: Doc[] = [
     follow: ["Which promotions should we extend?"],
   }),
   g({
+    id: "rule-promo-pass-through",
+    title: "Promotion pass-through",
+    pages: ["report"],
+    tags: "pass through retailer margin discount shoppers price cut kept not shared fee per unit contract negotiate profit",
+    text: "Promotion pass-through says how much of the money paid for price cuts reached shoppers. It adds up the discount shoppers got in the agreement's stores (units sold times the drop below the store's own regular price) and sets it against the fees for the same months. What the discount does not cover was paid but not passed on. It changes no finding, amount or filing.",
+    points: [
+      "Beyond any dispute: the part of the gap in months that met the compliance threshold, so only the next contract can fix it.",
+      "Pay per unit sold: the fee was worth more than the discount even while the price was live.",
+      "Pay for the live weeks: the discount was fair while it ran, but too many weeks were at full price. Invest here: the retailer gave more than the brand paid.",
+      "It is not the retailer's profit: what the retailer pays for the goods is not in the data.",
+    ],
+    follow: ["Which retailers did not pass the promotion money on to shoppers?"],
+  }),
+  g({
     id: "rule-promo-reorder",
     title: "Promotion reorder",
     pages: ["report"],
@@ -535,7 +549,7 @@ export const GUIDES: Doc[] = [
     tags: "business area subject area commercial finance key account management shelfguard report validation results promotion deductions dispute recovery agreements store execution sales performance promotion roi recovery forecast",
     text: "A Business Area is the function that owns an outcome (Commercial finance, Key account management). A Subject Area is a view of the pipeline for one problem: its tables, steps, KPIs and reports.",
     points: [
-      "Commercial finance: ShelfGuard Report (the statement's use case, first), Promotion deductions, Dispute recovery, Recovery forecast, Promotion ROI, Revenue opportunities.",
+      "Commercial finance: ShelfGuard Report (the statement's use case, first), Promotion deductions, Dispute recovery, Recovery forecast, Promotion ROI, Promotion pass-through, Revenue opportunities.",
       "ShelfGuard Report holds only the statement's steps and reports what the run decided and checked; every other Subject Area is a business view with its KPIs.",
       "Key account management: Promotion agreements, Store execution, Sales performance.",
       "The Blocks tab lists each Subject Area's own steps and, collapsed, “Needs these steps first”.",

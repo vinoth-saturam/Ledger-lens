@@ -45,7 +45,7 @@ This is the hackathon's Statement 3 (CPG, "dispute promotion deductions that wer
 | Word | Simple meaning |
 |---|---|
 | **Block** | One small, tested step with a fixed input and a fixed output. Like one worker on an assembly line |
-| **Pipeline / use case** | The whole assembly line: 26 steps, one after another. Written in `usecase/usecase.yaml` |
+| **Pipeline / use case** | The whole assembly line: 27 steps, one after another. Written in `usecase/usecase.yaml` |
 | **Model / LLM** | An AI that reads and writes text (we used `gpt-6.2-sol`). It is good at reading messy text, but it can make things up |
 | **Agent** | A model that is allowed to look things up with tools and decide what to look at next. Ours only handles unclear cases |
 | **Rules** | Plain code that says "if this, then that". Always gives the same answer |
@@ -112,7 +112,7 @@ The hackathon forbids real data. Also, only made-up data has an answer key, so w
 
 ---
 
-## Part 5. The 26 steps, one by one
+## Part 5. The 27 steps, one by one
 
 The pipeline is a list in `usecase/usecase.yaml`. Each step is a **block** in `blocks/`. Each block has three files: `block.py` (the code), `manifest.yaml` (what it needs and produces, and when to use it) and `test_block.py` (its tests).
 
@@ -166,8 +166,9 @@ These run last. They change **no finding, amount or route**.
 | 24 | `score_recovery` | How likely each open dispute is to be won, learned from settled disputes |
 | 25 | `rank_revenue_opportunities` | One ranked list of the above. A model may write a one-line headline; it never ranks |
 | 26 | `propose_promo_reorder` | For each promotion worth extending, works out how many units to reorder per product (recent weekly sales, plus lead time and a safety margin, in whole cases) and which stores ran out of stock. No model; changes no finding, amount or route |
+| 27 | `estimate_promo_pass_through` | How much of the fee paid for a price cut reached shoppers as a lower price, and what to ask for in the next contract. No model; changes no finding, amount or route |
 
-> The step numbers in our team documents sometimes differ by one (the interface table calls them 1 to 18 plus "10b" and "12b"). Say "26 steps" and you are right.
+> The step numbers in our team documents sometimes differ by one (the interface table calls them 1 to 18 plus "10b" and "12b"). Say "27 steps" and you are right.
 
 ### The seven finding rules (first one that applies decides)
 | # | Rule | Result |
@@ -305,7 +306,7 @@ The blocks, grouped: **load and read** (`load_tables`, `parse_agreement_terms`, 
 ### `usecase/`
 | File | Purpose |
 |---|---|
-| `usecase.yaml` | **The use case spec**: the 26 steps and which step feeds which. This is a hand-in item |
+| `usecase.yaml` | **The use case spec**: the 27 steps and which step feeds which. This is a hand-in item |
 | `run.py` | The runner: runs the steps in order, passes each only what it asked for, records everything |
 | `insights.yaml` | Four extra steps the web app appends (semantic layer, KPI proposals, approved KPIs, AI recommendations). Not part of `make eval` |
 
@@ -392,7 +393,7 @@ cp .env.example .env
 make check                    # all tests (several minutes)
 make data SEED=42 OUT=data/out
 make eval DATA_DIR=data/out   # scorecard
-make demo DATA_DIR=data/out   # dry run of the 26 steps
+make demo DATA_DIR=data/out   # dry run of the 27 steps
 ```
 Full instructions, Windows commands and Azure steps are in `docs/RUN_GUIDE.md`.
 
@@ -420,7 +421,7 @@ Full instructions, Windows commands and Azure steps are in `docs/RUN_GUIDE.md`.
 
 1. **The problem (1 min).** "Retailers short-pay invoices and say a promotion was done. Checking each takes weeks, so wrong ones are written off."
 2. **What we built (1 min).** "ShelfGuard checks every deduction. Code decides and does the money. The AI only reads text. Anything unclear or over ₹2,00,000 goes to a person."
-3. **Live run (3 min).** Run `make demo DATA_DIR=data/out` or the web app's **Test run**. Show 26 steps finishing. Show 110 to file, 35 held, 455 left alone.
+3. **Live run (3 min).** Run `make demo DATA_DIR=data/out` or the web app's **Test run**. Show 27 steps finishing. Show 110 to file, 35 held, 455 left alone.
 4. **One filed case (1 min).** Open `outbox/dispute_D0004.md`: the evidence pack.
 5. **One held case (1 min).** Show D0060 in the analyst queue: partial ₹2,45,602.97, over the limit.
 6. **Research (2 min).** Show the matching table (A, B, C, D) and the messy-data result (74.5% to 95%).

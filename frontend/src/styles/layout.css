@@ -1016,6 +1016,20 @@ h1, h2, h3, h4 { margin: 0; }
 
 .report__trend-body { display: grid; gap: 10px; }
 
+/* One whole in parts (a report's split): blocks with a gap between them, named below */
+.split__bar, .split__legend { --split-good: #6a4ce2; --split-warn: #f2a600; --split-bad: #ec4647; }
+:root.dark :is(.split__bar, .split__legend) { --split-good: #9887ef; --split-warn: #d28e05; --split-bad: #e24d8b; }
+.split__bar { display: flex; gap: 2px; height: 28px; }
+.split__part { display: flex; align-items: center; min-width: 4px; flex-basis: 0; padding-inline-start: 8px; border-radius: 4px; overflow: hidden; white-space: nowrap; font-size: 13px; font-weight: 600; color: #fff; }
+.split__part:empty { padding: 0; }
+.split__part[data-tone="warn"], :root.dark .split__part { color: #0b0b0b; }
+:is(.split__part, .split__key)[data-tone="good"] { background: var(--split-good); }
+:is(.split__part, .split__key)[data-tone="warn"] { background: var(--split-warn); }
+:is(.split__part, .split__key)[data-tone="bad"] { background: var(--split-bad); }
+.split__legend { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0; padding: 0; list-style: none; }
+.split__legend li { display: flex; align-items: center; gap: 8px; }
+.split__key { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+
 .report__chart svg { display: block; width: 100%; height: auto; overflow: visible; cursor: crosshair; }
 .report__grid { stroke: var(--page-line); stroke-width: 1; }
 .report__area { fill: var(--report-fill); }

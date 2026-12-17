@@ -1,5 +1,5 @@
 # ShelfGuard (Statement 3, CPG). Process Automation: limits and an analyst queue, no approval step.
-# The 26 steps (25 different blocks; apply_finding_rules runs twice) and their wiring are in docs/INTERFACES.md section 5. Step ids are short names
+# The 27 steps (26 different blocks; apply_finding_rules runs twice) and their wiring are in docs/INTERFACES.md section 5. Step ids are short names
 # for each step's output: later steps read them as $<id>.<field>.
 name: shelfguard
 statement: 3
@@ -147,6 +147,13 @@ steps:
   - id: reorder
     block: propose_promo_reorder
     inputs: {agreements: $agreements.agreements, estimates: $roi.estimates}
+
+  # 27. How much of the fee paid for a price cut reached the shopper: the discount given in the covered
+  #     stores against the fees for the same months. Changes no finding, amount or route; nothing reads
+  #     its output but the Studio's Promotion pass-through report, so it can fail alone.
+  - id: passthrough
+    block: estimate_promo_pass_through
+    inputs: {agreements: $agreements.agreements, tables: $kpis.tables}
 
 # What goes into results.json (make eval): record type -> a list output of a step.
 results:

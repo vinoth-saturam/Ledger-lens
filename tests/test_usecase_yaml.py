@@ -48,6 +48,7 @@ def test_the_file_has_the_twenty_five_steps_in_order() -> None:
         "score_recovery",
         "rank_revenue_opportunities",
         "propose_promo_reorder",
+        "estimate_promo_pass_through",
     ]
 
 
@@ -84,7 +85,7 @@ def test_a_dry_run_on_seed_42_runs_every_step_and_writes_results(
         log=lambda _line: None,
     )
     assert run.record.status == "ok", run.record.error
-    assert len(run.record.steps) == 26
+    assert len(run.record.steps) == 27
     assert run.results is not None and run.results.complete
     assert len(run.results.records["deductions"]) == 600
     assert not (ROOT / "outbox").exists() or not any(

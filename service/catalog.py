@@ -64,6 +64,7 @@ STEP_INFO = {
     "score": ("track", "Score expected recovery"),
     "opportunities": ("track", "Rank revenue opportunities"),
     "reorder": ("track", "Propose promotion reorder"),
+    "passthrough": ("track", "Measure promotion pass-through"),
     # The insight steps (usecase/insights.yaml)
     "semantic": ("check", "Build the semantic layer"),
     "proposals": ("check", "Propose KPIs"),

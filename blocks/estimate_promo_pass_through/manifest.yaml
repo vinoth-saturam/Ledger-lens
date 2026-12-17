@@ -1,0 +1,86 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: estimate_promo_pass_through
+version: 1.0.0
+description: >-
+  Estimates how much of the fee a brand paid a retailer for a price cut reached the shopper. For
+  every price-cut agreement it adds up the discount shoppers got in the covered stores (units sold
+  times the drop below the regular price) and sets it against the fees for the same months. The
+  regular price is the store's own middle price in weeks no price cut covered, or the list price
+  when there are too few. What the discount does not cover was paid but not passed on; the part
+  outside months a dispute can already claim is given apart. Each agreement gets one suggestion -
+  pay_per_unit, pay_for_live_weeks, invest, keep or not_enough_data - with the reason and the
+  agreement files behind it. It changes no finding, amount or route and calls no model.
+use_when:
+  - A brand funds price cuts at retailers and wants to know how much of the money shoppers saw.
+  - The next contract is being prepared and needs facts on what to pay for, such as paying per unit sold.
+  - Weekly selling prices and units by store and product exist, during the promotion and outside it.
+not_for:
+  - Deciding a deduction's finding or disputable amount.
+  - The retailer's profit. What the retailer pays for the goods is not in the data.
+  - Telling a retailer what price to charge, which competition law may forbid; it compares the fee with what it bought.
+  - Fees for displays or shelf space, which buy a place in the store and not a discount.
+inputs:
+  - name: agreements
+    type: list[EffectiveTerms]
+    description: Effective terms; reads id, retailer, mechanic, dates, stores, products, monthly fee and the file that set each term.
+  - name: tables
+    type: dict[str, int]
+    description: The KPI tables already built in this run, with row counts. Used to run this step after the compliance step, whose kpi.agreement_month_compliance it reads.
+outputs:
+  - name: estimates
+    type: list[PassThrough]
+    description: One per price-cut agreement - fee, discount shoppers got, pass-through, amount not passed on, the part disputes cannot recover, live weeks, per-unit figures, the fee if paid per unit, suggestion, why, figures per store and evidence.
+  - name: fee_total
+    type: float
+    description: Fees for the months measured, agreements with enough data, in INR.
+  - name: discount_total
+    type: float
+    description: All discount shoppers got on those agreements, in INR. Can exceed the fees.
+  - name: reached_shoppers_total
+    type: float
+    description: The part of the fees that shoppers got as a discount, each agreement counted up to its own fee, in INR.
+  - name: not_passed_on_total
+    type: float
+    description: Fees less reached_shoppers_total, in INR.
+  - name: gap_beyond_disputes_total
+    type: float
+    description: The part of not_passed_on_total outside months that can already be disputed, in INR.
+  - name: suggestions
+    type: dict[str, int]
+    description: How many agreements got each suggestion.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.sales_weekly
+  - clean.products
+  - kpi.agreement_month_compliance
+writes:
+  - kpi.promo_pass_through
+needs_approval: false
+settings:
+  mechanics:
+    default: [price_cut]
+    description: The promotion mechanics whose fee is meant to lower the shopper's price. Others are left out.
+  min_regular_weeks:
+    default: 4
+    description: A store-product pair needs this many weeks outside a price cut for its own regular price; with fewer, the list price is used.
+  min_discount_pct:
+    default: 1.0
+    description: A week counts as live when the price is at least this far below the regular price, in percent.
+  min_coverage_pct:
+    default: 50.0
+    description: Below this share of an agreement's weeks with a known regular price, the suggestion is not_enough_data.
+  full_pass_through_pct:
+    default: 100.0
+    description: Discount as a share of the fee below which money was not passed on and a change of terms is suggested.
+  invest_min_pct:
+    default: 150.0
+    description: Discount as a share of the fee from which the retailer clearly adds its own money, so the suggestion is invest.
+  brand_share_pct:
+    default: 100.0
+    description: In the pay-per-unit comparison, the share of the shopper's discount the brand would pay. Never more than today's fee.
+use_case_types:
+  - analytics_automation
+  - decision_intelligence
+  - process_automation

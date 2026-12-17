@@ -13,7 +13,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { TextField } from "@/components/ui/text-field";
 import { activity, api, onActivity } from "@/lib/backend";
 import { rupees, when } from "@/lib/format";
-import { ChartColumnIcon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, SearchIcon, TableIcon } from "@/lib/icons";
+import { ChartColumnIcon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HandCoinsIcon, SearchIcon, TableIcon } from "@/lib/icons";
 import { TileIcon } from "./Dashboard";
 import { Icon } from "./Icon";
 import { ReportLoading, TableSkeleton } from "./Loading";
@@ -22,12 +22,15 @@ type Type = "text" | "int" | "number" | "money" | "pct" | "time";
 type Column = { key: string; label: string; type: Type };
 type Row = Record<string, string | number | null>;
 type Section = { id: string; title: string; text: string; columns: Column[]; rows: Row[] };
+type Part = { label: string; value: number; pct: number | null; tone: "good" | "warn" | "bad" };
 type Data = {
   id: string;
   title: string;
   source: string | null;
   stats: { label: string; value: number | null; type: Type }[];
   sections: Section[];
+  /** One whole split into parts, drawn as a bar above the tables */
+  split?: { title: string; parts: Part[] } | null;
   note: string;
   empty: string;
 };
@@ -120,6 +123,36 @@ function Behind({ url }: { url: string }) {
       {data.text && (data.columns.length ? <p className="muted small">{data.text}</p> : <CodeBlock code={data.text} language="markdown" maxHeight={360} />)}
       {data.columns.length > 0 && (data.rows.length ? <Table label={data.title} columns={data.columns} rows={data.rows} /> : <p className="muted small">Nothing to show.</p>)}
     </div>
+  );
+}
+
+/** One whole in parts: ₹100 as one bar, each part's rupees printed in it, and its name and amount below */
+function SplitCard({ split }: { split: NonNullable<Data["split"]> }) {
+  const parts = split.parts.filter((p) => p.value > 0);
+  const per100 = (p: Part) => `₹${Math.round(p.pct ?? 0)}`;
+  const said = (p: Part) => `${p.label}: ${per100(p)} of every ₹100, ${rupees(p.value)}`;
+  return (
+    <Card className="report__trend">
+      <CardHeader icon={<TileIcon icon={HandCoinsIcon} active />} title={split.title} titleAs="h2" />
+      <CardContent className="report__trend-body">
+        <div className="split__bar" role="img" aria-label={parts.map(said).join(". ")}>
+          {parts.map((p) => (
+            <span key={p.label} className="split__part" data-tone={p.tone} style={{ flexGrow: p.pct ?? 0 }} title={said(p)}>
+              {(p.pct ?? 0) >= 4 && per100(p)}
+            </span>
+          ))}
+        </div>
+        <ul className="split__legend small">
+          {parts.map((p) => (
+            <li key={p.label}>
+              <i className="split__key" data-tone={p.tone} aria-hidden="true" />
+              <span>{p.label}</span>
+              <strong>{rupees(p.value)}</strong>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -240,6 +273,7 @@ export function ClientReport({ id, title, useCase, bare }: { id: string; title: 
         </div>
       )}
       {report?.empty && <EmptyState icon={ChartColumnIcon} title="Nothing to report yet" text={report.empty} />}
+      {report?.split && <SplitCard split={report.split} />}
       {report?.sections.map((s) => (
         <SectionCard key={`${id}:${s.id}`} report={id} section={s} useCase={useCase} />
       ))}

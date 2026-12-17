@@ -13,6 +13,7 @@ import {
   DatabaseIcon,
   FileTextIcon,
   GaugeIcon,
+  HandCoinsIcon,
   InboxIcon,
   LandmarkIcon,
   LightbulbIcon,
@@ -111,6 +112,7 @@ const subjectIcons: Record<string, IconData> = {
   "sales-performance": TrendingUpIcon,
   "promotion-roi": WalletIcon,
   "promotion-reorder": PackageIcon,
+  "promotion-pass-through": HandCoinsIcon,
   "revenue-opportunities": LightbulbIcon,
 };
 

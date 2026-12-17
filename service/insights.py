@@ -129,6 +129,16 @@ BUILTIN: tuple[dict[str, Any], ...] = (
                 ],
             },
             {
+                "key": "promotion-pass-through",
+                "name": "Promotion pass-through",
+                "problem": "See how much of the money paid for price cuts reached shoppers, how much the retailer did not pass on, and what to ask for in the next contract. An estimate to negotiate with: it never decides a deduction.",
+                "tables": [
+                    "kpi.promo_pass_through",
+                    "clean.products",
+                    "clean.retailers",
+                ],
+            },
+            {
                 "key": "revenue-opportunities",
                 "name": "Revenue opportunities",
                 "problem": "See where the money is: which open disputes are worth working and how likely each is to be won, which retailers' deductions turned unusual, which stores to visit next month, and which promotions to extend or renegotiate. Estimates to plan with: it never decides a deduction.",
