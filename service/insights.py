@@ -22,6 +22,7 @@ from service.models import (
     BusinessArea,
     Dataset,
     KpiProposalRow,
+    RecommendationRow,
     Run,
     SemanticModelRow,
     SubjectArea,
@@ -498,6 +499,11 @@ def delete_subject_area(
             KpiProposalRow.area_key == f"{business_key}/{subject_key}"
         )
     )
+    db.execute(
+        delete(RecommendationRow).where(
+            RecommendationRow.area_key == f"{business_key}/{subject_key}"
+        )
+    )
     db.delete(row)
     db.flush()
     audit.record(
@@ -534,9 +540,12 @@ def _in_scope(ba: BusinessArea, sa: SubjectArea, scope: Scope | None) -> bool:
     return not subjects or sa.key in subjects or not sa.builtin
 
 
-def area_scopes(db: Session, scope: Scope | None = None) -> list[dict[str, Any]]:
+def area_scopes(
+    db: Session, scope: Scope | None = None, statement: bool = False
+) -> list[dict[str, Any]]:
     """What the semantic layer and the KPI proposals are told to serve: the canvas's Business Area
-    and Subject Area(s), or every area when `scope` is None or names nothing that exists."""
+    and Subject Area(s), or every area when `scope` is None or names nothing that exists.
+    statement: also the statement's own area, which takes recommendations but no KPI proposals."""
     seed_areas(db)  # an area added to the statement's own list shows without a restart
     found = []
     for ba in db.scalars(select(BusinessArea).order_by(BusinessArea.id)):
@@ -545,7 +554,7 @@ def area_scopes(db: Session, scope: Scope | None = None) -> list[dict[str, Any]]
             .where(SubjectArea.business_area_id == ba.id)
             .order_by(SubjectArea.id)
         ):
-            if sa.builtin and sa.key == STATEMENT_SUBJECT:
+            if sa.builtin and sa.key == STATEMENT_SUBJECT and not statement:
                 continue
             if not _in_scope(ba, sa, scope):
                 continue
@@ -561,7 +570,7 @@ def area_scopes(db: Session, scope: Scope | None = None) -> list[dict[str, Any]]
                 }
             )
     if not found and scope is not None:
-        return area_scopes(db, None)
+        return area_scopes(db, None, statement)
     return found
 
 
@@ -589,6 +598,28 @@ def latest_semantic(db: Session, dataset_id: int) -> SemanticModelRow | None:
     ).first()
 
 
+def saved_advice(db: Session, dataset_id: int) -> list[RecommendationRow]:
+    return list(
+        db.scalars(
+            select(RecommendationRow)
+            .where(RecommendationRow.dataset_id == dataset_id)
+            .order_by(RecommendationRow.id)
+        )
+    )
+
+
+def advice_view(row: RecommendationRow) -> dict[str, Any]:
+    """One area's recommendations as the report shows them."""
+    return {
+        "areaKey": row.area_key,
+        "source": row.source,
+        "runId": row.run_id,
+        "writtenAt": row.written_at.isoformat(),
+        "note": row.content.get("note", ""),
+        "items": row.content.get("items", []),
+    }
+
+
 def kpi_json(row: KpiProposalRow) -> str:
     return json.dumps(
         {
@@ -611,9 +642,11 @@ def run_settings(
     dataset: Dataset,
     *,
     force_agent: bool = False,
+    force_recommend: bool = False,
     scope: Scope | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Settings the insight steps get from the database for one run."""
+    """Settings the insight steps get from the database for one run. force_agent asks for new KPI
+    suggestions, force_recommend for new recommendations, even when nothing changed."""
     kpis = list(
         db.scalars(
             select(KpiProposalRow).where(KpiProposalRow.dataset_id == dataset.id)
@@ -646,6 +679,11 @@ def run_settings(
                 if k.status == "approved" and (scope is None or k.area_key in served)
             ]
         },
+        "recommend": {
+            "areas": [json.dumps(a) for a in area_scopes(db, scope, statement=True)],
+            "previous": json.dumps([r.content for r in saved_advice(db, dataset.id)]),
+            "force_agent": force_recommend,
+        },
     }
 
 
@@ -658,7 +696,7 @@ def persist(
 ) -> dict[str, int]:
     """Keep the semantic layer and the KPI proposals a run produced, and the values of the
     approved KPIs it computed."""
-    made = {"semantic": 0, "proposed": 0, "computed": 0}
+    made = {"semantic": 0, "proposed": 0, "computed": 0, "advised": 0}
     sem = outputs.get("semantic")
     if sem is not None:
         previous = latest_semantic(db, dataset.id)
@@ -754,6 +792,27 @@ def persist(
             if row is not None:
                 row.value, row.rows, row.computed_run_id = c.value, c.rows, run.id
                 made["computed"] += 1
+    advised = outputs.get("recommend")
+    if advised is not None:
+        kept = {r.area_key: r for r in saved_advice(db, dataset.id)}
+        for area in advised.areas:
+            saved = kept.get(area.key)
+            content = area.model_dump(mode="json")
+            if saved is None:
+                db.add(
+                    RecommendationRow(
+                        dataset_id=dataset.id,
+                        area_key=area.key[:125],
+                        run_id=run.id,
+                        source=area.source,
+                        content=content,
+                    )
+                )
+            else:
+                saved.run_id, saved.source, saved.content = run.id, area.source, content
+                if not area.reused:
+                    saved.written_at = utcnow()
+            made["advised"] += len(area.items)
     db.flush()
     return made
 

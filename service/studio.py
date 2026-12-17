@@ -72,6 +72,7 @@ COLUMNS = (
     ("anomaly", "visitplan", "score", "opportunities", "reorder"),
     catalog.INSIGHT_IDS,
 )
+RECOMMEND = "recommend"  # the AI recommendations step (usecase/insights.yaml)
 AREA_ID = "commercial-finance"
 SUBJECT_ID = "promotion-deductions"
 # The statement's own use case as one Subject Area, first in the library: its canvas is the six
@@ -409,7 +410,9 @@ def _with_insights(
         None,
     )
     wanted = [
-        s for s in catalog.insight_steps() if s.block and PREFIX + s.id not in types
+        s
+        for s in catalog.insight_steps()
+        if s.block and PREFIX + s.id not in types and s.id != RECOMMEND
     ]
     if kpis is None or not wanted:
         return graph
@@ -442,6 +445,81 @@ def _with_insights(
         )
         previous = node_id
     return {**graph, "nodes": nodes, "edges": edges}
+
+
+def last_steps(graph: dict[str, Any]) -> list[str]:
+    """The pipeline cards nothing in the pipeline follows: where the flow's figures are complete."""
+    insight = {PREFIX + s for s in catalog.INSIGHT_IDS}
+    cards = {
+        n["id"]
+        for n in graph.get("nodes", [])
+        if str(n.get("type", "")).startswith(PREFIX)
+        and n["type"] not in insight | {QUEUE}
+        and not n.get("off")
+    }
+    going = {
+        e["from"]
+        for e in graph.get("edges", [])
+        if e.get("from") in cards and e.get("to") in cards
+    }
+    return [
+        n["id"] for n in graph["nodes"] if n["id"] in cards and n["id"] not in going
+    ]
+
+
+def with_recommendations(
+    config: Config, graph: dict[str, Any] | None, offered: bool = False
+) -> dict[str, Any] | None:
+    """A saved canvas with the approved KPIs step, drawn before the AI recommendations existed, gets
+    their card once. It follows the approved KPIs and the flow's last steps, whose figures it reads.
+    offered: the person has had the card; what is drawn is what runs."""
+    if not graph or offered:
+        return graph
+    nodes = list(graph.get("nodes", []))
+    if any(n.get("type") == PREFIX + RECOMMEND for n in nodes):
+        return graph
+    approved = next(
+        (n for n in nodes if n.get("type") == PREFIX + "approved" and not n.get("off")),
+        None,
+    )
+    if approved is None:
+        return graph
+    shown = next(s for s in catalog.flow_extensions(config) if s["id"] == RECOMMEND)
+    ids = {n.get("id") for n in nodes}
+    node_id = RECOMMEND if RECOMMEND not in ids else f"{RECOMMEND}-insight"
+    edges = list(graph.get("edges", []))
+    edges += [
+        {"id": f"e-{a}-{node_id}", "from": a, "to": node_id, "port": "out"}
+        for a in [approved["id"], *last_steps(graph)]
+    ]
+    nodes.append(
+        {
+            "id": node_id,
+            "type": PREFIX + RECOMMEND,
+            "title": shown["title"],
+            "description": _sentence(shown["description"]),
+            "x": max(n.get("x", 0) for n in nodes) + COLUMN_W,
+            "y": approved.get("y", 40),
+            "config": {},
+        }
+    )
+    return {**graph, "nodes": nodes, "edges": edges}
+
+
+def canvas_of(
+    config: Config, spec: dict[str, Any], graph: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    """A use case's saved canvas (or `graph`, another one it keeps) as it runs and is shown: repaired,
+    with the cards that did not exist when it was saved."""
+    return with_recommendations(
+        config,
+        with_insights(
+            config,
+            graph if graph is not None else spec.get("graph"),
+            bool(spec.get("insightsOffered")),
+        ),
+        bool(spec.get("recommendationsOffered")),
+    )
 
 
 def kpi_definitions() -> dict[str, list[dict[str, str]]]:
@@ -846,6 +924,12 @@ def studio_catalog(
     insight = [s.id for s in catalog.insight_steps() if s.id in placed]
     for a, b in zip(["kpis", *insight], insight, strict=False):
         edges.append({"from": a, "to": b})
+    # The recommendations read what the whole flow worked out, so they also follow its last steps
+    fed = {f for s in order for f in FED_BY.get(s, ())}
+    if RECOMMEND in insight:
+        for s in [chain[-1], *(s for s in OPTIONAL_STEPS if s in order)]:
+            if s not in fed:
+                edges.append({"from": s, "to": RECOMMEND})
     graph = {
         "nodes": [
             {
@@ -1067,7 +1151,7 @@ def graph_settings(
     """The settings typed into the properties panel, checked against each block."""
     found: dict[str, dict[str, Any]] = {}
     problems: list[str] = []
-    steps = set(pipeline_steps(config))
+    steps = {*pipeline_steps(config), RECOMMEND}
     for node in (graph or {}).get("nodes", []):
         type_ = str(node.get("type", ""))
         step_id = type_.removeprefix(PREFIX)

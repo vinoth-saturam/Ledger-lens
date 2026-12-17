@@ -287,7 +287,7 @@ Ledger-lens/
 
 Other files: `blocks/README.md` (how to write a block), `blocks/layers.yaml` (which blocks are core, area or subject).
 
-The blocks, grouped: **load and read** (`load_tables`, `parse_agreement_terms`, `extract_agreement_terms`, `consolidate_amendments`, `build_graph`), **evidence** (`classify_rep_notes`, `compute_compliance_kpis`), **match** (`match_deductions`, `read_deduction_references`), **decide** (`apply_finding_rules`, `review_unclear_cases`, `verify_evidence`, `self_check_findings`), **route and file** (`route_by_limits`, `cap_filings_per_run`, `file_disputes`, `record_dispute_rollback`, `record_dispute_outcomes`), **reports** (`forecast_recovery`, `estimate_promo_roi`, `detect_deduction_anomalies`, `plan_store_visits`, `score_recovery`, `rank_revenue_opportunities`), **for the web app only** (`build_semantic_layer`, `propose_kpis`, `compute_approved_kpis`), and **helpers** (`check_condition`, `notify_email`).
+The blocks, grouped: **load and read** (`load_tables`, `parse_agreement_terms`, `extract_agreement_terms`, `consolidate_amendments`, `build_graph`), **evidence** (`classify_rep_notes`, `compute_compliance_kpis`), **match** (`match_deductions`, `read_deduction_references`), **decide** (`apply_finding_rules`, `review_unclear_cases`, `verify_evidence`, `self_check_findings`), **route and file** (`route_by_limits`, `cap_filings_per_run`, `file_disputes`, `record_dispute_rollback`, `record_dispute_outcomes`), **reports** (`forecast_recovery`, `estimate_promo_roi`, `detect_deduction_anomalies`, `plan_store_visits`, `score_recovery`, `rank_revenue_opportunities`), **for the web app only** (`build_semantic_layer`, `propose_kpis`, `compute_approved_kpis`, `recommend_actions_agent`), and **helpers** (`check_condition`, `notify_email`).
 
 ### `contract/`: the rules of the game
 | File | Purpose |
@@ -307,7 +307,7 @@ The blocks, grouped: **load and read** (`load_tables`, `parse_agreement_terms`, 
 |---|---|
 | `usecase.yaml` | **The use case spec**: the 26 steps and which step feeds which. This is a hand-in item |
 | `run.py` | The runner: runs the steps in order, passes each only what it asked for, records everything |
-| `insights.yaml` | Three extra steps the web app appends (semantic layer, KPI proposals, approved KPIs). Not part of `make eval` |
+| `insights.yaml` | Four extra steps the web app appends (semantic layer, KPI proposals, approved KPIs, AI recommendations). Not part of `make eval` |
 
 ### `data/`
 | File | Purpose |

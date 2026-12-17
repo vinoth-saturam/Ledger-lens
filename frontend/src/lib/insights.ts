@@ -30,6 +30,17 @@ export type Kpi = {
   computedRunId: number | null;
 };
 
+export type Advice = {
+  kind: "data" | "general";
+  action: string;
+  why: string;
+  priority: "high" | "medium" | "low";
+  origin: "agent" | "rules";
+  /** The figures of the run it rests on; empty for general good practice */
+  evidence: { id: string; table: string; text: string }[];
+};
+export type AreaAdvice = { areaKey: string; source: "agent" | "rules"; runId: number | null; writtenAt: string; note: string; items: Advice[] };
+
 export type KpiDetail = Kpi & {
   lineage: { table: string; layer: string; meaning: string; rows: number }[];
   steps: string[];
@@ -98,6 +109,8 @@ export const insightsApi = {
   decide: (id: string, action: "approve" | "reject" | "reopen", note: string) =>
     api<Kpi>(`/insights/kpis/${encodeURIComponent(id)}/decision${canvasQuery()}`, "POST", { action, note }),
   suggest: (useCase?: number) => api<{ runId: number }>(`/insights/suggest${useCase ? `?useCase=${useCase}` : ""}`, "POST"),
+  recommendations: () => api<{ areas: AreaAdvice[] }>(`/insights/recommendations${canvasQuery()}`),
+  recommend: () => api<{ runId: number }>(`/insights/recommendations${canvasQuery()}`, "POST"),
   semantic: () => api<{ model: { coverage?: AreaCoverage[] } | null; source?: string }>(`/insights/semantic${canvasQuery()}`),
   areas: () => api<{ areas: AreaTree }>(`/insights/areas${canvasQuery()}`),
   tables: () => api<{ tables: { name: string; description?: string }[] }>(`/insights/tables${canvasQuery()}`),

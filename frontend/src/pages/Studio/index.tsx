@@ -19,7 +19,7 @@ import { LibraryPanel, type UseCase } from "@/components/studio/LibraryPanel";
 import { RunPanel, type RunTab } from "@/components/studio/RunPanel";
 import { PropertiesPanel } from "@/components/studio/PropertiesPanel";
 import { TopBar, type Mode } from "@/components/studio/TopBar";
-import { ApprovedKpis } from "@/components/studio/ApprovedKpis";
+import { AreaInsights } from "@/components/studio/AiRecommendations";
 import { ReportHub } from "@/components/studio/ReportHub";
 import { ReportView } from "@/components/studio/ReportView";
 import { RunsView } from "@/components/studio/RunsView";
@@ -483,7 +483,7 @@ function Studio({ spec }: { spec: Spec }) {
           />,
         )
       ) : mode === "report" ? (
-        page(<ReportHub useCase={spec.id} area={spec.area} subjects={spec.subjects} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} approved={spec.subjects[0] && <ApprovedKpis areaKey={`${spec.area}/${spec.subjects[0]}`} name={businessAreas.find((a) => a.id === spec.area)?.subjectAreas.find((s) => s.id === spec.subjects[0])?.name ?? "this Subject Area"} />} />} />)
+        page(<ReportHub useCase={spec.id} area={spec.area} subjects={spec.subjects} overview={<ReportView spec={spec} graph={flow.graph} live={live} onShowStep={showFix} approved={spec.subjects[0] && <AreaInsights area={spec.area} subject={spec.subjects[0]} />} />} />)
       ) : mode === "runs" ? (
         page(
           <RunsView

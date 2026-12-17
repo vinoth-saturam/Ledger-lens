@@ -244,12 +244,17 @@ def _spec(use_case: UseCase | None, config: Config | None = None) -> dict[str, A
         return {"spec": None, "version": 0}
     spec = {**use_case.spec, "id": use_case.id}
     if config is not None and spec.get("graph"):
-        # A canvas drawn before a step or one of its prerequisites existed is shown with the card
-        spec["graph"] = studio.repaired(config, spec["graph"])
-    if config is not None and spec.get("graph") and not spec.get("insightsOffered"):
-        # A canvas drawn before the insight steps existed is shown with their cards, once: after
-        # its first save a card taken off stays off (the library offers them again)
-        spec["graph"] = studio.with_insights(config, spec["graph"])
+        # A canvas drawn before a step or one of its prerequisites existed is shown with the card.
+        # The insight and recommendation cards are added once: after its first save a card taken
+        # off stays off (the library offers them again)
+        spec["graph"] = studio.canvas_of(config, spec)
+    if config is not None and spec.get("subjectGraphs"):
+        # The canvases kept for the other Subject Areas get the recommendations card the same way
+        offered = bool(spec.get("recommendationsOffered"))
+        spec["subjectGraphs"] = {
+            key: studio.with_recommendations(config, graph, offered)
+            for key, graph in spec["subjectGraphs"].items()
+        }
     return {"spec": spec, "version": use_case.version}
 
 
@@ -586,11 +591,7 @@ def test_run(
         raise HTTPException(404, "That step is not part of the pipeline")
     with request.app.state.run_lock, request.app.state.sessions.begin() as db:
         use_case = _need(db, useCase)
-        graph = studio.with_insights(
-            config,
-            use_case.spec.get("graph"),
-            bool(use_case.spec.get("insightsOffered")),
-        )
+        graph = studio.canvas_of(config, use_case.spec)
         problems = studio.graph_problems(config, graph, full=False) if graph else []
         if until and graph and not problems:
             try:
@@ -862,6 +863,7 @@ def save_spec(
                 }
             )
         spec["insightsOffered"] = True
+        spec["recommendationsOffered"] = True
         problems = _apply_settings(db, config, user, use_case, spec.get("graph"))
         use_case.name = str(spec.get("title") or "")[:160]
         use_case.owner = str(spec.get("owner", ""))[:160]

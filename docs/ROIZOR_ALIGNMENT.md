@@ -84,7 +84,7 @@ Shape `act`. The closest template is `document_to_record`; ours reads rows and d
 | Platform rule | How we follow it |
 |---|---|
 | `<verb>_<object>` names, globally unique | All 30 block names checked against the platform's executors: none exists. `track_outcomes` **does** exist there (`executors/recommend.py`), so ours is `record_dispute_outcomes` |
-| An executor never calls a model | Every model call is in its own `model` or `agent` block: `extract_agreement_terms`, `read_deduction_references`, `review_unclear_cases`. Three more call the model for app-only or headline text (`build_semantic_layer`, `propose_kpis`, `rank_revenue_opportunities`) and change no finding; the other 24 blocks have no model |
+| An executor never calls a model | Every model call is in its own `model` or `agent` block: `extract_agreement_terms`, `read_deduction_references`, `review_unclear_cases`. Four more (with `recommend_actions_agent`, app only, added after hand-in) call the model for app-only or headline text (`build_semantic_layer`, `propose_kpis`, `rank_revenue_opportunities`) and change no finding; the other 24 blocks have no model |
 | Anything that permits or blocks is deterministic | Rules, evidence check, limit, cap: all code. The agent only proposes corrected inputs |
 | Below threshold is an exception, never a guess | `match_deductions` returns `unclear` with the closest candidates |
 | Guards hold, the run goes on | Every failing case becomes an exception with a closed reason; the other cases continue |

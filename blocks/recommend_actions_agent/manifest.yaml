@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: recommend_actions_agent
+version: 1.0.0
+description: Recommends what to do next in each business and subject area, with the reason. Two kinds - data recommendations, each citing the figures of this run it rests on, and general good practice that does not depend on the data and is labelled so. Code collects the figures first; a capped agent reads them with the area's problem and may look up more with a read-only query. Code then checks every recommendation - the cited figures exist, every number and id in the text is in them, a general one holds no figures, and none asks to change a finding, an amount or a limit - sends a failed answer back to be corrected, and drops what still fails. Without a model, the rules' suggestions from the same figures are the result. Advice only; it changes nothing.
+use_when:
+  - A report shows figures and its reader needs to know what to do about them.
+  - Several results of a run (forecasts, returns, visit plans) should be read together, by area.
+  - Advice must be traceable to the figures behind it.
+not_for:
+  - Deciding or changing a finding, an amount, a limit or a filing.
+  - Computing a business figure; it quotes figures other steps computed.
+  - Acting on a recommendation; a person decides.
+inputs:
+  - name: semantic
+    type: SemanticModel
+    description: The checked vocabulary of the clean and KPI tables (build_semantic_layer). Says which tables exist and what they mean.
+  - name: kpis
+    type: list[ComputedKpi]
+    description: The approved KPIs this run computed (compute_approved_kpis). Optional; single-value KPIs of the area become facts.
+outputs:
+  - name: areas
+    type: list[AreaRecommendations]
+    description: For each area its recommendations (kind, action, why, priority, the facts cited, agent or rules), where they came from and a fingerprint of the figures.
+  - name: agent_areas
+    type: int
+    description: Areas the agent was asked about in this run.
+  - name: dropped
+    type: int
+    description: Recommendations dropped because they failed the checks.
+  - name: summary
+    type: str
+    description: One line for the run log.
+data_needed:
+  - clean.*
+  - kpi.*
+writes: []
+needs_approval: false
+settings:
+  use_model:
+    default: true
+    description: Let the agent write the recommendations. Turn off to use the rules' suggestions only.
+  include_general:
+    default: true
+    description: Also give general good-practice recommendations that do not depend on the data.
+  max_data:
+    default: 5
+    description: The most data recommendations for one area.
+  max_general:
+    default: 3
+    description: The most general recommendations for one area.
+  max_agent_areas:
+    default: 6
+    description: The most areas the agent works on in one run; the rest get the rules' suggestions.
+  max_steps:
+    default: 8
+    description: The agent's step cap per area.
+  max_repairs:
+    default: 2
+    description: How many times an answer that fails the checks is sent back to be corrected. What still fails is dropped.
+  rows_per_question:
+    default: 3
+    description: How many rows of each prepared question become facts.
+  max_action_chars:
+    default: 160
+    description: The longest an action may be, in characters. It is read as a heading.
+  max_chars:
+    default: 400
+    description: The longest a reason may be, in characters.
+  house_rules:
+    default: ""
+    description: How the work is done here, in plain words (who decides what, the currency, what the system already does), so that advice fits the process. The use case fills this in.
+  withheld_columns:
+    default: [rep_notes, note_quote, reference_text]
+    description: Free-text columns written by people outside the team. They are never shown to the model and may not be queried.
+  blocked_phrases:
+    default: [change the finding, override the finding, raise the filing limit, increase the filing limit, raise the limit, file automatically, file it automatically, without review, skip the review]
+    description: A recommendation with one of these phrases is dropped, because advice may not change what the rules or the limits decide.
+  areas:
+    default: []
+    description: The business and subject areas to advise, each as a JSON text (key, business_area, subject_area, description, problem, tables, user). The app fills this in from its list of areas.
+  previous:
+    default: ""
+    description: The earlier recommendations with their fingerprints, as JSON text. When an area's figures did not change, its recommendations are kept and the model is not called. The app fills this in.
+  force_agent:
+    default: false
+    description: Ask the agent even when nothing changed. The app sets this when a person asks for new recommendations.
+use_case_types:
+  - process_automation
+  - analytics_automation
+  - decision_intelligence

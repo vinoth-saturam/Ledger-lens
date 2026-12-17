@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from contract.model import Message, ModelError
 from service import (
     audit,
+    canvas_flow,
     catalog,
     insights,
     readiness,
@@ -390,11 +391,7 @@ def suggest(
     require(user, "admin", "analyst")
     with request.app.state.run_lock, request.app.state.sessions.begin() as db:
         use_case: UseCase = studio_api._need(db, useCase)
-        graph = studio.with_insights(
-            config,
-            use_case.spec.get("graph"),
-            bool(use_case.spec.get("insightsOffered")),
-        )
+        graph = studio.canvas_of(config, use_case.spec)
         problems = studio.graph_problems(config, graph, full=False) if graph else []
         if problems:
             raise HTTPException(409, f"The flow can't run: {problems[0]}")
@@ -409,6 +406,45 @@ def suggest(
             "proposals",
         )
         audit.record(db, user.id, "kpi.suggest", "run", run_id)
+    request.app.state.runner.submit(run_id, force_agent=True)
+    return {"runId": run_id}
+
+
+@router.get("/recommendations")
+def recommendations(db: Db, user: Me, useCase: int | None = None) -> dict[str, Any]:
+    """The AI recommendations kept for this canvas's dataset, one set per Subject Area."""
+    dataset = _dataset(db, useCase)
+    rows = insights.saved_advice(db, dataset.id) if dataset is not None else []
+    return {"areas": [insights.advice_view(r) for r in rows]}
+
+
+@router.post("/recommendations", status_code=202)
+def recommend(
+    request: Request, user: Me, config: Cfg, useCase: int | None = None
+) -> dict[str, Any]:
+    """Run the flow up to the recommendations (a dry run) and ask the agent again."""
+    require(user, "admin", "analyst")
+    step = studio.RECOMMEND
+    with request.app.state.run_lock, request.app.state.sessions.begin() as db:
+        use_case: UseCase = studio_api._need(db, useCase)
+        graph = studio.canvas_of(config, use_case.spec)
+        problems = studio.graph_problems(config, graph, full=False) if graph else []
+        if problems:
+            raise HTTPException(409, f"The flow can't run: {problems[0]}")
+        if graph:
+            reached = canvas_flow.flow_steps(
+                [{"id": s} for s in studio.all_step_ids(config)], graph, until=step
+            )
+            if step not in {s["id"] for s in reached}:
+                raise HTTPException(
+                    409,
+                    "The AI recommendations card is not on this canvas, or not connected",
+                )
+        if studio_api._busy(db):
+            raise HTTPException(409, "A run is already in progress")
+        dataset = studio_api._canvas_dataset(db, graph)
+        run_id = studio_api._new_run(db, use_case, dataset.id, "step", user.id, step)
+        audit.record(db, user.id, "recommendation.ask", "run", run_id)
     request.app.state.runner.submit(run_id, force_agent=True)
     return {"runId": run_id}
 

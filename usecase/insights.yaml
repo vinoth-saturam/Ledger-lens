@@ -1,7 +1,7 @@
-# The insight steps: the semantic layer, KPI proposals and the approved KPIs. They run after the
+# The insight steps: the semantic layer, KPI proposals, the approved KPIs and the AI recommendations. They run after the
 # 26 evaluated steps and are NOT part of `make eval` / `make demo` (the scorecard describes the
 # evaluated pipeline only). The web app appends them to its runs; the Studio shows them as cards
-# after "KPIs" (`sg-semantic`, `sg-proposals`, `sg-approved`).
+# after "KPIs" (`sg-semantic`, `sg-proposals`, `sg-approved`, `sg-recommend`).
 #
 # The app fills in these settings from its database: the business and subject areas, the
 # ontology, the KPIs already approved or turned down, and the approved KPIs to compute.
@@ -20,3 +20,18 @@ steps:
   #     approved KPIs are its setting. The next run, not this one, is the first to compute a newly approved KPI.
   - id: approved
     block: compute_approved_kpis
+
+  # 22. What to do next in each area: advice that cites this run's figures, and general good practice
+  #     labelled as such. It reads the tables the steps before it built, so it comes last; the app keeps
+  #     its result for the reports. Changes no finding, amount or filing.
+  - id: recommend
+    block: recommend_actions_agent
+    settings:
+      house_rules: >-
+        Money is in INR. The system already matches each deduction, applies the finding rules,
+        computes the amount and files the dispute by itself when it is within the limit: there is
+        no approval step before filing. Everything else (no agreement, too few visits, over the
+        limit, undecided) waits in the analyst queue, where the deductions analyst decides. Key
+        account managers talk to the retailers and plan the store visits. No filing deadline is
+        recorded in the data.
+    inputs: {semantic: $semantic.semantic, kpis: $approved.computed}

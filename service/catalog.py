@@ -68,8 +68,9 @@ STEP_INFO = {
     "semantic": ("check", "Build the semantic layer"),
     "proposals": ("check", "Propose KPIs"),
     "approved": ("track", "Compute approved KPIs"),
+    "recommend": ("track", "AI recommendations"),
 }
-INSIGHT_IDS = ("semantic", "proposals", "approved")
+INSIGHT_IDS = ("semantic", "proposals", "approved", "recommend")
 
 
 def layers() -> dict[str, Any]:
@@ -113,7 +114,7 @@ def usecase(config: Config) -> UseCase:
 
 
 def insight_steps(path: Path | None = None) -> list[Step]:
-    """The semantic layer, KPI proposals and approved KPIs (usecase/insights.yaml). They run after
+    """The semantic layer, KPI proposals, approved KPIs and AI recommendations (usecase/insights.yaml). They run after
     the evaluated pipeline's steps in the app and are not part of `make eval`."""
     found = yaml.safe_load(
         (path or ROOT / "usecase" / "insights.yaml").read_text("utf-8")

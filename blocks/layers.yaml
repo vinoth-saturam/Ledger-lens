@@ -12,6 +12,7 @@ core:
   - build_semantic_layer
   - propose_kpis
   - compute_approved_kpis
+  - recommend_actions_agent
 area:
   commercial-finance:
     - route_by_limits

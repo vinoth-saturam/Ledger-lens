@@ -152,7 +152,7 @@ def test_a_card_taken_off_the_canvas_stays_off(world: dict[str, Any]) -> None:
     admin = world["admin"]
     catalog = ok(admin.get("/api/studio/workspace"))["catalog"]
     graph = catalog["graph"]
-    keep = {"sg-semantic", "sg-proposals", "sg-approved"}
+    keep = {"sg-semantic", "sg-proposals", "sg-approved", "sg-recommend"}
     nodes = [n for n in graph["nodes"] if n["type"] not in keep]
     gone = {n["id"] for n in graph["nodes"]} - {n["id"] for n in nodes}
     old = {
@@ -201,7 +201,7 @@ def test_a_run_takes_only_the_cards_on_the_canvas(world: dict[str, Any]) -> None
     """A card taken off the canvas does not run: what is drawn is what runs."""
     admin, analyst = world["admin"], world["analyst"]
     graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
-    off = {"sg-semantic", "sg-proposals", "sg-approved"}
+    off = {"sg-semantic", "sg-proposals", "sg-approved", "sg-recommend"}
     gone = {n["id"] for n in graph["nodes"] if n["type"] in off}
     drawn = {
         "nodes": [n for n in graph["nodes"] if n["id"] not in gone],
@@ -218,7 +218,7 @@ def test_a_run_takes_only_the_cards_on_the_canvas(world: dict[str, Any]) -> None
     ok(analyst.post("/api/studio/test-run"), 202)
     run = activity(admin)["testRuns"][0]
     assert run["state"] == "ok", run["errors"]
-    assert not {"semantic", "proposals", "approved"} & set(run["plan"])
+    assert not {"semantic", "proposals", "approved", "recommend"} & set(run["plan"])
 
 
 def test_every_block_on_the_canvas_says_why_it_is_used(world: dict[str, Any]) -> None:
@@ -252,7 +252,12 @@ def test_insight_blocks_are_offered_in_the_library(world: dict[str, Any]) -> Non
     """The semantic layer, KPI proposals and approved KPIs are block types the library lists,
     each with a card, ports and a flag for the required Email notify recipients."""
     catalog = ok(world["admin"].get("/api/studio/workspace"))["catalog"]
-    assert catalog["insightTypes"] == ["sg-semantic", "sg-proposals", "sg-approved"]
+    assert catalog["insightTypes"] == [
+        "sg-semantic",
+        "sg-proposals",
+        "sg-approved",
+        "sg-recommend",
+    ]
     assert all(t in catalog["blockTypes"] for t in catalog["insightTypes"])
     assert catalog["inputs"]["sg-proposals"] and catalog["outputs"]["sg-semantic"]
     recipients = next(
@@ -1388,9 +1393,13 @@ def test_shelfguard_report_runs_the_statements_steps_and_reports_the_run_and_its
     assert run["state"] == "ok", (run["errors"], run["ended"])
     # only the statement's six stages ran: no KPI-insight step, none of the report-only steps
     assert set(run["plan"]) == set(studio.STATEMENT_STEPS)
-    assert not {"semantic", "proposals", "approved", *studio.OPTIONAL_STEPS} & set(
-        run["plan"]
-    )
+    assert not {
+        "semantic",
+        "proposals",
+        "approved",
+        "recommend",
+        *studio.OPTIONAL_STEPS,
+    } & set(run["plan"])
 
     # a scorecard as `make eval` writes it, for a dataset other than this run's
     card = tmp_path / "scorecard.md"
@@ -2499,3 +2508,94 @@ def test_a_copy_of_a_subject_area_shows_exactly_that_subject_areas_reports(
     shown = ok(admin.get("/api/studio/reports/available"))["reports"]
     assert {r["id"] for r in shown} <= {r["id"] for r in original["reports"]}
     assert shown and all(r["title"].startswith("Recovery copy - ") for r in shown)
+
+
+def _finance_spec(graph: dict[str, Any], created: int) -> dict[str, Any]:
+    return {
+        "kind": "process-automation", "area": "commercial-finance", "values": {},
+        "touched": [], "subjects": ["promotion-deductions"], "subjectsPicked": True,
+        "title": "ShelfGuard", "owner": "", "graph": graph, "createdAt": created,
+    }  # fmt: skip
+
+
+def test_the_recommendations_card_joins_an_old_canvas_once(
+    world: dict[str, Any],
+) -> None:
+    """A canvas saved before the AI recommendations existed gets the card, connected; once the
+    person has had it, taking it off keeps it off. A canvas with no insight cards gets none."""
+    config = world["app"].state.config
+    graph = ok(world["admin"].get("/api/studio/workspace"))["catalog"]["graph"]
+    old = {
+        "nodes": [n for n in graph["nodes"] if n["id"] != "recommend"],
+        "edges": [e for e in graph["edges"] if e["to"] != "recommend"],
+    }
+    spec = {"graph": old, "insightsOffered": True}
+    got = studio.canvas_of(config, spec)
+    assert got is not None
+    assert [n["type"] for n in got["nodes"]].count("sg-recommend") == 1
+    into = {e["from"] for e in got["edges"] if e["to"] == "recommend"}
+    assert "approved" in into and len(into) > 1
+    assert studio.graph_problems(config, got) == []
+    assert studio.canvas_of(config, {**spec, "graph": got}) == got
+    after = studio.canvas_of(config, {**spec, "recommendationsOffered": True})
+    assert after is not None
+    assert "sg-recommend" not in {n["type"] for n in after["nodes"]}
+    bare = {
+        "nodes": [n for n in old["nodes"] if n["id"] != "approved"],
+        "edges": [e for e in old["edges"] if "approved" not in (e["from"], e["to"])],
+    }
+    plain = studio.canvas_of(config, {**spec, "graph": bare})
+    assert plain is not None
+    assert "sg-recommend" not in {n["type"] for n in plain["nodes"]}
+
+
+def test_a_report_gets_its_recommendations(world: dict[str, Any]) -> None:
+    """A run keeps one set per Subject Area: data ones with their figures, general ones without.
+    Asking again is a dry run of the flow up to that step, for an admin or analyst only."""
+    admin, analyst = world["admin"], world["analyst"]
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    ok(
+        admin.put(
+            "/api/studio/spec", json={"spec": _finance_spec(graph, 71), "version": 0}
+        )
+    )
+    ok(analyst.post("/api/studio/test-run"), 202)
+    run = activity(admin)["testRuns"][0]
+    assert run["state"] == "ok", run["errors"]
+    assert run["plan"][-1] == "recommend"
+    ident = activity(admin)["spec"]["id"]
+    url = f"/api/insights/recommendations?useCase={ident}"
+    areas = {a["areaKey"]: a for a in ok(admin.get(url))["areas"]}
+    mine = areas["commercial-finance/promotion-deductions"]
+    assert mine["source"] == "rules" and mine["runId"]
+    kinds = {i["kind"] for i in mine["items"]}
+    assert kinds == {"data", "general"}
+    for item in mine["items"]:
+        assert bool(item["evidence"]) == (item["kind"] == "data")
+
+    manager = world["account_manager"]
+    assert ok(manager.get(url))["areas"]
+    assert manager.post(url).status_code == 403
+    asked = ok(analyst.post(url), 202)["runId"]
+    with world["app"].state.sessions() as db:
+        again = db.get(Run, asked)
+        assert (again.until_step, again.mode) == ("recommend", "step")
+        assert again.status == "ok"
+    assert len(ok(admin.get(url))["areas"]) == len(areas)
+
+
+def test_asking_for_recommendations_needs_the_card(world: dict[str, Any]) -> None:
+    admin = world["admin"]
+    graph = ok(admin.get("/api/studio/workspace"))["catalog"]["graph"]
+    drawn = {
+        "nodes": [n for n in graph["nodes"] if n["id"] != "recommend"],
+        "edges": [e for e in graph["edges"] if e["to"] != "recommend"],
+    }
+    ok(
+        admin.put(
+            "/api/studio/spec", json={"spec": _finance_spec(drawn, 72), "version": 0}
+        )
+    )
+    ident = activity(admin)["spec"]["id"]
+    reply = admin.post(f"/api/insights/recommendations?useCase={ident}")
+    assert reply.status_code == 409 and "not on this canvas" in reply.text

@@ -168,7 +168,7 @@ export function applyCatalog(c: Catalog) {
     0,
     coreGroups.length,
     { id: "upload-files", title: "Data source", types: ["upload"] },
-    ...(c.insightTypes?.length ? [{ id: "insights", title: "Semantic layer & KPIs", types: c.insightTypes.filter((t) => t in c.blockTypes) }] : []),
+    ...(c.insightTypes?.length ? [{ id: "insights", title: "Semantic layer, KPIs & AI advice", types: c.insightTypes.filter((t) => t in c.blockTypes) }] : []),
     ...(c.coreTypes?.length ? [{ id: "platform", title: "Works in any use case", types: c.coreTypes }] : []),
     { id: "core", title: "Exceptions", types: [c.queueType] },
   );
@@ -207,6 +207,9 @@ export function applyCatalog(c: Catalog) {
     const edges: Template["edges"] = [...(trigger && ids.length ? [[trigger.id, ids[0]] as [string, string]] : []), ...ids.slice(1).map((id, k): [string, string] => [ids[k], id])];
     if (ids.includes("route") && pipeline.nodes.some((n) => n.id === "queue")) edges.push(["route", "queue"]);
     insight.forEach((id, k) => edges.push([k ? insight[k - 1] : "kpis", id]));
+    // The recommendations read what the whole flow worked out, so they follow its last step too
+    const end = ids.at(-1);
+    if (insight.includes("recommend") && end && end !== "kpis") edges.push([end, "recommend"]);
     const last = nodes.filter((n) => n.id !== "queue" && !insight.includes(n.id)).at(-1);
     if (notify && last) {
       steps.push({ id: "notify", type: notify, column: column(last.x) + 1, y: last.y, config: { when: "always" }, title: "Email notify", description: "Tells people when the run ends" });

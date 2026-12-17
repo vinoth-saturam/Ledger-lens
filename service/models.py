@@ -274,6 +274,30 @@ class KpiProposalRow(Base):
     )
 
 
+class RecommendationRow(Base):
+    """What recommend_actions_agent advises for one subject area of a dataset. One row per area: each
+    run that reaches the step replaces it. `content` is the block's own output for the area."""
+
+    __tablename__ = "recommendations"
+    __table_args__ = (UniqueConstraint("dataset_id", "area_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"), index=True)
+    area_key: Mapped[str] = mapped_column(String(125))
+    run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("runs.id", ondelete="SET NULL")
+    )
+    source: Mapped[str] = mapped_column(String(8), default="rules")
+    content: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    # When the advice was written (kept while the figures stay the same) and last confirmed by a run
+    written_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
 class StepExplanation(Base):
     """A plain-words account of what a block does in this use case, written once per block version."""
 

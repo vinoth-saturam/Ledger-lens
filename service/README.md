@@ -18,11 +18,11 @@ The pipeline never needs the database, the warehouse or Neo4j: `make check`, `da
 |---|---|
 | A route makes the `Run` row: `/studio/test-run`, `/studio/live-run`, a Sandbox or Go-live move in `PUT /studio/spec`, or the schedule (`main._clock`) | `studio_api.py` |
 | One worker thread runs one run at a time | `runner.Runner` |
-| `usecase/usecase.yaml` (26 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast, roi, anomaly, visitplan, score, opportunities, reorder) gets the 3 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved). `make eval` and `make demo` never run those 3 | `runner._execute` |
+| `usecase/usecase.yaml` (26 steps: load, parse, extract, agreements, graph, notes, kpis, match, refs, rules, agent, final, verify, selfcheck, route, cap, file, rollback, outcomes, forecast, roi, anomaly, visitplan, score, opportunities, reorder) gets the 4 insight steps of `usecase/insights.yaml` appended (semantic, proposals, approved, recommend). `make eval` and `make demo` never run those 4 | `runner._execute` |
 | The saved canvas then rewrites the step list: cards not reached from the trigger are dropped, connections become success, failure, completion or yes/no triggers | `canvas_flow.flow_steps` |
 | Settings are merged: the use case's overrides, then what the database gives the insight steps (areas, ontology, KPIs approved or rejected) | `insights.run_settings` |
 | `run_usecase()` runs; a live run is not a dry run and writes to `outbox/app/<dataset>/`, with the ledger staged as `dispute_history.csv` so nothing is filed twice | `runner._execute` |
-| After it: findings, steps, cases and disputes (`ingest`); the three KPI tables (`save_kpis`); the semantic layer, KPI proposals and computed KPIs (`insights.persist`); warehouse and Neo4j sync; notifications; audit entry | `runner.py` |
+| After it: findings, steps, cases and disputes (`ingest`); the three KPI tables (`save_kpis`); the semantic layer, KPI proposals, computed KPIs and recommendations (`insights.persist`); warehouse and Neo4j sync; notifications; audit entry | `runner.py` |
 | Go live runs a dry run first and refuses if a valid deduction would be filed or a filing is not cited | `Runner.submit_gated` |
 
 Routers: `/api` (auth, datasets, runs, findings, cases, disputes, users, audit), `/api/studio` (workspace and catalog, activity, spec, test and live runs, reports, upload, draft, monitor, configure), `/api/insights` (areas, KPIs and decisions, semantic layer, warehouse preview, graph and lineage, why and explain).
@@ -59,7 +59,7 @@ make app-user EMAIL=you@company.com NAME="Your Name" ROLE=admin   # asks for a p
 |---|---|
 | New use case, "Draft it" | The model in `.env` keeps the picked kind (or picks one) and writes its fields from the description (`draft.py`). It never writes the filing limit, guardrails or rollback. With no usable model, simple rules draft it and the screen says why. 20 drafts per user in 5 minutes; each call's cost is in `audit_log` |
 | New use case | CPG, Commercial finance; the Process Automation fields are proposed from the dataset (the filing limit comes from `meta.json`) |
-| Design | The pipeline steps (a new use case's canvas draws the statement's 19 steps and the analyst queue: the six report-only steps belong to Subject Areas of their own, and the three KPI-insight steps to the business ones), the 3 insight cards after KPIs (semantic layer, KPI suggestions, approved KPIs) and the analyst queue. A step's properties are its block's settings; empty means the default. Connections are typed: a step connects after another only if the data it takes (its manifest's inputs) is produced there or earlier; other steps are greyed out with the reason. Each connection also fires on success (default), failure or completion, as in Azure Data Factory, or on yes / no after a block that answers a question (`check_condition`); the trigger's connections fire on success only. Blocks that work in any use case (`blocks/layers.yaml`, for example `notify_email`) are offered in the library. The saved canvas is what runs (`service/canvas_flow.py`): each card is a step, each connection says when a step follows another, and a card not reached from the trigger does not run. A smaller flow (a subject area's starter flow) can be tested, but only the full pipeline can go live; pipeline steps follow each other on success only, and an Email notify card replaces the Trigger's email setting. Only Process Automation is offered, as it is the only kind with blocks behind it |
+| Design | The pipeline steps (a new use case's canvas draws the statement's 19 steps and the analyst queue: the six report-only steps belong to Subject Areas of their own, and the four insight steps to the business ones), the 4 insight cards (semantic layer, KPI suggestions, approved KPIs, and AI recommendations last) and the analyst queue. A step's properties are its block's settings; empty means the default. Connections are typed: a step connects after another only if the data it takes (its manifest's inputs) is produced there or earlier; other steps are greyed out with the reason. Each connection also fires on success (default), failure or completion, as in Azure Data Factory, or on yes / no after a block that answers a question (`check_condition`); the trigger's connections fire on success only. Blocks that work in any use case (`blocks/layers.yaml`, for example `notify_email`) are offered in the library. The saved canvas is what runs (`service/canvas_flow.py`): each card is a step, each connection says when a step follows another, and a card not reached from the trigger does not run. A smaller flow (a subject area's starter flow) can be tested, but only the full pipeline can go live; pipeline steps follow each other on success only, and an Email notify card replaces the Trigger's email setting. Only Process Automation is offered, as it is the only kind with blocks behind it |
 | Upload file card | Wired between the Trigger and Load the data, it makes the run read an uploaded Statement 3 dataset instead of the active one (`canvas_flow.upload_dataset_id`; only one such card may be connected). Admin only. Files go up with `POST /studio/upload`, `PUT /studio/upload/{id}/file`, `POST /studio/upload/{id}/finish`; `upload_data.check` requires every CSV of `load_tables` with its columns, `meta.json` (statement 3, seed, `as_of_date`, `params.auto_file_limit_inr`), and at least 120 agreement originals `A001…` with no gaps, plus amendments numbered from 1. The folder is registered as dataset `import_<id>` |
 | Test run | A dry run on the active dataset; each card shows its real time. Refused if a pipeline step is off or missing |
 | Report, Overview | Promotion deductions only: figures from the latest run, by week, month or quarter (complete periods only); held cases to decide. The KPI cards are the KPIs the service measured (`kpis` in each period), so they follow the data of the latest run and never the order of the Subject Areas. ShelfGuard Report has no Overview: it opens on Run results |
@@ -112,6 +112,21 @@ One use case and one pipeline. A subject area is a view of it: its tables, its s
 | Suggest | `propose_kpis`: rules first, then a capped agent that reads the area's problem. Code re-runs every query and drops any that fails the read-only guard |
 | Decide | An admin or deductions analyst approves or rejects a KPI (`POST /api/insights/kpis/{id}/decision`) |
 | Compute | `compute_approved_kpis` computes only approved KPIs, from the next run on, into `kpi.kpi_<id>` and `kpi.approved_kpis` |
+| Effect | None on a finding, an amount or a filing |
+
+### AI recommendations
+
+The `recommend_actions_agent` block runs last and fills the "AI recommendations" section of each Subject Area's report.
+
+| Part | What happens |
+|---|---|
+| From your data | Each one cites figures of the run. Code drops any with a number or id that is not in the figures it cites |
+| General good practice | Advice for this kind of work, with no figures, shown apart under its own title |
+| No model, or it fails | Suggestions written by rules from the same figures, labelled "From rules, no AI" |
+| Cost | Up to 8 model steps per Subject Area. Kept while the figures stay the same, so a repeat run calls no model |
+| Ask again | "Get new recommendations" (admin or analyst) runs the flow up to this step as a dry run: `POST /api/insights/recommendations`; `GET` reads them |
+| House rules | The `house_rules` setting in `usecase/insights.yaml` tells the agent how the work is done (INR, no approval step) |
+| Older canvases | A saved canvas that has the Approved KPIs card gets the new card once; taken off, it stays off |
 | Effect | None on a finding, an amount or a filing |
 
 The Blocks tab lists, for each subject area, the steps that are its own and, in a collapsed group "Needs these steps first", the steps they cannot run without. `studio.upstream` works the prerequisites out from the `$step.field` wiring in `usecase/usecase.yaml`, and `load` is always one, so the list is never out of date. The canvas still shows the whole flow, because those steps cannot run alone. For example, Store compliance is made by `notes` and `kpis`; `kpis` reads the agreement terms, so `load`, `parse`, `extract` and `agreements` come first (a test runs exactly the listed steps and gets the table).
@@ -237,7 +252,7 @@ The API has these; the Studio has no place for them: recording a dispute as won 
 | `app_config`, `datasets`, `setting_overrides` | How this installation is set up |
 | `use_cases` | Each use case as the Studio saves it, with its settings and whether it is live |
 | `business_areas`, `subject_areas` | The built-in areas (seeded) and the ones people added, with their problem and tables |
-| `semantic_models`, `kpi_proposals`, `step_explanations` | The latest semantic layer per dataset, each KPI suggestion with its status and value, and saved step explanations |
+| `semantic_models`, `kpi_proposals`, `recommendations`, `step_explanations` | The latest semantic layer per dataset, each KPI suggestion with its status and value, the latest AI recommendations per Subject Area, and saved step explanations |
 | `notifications` | Every notification: to whom, written or sent or failed, and why |
 | `runs`, `run_steps`, `run_findings` | Every run, what each step did, and all findings with evidence |
 | `run_compliance`, `run_store_compliance`, `run_sales_lift` | Each run's KPI tables, for the reports. About 8,000 rows a run on the made-up data; nothing deletes old ones yet |

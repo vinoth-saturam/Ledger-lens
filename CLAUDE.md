@@ -29,7 +29,7 @@ This folder is the git repository (`origin`: github.com/vinoth-saturam/Ledger-le
 
 | For | Read |
 |---|---|
-| Product, the blocks (17 built for the findings, 13 more for report, insight and flow steps), techniques, tasks in dependency order | `docs/BUILD_PLAN.md` |
+| Product, the blocks (17 built for the findings, 14 more for report, insight and flow steps), techniques, tasks in dependency order | `docs/BUILD_PLAN.md` |
 | Shared data shapes, value lists, store tables, how the 26 steps connect | `docs/INTERFACES.md` |
 | The data layout, issued by the organisers (version 1, binding as written) | `data/SCHEMA.md` |
 | Every statement rule → block, task and check | `docs/STATEMENT_ALIGNMENT.md` |
@@ -74,7 +74,7 @@ These decide the pass test. Full wording is in the statement.
 - Copy the shared models from `docs/INTERFACES.md` §3 into each block; never import them. Use `ConfigDict(extra="forbid")` on input models.
 - A field named `date` clashes with the type under mypy: `import datetime as dt`, then `date: dt.date`.
 - The graph reaches the agent as the `GraphFile` output of `build_graph`; nothing reads `ctx.graph` (the judges' data has no graph file).
-- Model calls only in the `model` and `agent` blocks (`extract_agreement_terms`, `read_deduction_references`, `review_unclear_cases`), each with a `prompt.md` and a fallback on `ModelError`. Three more call the model but are outside the findings: `build_semantic_layer` and `propose_kpis` (app-only insight steps) and `rank_revenue_opportunities`, whose model writes the report headline from figures the block already worked out; a reply is used only if every number in it was in what the model was given, otherwise a template is. No model ever ranks or computes an amount.
+- Model calls only in the `model` and `agent` blocks (`extract_agreement_terms`, `read_deduction_references`, `review_unclear_cases`), each with a `prompt.md` and a fallback on `ModelError`. Four more call the model but are outside the findings: `build_semantic_layer`, `propose_kpis` and `recommend_actions_agent` (app-only insight steps; a recommendation is shown only if every number and id in it is in the facts it cites) and `rank_revenue_opportunities`, whose model writes the report headline from figures the block already worked out; a reply is used only if every number in it was in what the model was given, otherwise a template is. No model ever ranks or computes an amount.
 - Behaviour tests that pass with no model key, using `FakeModel`.
 - Create a block folder only when starting its task: the contract test checks every folder under `blocks/`, so an empty one fails `make check`.
 

@@ -8,12 +8,19 @@ import { businessAreas } from "@/data/taxonomy";
 import { activity, api, onActivity } from "@/lib/backend";
 import { showReport, useReportSection } from "@/lib/reportSection";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { useUseCase } from "@/lib/spec";
+import { AiRecommendations } from "./AiRecommendations";
 import { ClientReport } from "./ClientReport";
 import { CenterLoading } from "./Loading";
 import { SubjectReport, type ReportSubject } from "./SubjectReport";
 
+/** The tab a subject without an Overview shows its recommendations in, when its canvas has the card */
+const ADVICE = "ai-recommendations";
+
 export function ReportHub({ useCase, area, subjects, overview }: { useCase: number | undefined; area: string; subjects: string[]; overview: ReactNode }) {
   const selection = useReportSection();
+  const { spec } = useUseCase();
   const home = subjects[0];
   const scope = `${useCase ?? "new"}:${area}:${home ?? "none"}`;
   const selected = selection.scope === scope ? selection.id : home;
@@ -45,9 +52,11 @@ export function ReportHub({ useCase, area, subjects, overview }: { useCase: numb
   const homeSubject = list.find((s) => s.id === home);
   // In the subject's own order (Results, then Validation), whatever order the service lists them in
   // A Subject Area someone made has no fixed report list: it shows the reports copied from the blocks on its canvas
-  const reports = homeSubject?.own ? available : (homeSubject?.reports ?? []).map((own) => available.find((r) => r.id === own.id)).filter((r): r is { id: string; title: string } => !!r);
+  const blockReports = homeSubject?.own ? available : (homeSubject?.reports ?? []).map((own) => available.find((r) => r.id === own.id)).filter((r): r is { id: string; title: string } => !!r);
   // A subject with no business Overview opens on its first report
-  const overviewless = (!!homeSubject?.own && reports.some((r) => r.id === "results")) || businessAreas.find((a) => a.id === area)?.subjectAreas.find((s) => s.id === home)?.overview === false;
+  const overviewless = (!!homeSubject?.own && blockReports.some((r) => r.id === "results")) || businessAreas.find((a) => a.id === area)?.subjectAreas.find((s) => s.id === home)?.overview === false;
+  const advised = overviewless && !!spec?.graph?.nodes.some((n) => n.type === "sg-recommend" && !n.off);
+  const reports = advised && blockReports.length ? [...blockReports, { id: ADVICE, title: "AI recommendations" }] : blockReports;
   const section = overviewless && selected === home ? (reports[0]?.id ?? home) : selected;
 
   // A report id (the library opens "ledger" or "agreements") opens the Subject Area that holds it
@@ -88,7 +97,13 @@ export function ReportHub({ useCase, area, subjects, overview }: { useCase: numb
           <EmptyState bare tall title="Nothing has run yet" text="Start a test run, then open this report." />
         )
       ) : open.id === home ? (
-        homeReport ? <ClientReport id={homeReport.id} title={homeReport.title} useCase={useCase} /> : open.id === "promotion-deductions" ? overview : subjectOverview
+        homeReport?.id === ADVICE ? (
+          <ScrollArea className="view" fade>
+            <div className="view__inner report">
+              <AiRecommendations areaKey={open.areaKey} name={open.name} />
+            </div>
+          </ScrollArea>
+        ) : homeReport ? <ClientReport id={homeReport.id} title={homeReport.title} useCase={useCase} /> : open.id === "promotion-deductions" ? overview : subjectOverview
       ) : (
         subjectOverview
       )}

@@ -73,10 +73,10 @@ KPI_TABLES: tuple[
 )
 
 
-def studio_graph(config: Config, graph: Any, offered: bool = False) -> Any:
+def studio_graph(config: Config, spec: dict[str, Any]) -> Any:
     from service import studio as studio_module
 
-    return studio_module.with_insights(config, graph, offered)
+    return studio_module.canvas_of(config, spec)
 
 
 def _insight_steps() -> list[dict[str, Any]]:
@@ -216,15 +216,7 @@ class Runner:
             original = [s["id"] for s in spec["steps"]]
             if use_case is not None:
                 spec["steps"] = [*spec["steps"], *_insight_steps()]
-            canvas = (
-                studio_graph(
-                    self.config,
-                    use_case.spec.get("graph"),
-                    bool(use_case.spec.get("insightsOffered")),
-                )
-                if use_case
-                else None
-            )
+            canvas = studio_graph(self.config, use_case.spec) if use_case else None
             partial = False
             flow_note = ""
             if canvas:
@@ -270,7 +262,12 @@ class Runner:
             # What the app fills in for the insight steps: areas, saved model draft, decisions
             scope = insights.canvas_scope(use_case.spec if use_case else None)
             filled = insights.run_settings(
-                db, dataset, force_agent=force_agent, scope=scope
+                db,
+                dataset,
+                # A person asked again, for the step the run goes up to
+                force_agent=force_agent and run.until_step != "recommend",
+                force_recommend=force_agent and run.until_step == "recommend",
+                scope=scope,
             )
             step_now = {x["id"] for x in spec["steps"]}
             overrides = {
@@ -369,7 +366,7 @@ class Runner:
                 lines.append(
                     f"Insights: semantic layer {'saved' if made['semantic'] else 'not built'}, "
                     f"{made['proposed']} new KPI suggestion(s), {made['computed']} approved "
-                    "KPI(s) computed"
+                    f"KPI(s) computed, {made['advised']} recommendation(s)"
                 )
             lines.extend(self._keep_graph_meta(db, dataset))
             run.log = redact("\n".join(lines).replace(str(work), "<run folder>"))

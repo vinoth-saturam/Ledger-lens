@@ -27,6 +27,9 @@ LOCKED_SETTINGS = frozenset(
         "approved",
         "skip_agent_for",
         "force_agent",
+        # What the recommendations may never show or say
+        "withheld_columns",
+        "blocked_phrases",
     }
 )
 

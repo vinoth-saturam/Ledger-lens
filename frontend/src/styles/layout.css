@@ -1565,3 +1565,16 @@ h1, h2, h3, h4 { margin: 0; }
   .pg__head, .pg__composer { padding-left: 14px; padding-right: 14px; }
   .pg__inner { padding-left: 14px; padding-right: 14px; }
 }
+
+/* AI recommendations on a Subject Area's report */
+.advice__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.advice__group { display: grid; gap: 8px; min-width: 0; }
+.advice__group > p, .advice__body > p { margin: 0; }
+.advice__title { margin: 0; font-size: 13px; font-weight: 600; }
+.advice__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.advice__body { display: grid; gap: 8px; align-content: start; }
+.advice__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.advice__head > :last-child:not(:first-child) { flex: none; }
+.advice__action { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.advice__facts summary { cursor: pointer; }
+.advice__facts ul { display: grid; gap: 6px; margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }

@@ -1,4 +1,4 @@
-"""The three insight blocks share one SQL guard (copied, not imported) and run as a chain."""
+"""The four insight blocks share one SQL guard (copied, not imported) and run as a chain."""
 
 from __future__ import annotations
 
@@ -10,7 +10,12 @@ import yaml
 from tests.test_thin_chain import data_dir  # noqa: F401  (fixture)
 from usecase.run import ROOT, run_usecase
 
-BLOCKS = ("build_semantic_layer", "propose_kpis", "compute_approved_kpis")
+BLOCKS = (
+    "build_semantic_layer",
+    "propose_kpis",
+    "compute_approved_kpis",
+    "recommend_actions_agent",
+)
 
 
 def test_the_sql_guard_is_the_same_in_every_block() -> None:
@@ -59,7 +64,9 @@ def test_the_chain_runs_after_the_evaluated_pipeline(
         runs_dir=tmp_path / "runs",
         log=lambda _: None,
     )
-    assert result.record.status == "ok" and len(result.record.steps) == 29
+    assert result.record.status == "ok" and len(result.record.steps) == 30
     assert result.outputs["semantic"].entities >= 8  # type: ignore[attr-defined]
     assert result.outputs["proposals"].proposals  # type: ignore[attr-defined]
     assert [c.id for c in result.outputs["approved"].computed] == ["deducted"]  # type: ignore[attr-defined]
+    advice = result.outputs["recommend"].areas  # type: ignore[attr-defined]
+    assert advice and {i.kind for i in advice[0].items} == {"data", "general"}

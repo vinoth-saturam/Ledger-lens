@@ -12,7 +12,7 @@ Retailers short-pay invoices and cite promotion fees: end-cap displays, shelf pl
 | Built as | Tested blocks on the ROIzor block contract (`contract/`) |
 | Hand-in | Tag `final`, by **Tue 15 Dec 2026, 11:59 PM** |
 
-**Status:** the generator, the 30 blocks (25 in the `make eval` chain, 3 insight-only, 2 flow helpers) and the evaluation are built and run offline. Results are in `research/scorecard.md`, the research decision in `research/decision_note.md`.
+**Status:** the generator, the 31 blocks (25 in the `make eval` chain, 4 insight-only, 2 flow helpers) and the evaluation are built and run offline. Results are in `research/scorecard.md`, the research decision in `research/decision_note.md`.
 
 ## Quick start
 

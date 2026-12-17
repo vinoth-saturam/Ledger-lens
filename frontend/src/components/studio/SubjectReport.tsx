@@ -1,10 +1,11 @@
 /*
  * The report of ONE Subject Area: its own KPIs (the ones approved on the canvas for it, with their latest value),
- * then its client reports, one under the other. Each Subject Area has its own report; they are never merged.
+ * the AI recommendations, then its client reports, one under the other. Each Subject Area has its own report; they are never merged.
  */
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChartColumnIcon } from "@/lib/icons";
 import { activity } from "@/lib/backend";
+import { AiRecommendations } from "./AiRecommendations";
 import { ApprovedKpis } from "./ApprovedKpis";
 import { ClientReport } from "./ClientReport";
 import { ReportLoading } from "./Loading";
@@ -44,6 +45,7 @@ export function SubjectReport({ subject, useCase, loading }: { subject: ReportSu
           </div>
         )}
         <ApprovedKpis areaKey={subject.areaKey} name={subject.name} />
+        <AiRecommendations areaKey={subject.areaKey} name={subject.name} />
         {subject.own && source && (
           <RunResults
             key={source.runId}
