@@ -172,8 +172,10 @@ export const GUIDES: Doc[] = [
     title: "Configure page",
     pages: ["configure"],
     tags: "configure dataset data quality source warehouse graph upload seed",
-    text: "Configure follows the data in three parts on one page. 1 Datasets: every dataset on this machine, with where it came from, its quality and which one runs use; an admin can upload one or generate sample data from a seed. 2 Data quality: basic checks on the dataset you picked, and whether it is fit for the use case. 3 Data source: the raw, clean and KPI tables a run keeps in the warehouse, and how the data links as graphs. The boxes on top jump to each part.",
+    text: "Configure follows the data in three parts on one page. 1 Datasets: every dataset on this machine, with where it came from, its quality and which one runs use; an admin can upload one or generate sample data from a seed. 2 Data quality: choose a dataset, check it, and see whether it is fit for the use case. 3 Data source: the way from the files to the raw, clean and KPI tables, the quality checks on the finished tables, and the reports, with how the data links as graphs. The three boxes stay on top while you scroll, mark the part you are reading, and jump to each part.",
     points: [
+      "The Data source part always shows the active dataset. An open use case with an Upload file card on its canvas reads its own file instead, so its KPIs can differ; the page says so.",
+      "Under Reports, pick a report: the graph then shows only the tables and approved KPIs that report is made from.",
       "The graphs open on the Business map: Business Areas, their Subject Areas, the KPIs each measures and the tables they read. It needs no warehouse or Neo4j.",
       "The model, email and users are under Settings, in the profile menu at the bottom of the rail.",
     ],
@@ -195,8 +197,10 @@ export const GUIDES: Doc[] = [
     title: "How a dataset is checked, and Qualdo",
     pages: ["configure"],
     tags: "data quality checks fit validate validation completeness duplicate missing invalid qualdo observability freshness",
-    text: "On Configure, pick a dataset and press Run checks. Eight steps look at its files and layout, completeness, validity, uniqueness, consistency, timeliness, agreement files and volume. The verdict is Fit for use, Has gaps (a run leaves some rows out) or Not fit (most rows of a file would be left out). The row checks are the same ones a run makes.",
+    text: "On Configure, under Data quality, choose a dataset and press Run checks. First it ticks off the eight files a run needs: the six CSV files, meta.json and the agreements. Then ten checks look at file names, duplicate files, file format, completeness, validity, uniqueness, consistency, timeliness, agreement files and volume. The verdict is Fit for use, Has gaps (a run leaves some rows out) or Not fit (most rows of a file would be left out). The row checks are the same ones a run makes.",
     points: [
+      "The steps are shown one after another, about a second each, with the one being checked marked. Press Skip to the result to see them all. Each step opens and closes; steps that found something stay open, and Open all opens every one.",
+      "After a run, the Quality checks step under Data source checks the finished tables before the reports: no row lost between raw and clean, KPI tables filled, every id known, figures possible, and the ledger within the filing rules. It needs the warehouse.",
       "Checking changes no file and calls no model. An upload or a generated dataset is checked at once.",
       "Qualdo is the product recommended for watching data quality continuously once data arrives every day. It is a link only: this app is not connected to it and sends it nothing.",
     ],

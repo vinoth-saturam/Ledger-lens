@@ -15,6 +15,8 @@ from usecase.run import load_block
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 AGREEMENT = re.compile(r"^agreements/A\d{3}(?:_amend_[1-9]\d*)?\.md$")
+AMENDMENT = re.compile(r"(A\d{3})_amend_([1-9]\d*)\.md")
+MIN_AGREEMENTS = 120
 MAX_FILE = 500 * 1024 * 1024
 
 
@@ -49,35 +51,49 @@ def file_path(config: Config, upload_id: str, name: str) -> Path:
     return draft_dir(config, upload_id) / name
 
 
-def check(folder: Path) -> dict[str, Any]:
+def documents(folder: Path) -> tuple[list[str], list[str]]:
+    """The agreement originals and the amendments, by file name."""
+    names = sorted(p.name for p in (folder / "agreements").glob("*.md"))
+    originals = [n for n in names if re.fullmatch(r"A\d{3}\.md", n)]
+    return originals, [n for n in names if AMENDMENT.fullmatch(n)]
+
+
+def check_files(folder: Path) -> None:
     missing = [
         name for name in (*required_csv(), "meta.json") if not (folder / name).is_file()
     ]
     if missing:
         raise ValueError("Missing required files: " + ", ".join(missing))
-    docs = sorted((folder / "agreements").glob("*.md"))
-    originals = [p for p in docs if re.fullmatch(r"A\d{3}\.md", p.name)]
-    if len(originals) < 120:
+    originals, _ = documents(folder)
+    if len(originals) < MIN_AGREEMENTS:
         raise ValueError(
-            f"Upload all agreement originals in agreements/*.md (at least 120; found {len(originals)}), plus any amendments"
+            f"Upload all agreement originals in agreements/*.md (at least {MIN_AGREEMENTS}; found {len(originals)}), plus any amendments"
         )
-    numbers = sorted(int(p.stem[1:]) for p in originals)
+
+
+def check_names(folder: Path) -> None:
+    originals, amended = documents(folder)
+    numbers = sorted(int(n[1:4]) for n in originals)
     if numbers != list(range(1, len(numbers) + 1)):
         raise ValueError(
             "Agreement original filenames must start at A001 and have no gaps"
         )
     amendments: dict[str, list[int]] = {}
-    for path in docs:
-        match = re.fullmatch(r"(A\d{3})_amend_([1-9]\d*)\.md", path.name)
-        if match:
-            amendments.setdefault(match[1], []).append(int(match[2]))
+    for name in amended:
+        match = AMENDMENT.fullmatch(name)
+        assert match is not None
+        amendments.setdefault(match[1], []).append(int(match[2]))
     for agreement, versions in amendments.items():
-        if not (folder / "agreements" / f"{agreement}.md").is_file() or sorted(
-            versions
-        ) != list(range(1, len(versions) + 1)):
+        if f"{agreement}.md" not in originals or sorted(versions) != list(
+            range(1, len(versions) + 1)
+        ):
             raise ValueError(
                 f"{agreement} needs its original and every amendment from 1 with no gaps"
             )
+
+
+def check_meta(folder: Path) -> str:
+    """Raises unless meta.json is complete; answers with its as_of_date."""
     try:
         meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
         if (
@@ -104,23 +120,33 @@ def check(folder: Path) -> dict[str, Any]:
         ) from exc
     except ValueError as exc:
         raise ValueError(f"Invalid meta.json: {exc}") from exc
-    headers = {
-        name + ".csv": {col.name for col in table.cols}
-        for name, table in table_specs(None).items()
-    }
+    return str(meta["as_of_date"])
+
+
+def check_header(folder: Path, name: str) -> None:
+    table = table_specs(None)[name.removesuffix(".csv")]
+    try:
+        with (folder / name).open(encoding="utf-8-sig", newline="") as handle:
+            got = set(next(csv.reader(handle)))
+    except (UnicodeError, StopIteration, csv.Error) as exc:
+        raise ValueError(f"{name} needs a UTF-8 header row") from exc
+    absent = sorted({col.name for col in table.cols} - got)
+    if absent:
+        raise ValueError(f"{name} is missing columns: {', '.join(absent)}")
+
+
+def check(folder: Path) -> dict[str, Any]:
+    check_files(folder)
+    check_names(folder)
+    as_of = check_meta(folder)
     for name in required_csv():
-        try:
-            with (folder / name).open(encoding="utf-8-sig", newline="") as handle:
-                got = set(next(csv.reader(handle)))
-        except (UnicodeError, StopIteration, csv.Error) as exc:
-            raise ValueError(f"{name} needs a UTF-8 header row") from exc
-        absent = sorted(headers[name] - got)
-        if absent:
-            raise ValueError(f"{name} is missing columns: {', '.join(absent)}")
+        check_header(folder, name)
+    originals, _ = documents(folder)
+    docs = len(list((folder / "agreements").glob("*.md")))
     return {
         "csv": required_csv(),
-        "agreements": len(docs),
+        "agreements": docs,
         "originals": len(originals),
-        "amendments": len(docs) - len(originals),
-        "asOf": meta["as_of_date"],
+        "amendments": docs - len(originals),
+        "asOf": as_of,
     }

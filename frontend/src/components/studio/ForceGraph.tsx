@@ -13,11 +13,17 @@ export type GLink = { from: string; to: string; label?: string };
 export type GGroup = { id: string; label: string; color: string; col?: number };
 
 /** `name`: where a crowded column writes its names, so they never run into the next node. Unset: above, with `sub` below */
-type Pos = Record<string, { x: number; y: number; name?: "right" | "line" }>;
+type Pos = Record<string, { x: number; y: number; name?: "right" | "line"; cut?: boolean }>;
 const W = 1000;
 const H = 560;
 /** Below this gap a node has no room for a line above and a line below it */
 const ROOM = 56;
+/** Below this one, not even for a line above it: the name goes beside the node, whatever the column */
+const TIGHT = 30;
+/** The least height a row of names takes: a column with more nodes than fit makes the picture taller */
+const ROW = 17;
+/** The most letters of a name that fit before the next column; the whole name shows on hover */
+const CUT = 44;
 
 /** Deterministic: starting places come from the group's band and the node's order, never from a random number */
 function simulate(nodes: GNode[], links: GLink[], groups: GGroup[]): Pos {
@@ -75,28 +81,33 @@ function simulate(nodes: GNode[], links: GLink[], groups: GGroup[]): Pos {
 }
 
 /** Columns left to right, one per group (or per `col`), nodes spread evenly down each column in the order given */
-function columns(nodes: GNode[], groups: GGroup[]): Pos {
+function columns(nodes: GNode[], groups: GGroup[]): { pos: Pos; height: number } {
   const colOf = (g: string) => {
     const i = groups.findIndex((x) => x.id === g);
     return groups[i]?.col ?? Math.max(0, i);
   };
   const used = [...new Set(nodes.map((n) => colOf(n.group)))].sort((a, b) => a - b);
+  const height = Math.max(H, 72 + ROW * Math.max(0, ...used.map((c) => nodes.filter((n) => colOf(n.group) === c).length)));
   const pos: Pos = {};
+  // A crowded column that is not the last one needs the room to its right for its names
+  const crowded = used.findIndex((c, ci) => ci < used.length - 1 && (height - 72) / nodes.filter((n) => colOf(n.group) === c).length < TIGHT);
+  const place = (ci: number) => (crowded > 0 ? (ci <= crowded ? 90 + (ci * 370) / crowded : 460 + ((ci - crowded) * (W - 110 - 460)) / (used.length - 1 - crowded)) : 110 + (ci * (W - 220)) / (used.length - 1));
   used.forEach((c, ci) => {
     const here = nodes.filter((n) => colOf(n.group) === c);
-    const tight = (H - 72) / here.length < ROOM;
+    const gap = (height - 72) / here.length;
+    const tight = gap < ROOM;
     const last = ci === used.length - 1;
-    const name = !tight ? undefined : last ? "right" : "line";
-    const x = used.length === 1 ? W / 2 : name === "right" ? W - 240 : 110 + (ci * (W - 220 - (tight ? 60 : 0))) / (used.length - 1);
+    const name = !tight ? undefined : last || gap < TIGHT ? "right" : "line";
+    const x = used.length === 1 ? W / 2 : last && tight ? W - 240 : place(ci) - (tight && crowded < 0 && ci > 0 ? 60 * (ci / (used.length - 1)) : 0);
     here.forEach((n, i) => {
-      pos[n.id] = { x, y: 36 + ((i + 0.5) / here.length) * (H - 72), name };
+      pos[n.id] = { x, y: 36 + ((i + 0.5) / here.length) * (height - 72), name, cut: name === "right" && !last };
     });
   });
-  return pos;
+  return { pos, height };
 }
 
 export function ForceGraph({ nodes, links, groups, layout = "force" }: { nodes: GNode[]; links: GLink[]; groups: GGroup[]; layout?: "force" | "columns" }) {
-  const base = useMemo(() => (layout === "columns" ? columns(nodes, groups) : simulate(nodes, links, groups)), [nodes, links, groups, layout]);
+  const { pos: base, height } = useMemo(() => (layout === "columns" ? columns(nodes, groups) : { pos: simulate(nodes, links, groups), height: H }), [nodes, links, groups, layout]);
   const [moved, setMoved] = useState<Pos>({});
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const [lit, setLit] = useState<string | null>(null);
@@ -163,7 +174,8 @@ export function ForceGraph({ nodes, links, groups, layout = "force" }: { nodes: 
       <svg
         ref={svg}
         className="fg__svg"
-        viewBox={`0 0 ${W} ${H}`}
+        viewBox={`0 0 ${W} ${height}`}
+        style={height > H ? { maxHeight: "none" } : undefined}
         role="img"
         aria-label="Graph"
         onPointerDown={(e) => onDown(e, null)}
@@ -214,8 +226,8 @@ export function ForceGraph({ nodes, links, groups, layout = "force" }: { nodes: 
                 <circle r={on ? 13 : 10} fill={color(n.group)} stroke="#fff" strokeWidth={2.5} />
                 {base[n.id].name ? (
                   <text {...(base[n.id].name === "right" ? { x: 18, y: 4 } : { y: -16, textAnchor: "middle" })} className="fg__label">
-                    {n.label}
-                    {n.sub && <tspan dx={6} className="fg__sub fg__sub--line">{n.sub}</tspan>}
+                    {base[n.id].cut && n.label.length > CUT ? `${n.label.slice(0, CUT - 1).trimEnd()}…` : n.label}
+                    {n.sub && !base[n.id].cut && <tspan dx={6} className="fg__sub fg__sub--line">{n.sub}</tspan>}
                   </text>
                 ) : (
                   <>

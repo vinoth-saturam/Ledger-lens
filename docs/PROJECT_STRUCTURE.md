@@ -85,7 +85,8 @@ Gradient-2026/
 │   ├── api.py, main.py          routes, sign-in, roles
 │   ├── runner.py, catalog.py    runs the use case; reads the flow, manifests and datasets
 │   ├── cases.py, readiness.py   analyst queue and ledger rules; lifecycle checks
-│   ├── quality.py               eight checks on a dataset before a run uses it, and the verdict
+│   ├── quality.py               checks on a dataset before a run, and on the tables after it
+│   ├── lineage.py               the tables behind each report, from usecase.yaml and the manifests
 │   ├── models.py, migrations/   PostgreSQL schema (Alembic)
 │   ├── usage.py                 tokens, price and cost of the app's own model calls
 │   └── setup_db.sh, manage.py   one-time database and user setup

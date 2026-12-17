@@ -22,7 +22,7 @@ import yaml
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from service import canvas_flow, catalog, insights, notify
+from service import canvas_flow, catalog, insights, notify, quality
 from service.config import LOCKED_SETTINGS, ROOT, Config
 from service.models import (
     AuditEntry,
@@ -1960,13 +1960,15 @@ def configure(db: Session, config: Config, is_admin: bool) -> dict[str, Any]:
                 "asOf": d.as_of_date,
                 "rows": d.row_counts,
                 "seed": d.seed,
-                "quality": d.quality,
+                # One kept before the required files were listed is too old to show
+                "quality": d.quality if "files" in (d.quality or {}) else None,
                 "limit": None if d.filing_limit is None else float(d.filing_limit),
                 "active": d.id == app.active_dataset_id,
             }
             for d in db.scalars(select(Dataset).order_by(Dataset.name))
             if d.available
         ],  # fmt: skip
+        "qualityPlan": quality.plan(),
         "model": f"{provider}:{os.environ.get('MODEL_ID', '')}" if provider else "",
         "email": {
             "mode": email.mode,

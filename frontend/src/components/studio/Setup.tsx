@@ -6,11 +6,13 @@ import { api } from "@/lib/backend";
 import type { IconData } from "@/lib/icons";
 import { insightsApi, type InsightStatus } from "@/lib/insights";
 import { TileIcon } from "./Dashboard";
-import type { Quality } from "./DataQuality";
+import type { Quality, QualityPlan } from "./DataQuality";
 
 export type SetupDataset = { id: number; name: string; asOf: string; seed: number | null; rows: Record<string, number>; limit: number | null; active: boolean; quality: Quality | null };
 export type Setup = {
   datasets: SetupDataset[];
+  /** What a check covers, shown for a dataset nobody has checked yet */
+  qualityPlan: QualityPlan;
   model: string;
   email: { mode: string; host: string; port: number; sender: string; allow: string[]; hasPassword: boolean };
   signIn: string;

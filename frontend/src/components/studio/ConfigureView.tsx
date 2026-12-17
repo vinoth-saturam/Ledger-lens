@@ -20,7 +20,7 @@ import { useDatasetUpload } from "@/lib/upload";
 import { refresh } from "@/lib/workspace";
 import { TileIcon } from "./Dashboard";
 import { DataQuality, FIT, type Quality } from "./DataQuality";
-import { DataSourceView, GraphsView } from "./DataSource";
+import { DataSourceView } from "./DataSource";
 import { Icon } from "./Icon";
 import { PageLoading } from "./Loading";
 import { link, say, useSetup, type SetupDataset, type Tone } from "./Setup";
@@ -51,6 +51,8 @@ function Step({ number, title, text, action, id, children }: { number: number; t
     </section>
   );
 }
+
+const PARTS = ["cfg-datasets", "cfg-quality", "cfg-source"];
 
 /** Upload a dataset: what is needed, the files chosen so far, and the upload */
 function UploadPanel({ onDone, onBusy }: { onDone: (id: number) => void; onBusy: (busy: boolean) => void }) {
@@ -136,8 +138,20 @@ export function ConfigureView() {
   const [all, setAll] = useState(false);
   const [error, setError] = useState("");
   const [checking, setChecking] = useState<number | null>(null);
+  /** The check has answered; its steps are being shown one by one, and only then is it over */
+  const [arrived, setArrived] = useState(false);
+  const onShow = useRef<number | null>(null);
   const [checkError, setCheckError] = useState<{ id: number; text: string } | null>(null);
   const page = useRef<HTMLDivElement>(null);
+  /** The part being read, marked in the boxes that stay on top */
+  const [here, setHere] = useState<string>(PARTS[0]);
+  const follow = () => {
+    const nav = page.current?.querySelector(".cfg-jumps");
+    if (!page.current || !nav) return;
+    const line = nav.getBoundingClientRect().bottom + 80;
+    const parts = PARTS.filter((id) => (page.current?.querySelector(`#${id}`)?.getBoundingClientRect().top ?? Infinity) <= line);
+    setHere(parts[parts.length - 1] ?? PARTS[0]);
+  };
   if (!data) return loadError ? <p className="small runs__err settings__error" role="alert">{loadError}</p> : <PageLoading label="Loading the data setup…" />;
 
   const isAdmin = role === "admin";
@@ -145,6 +159,15 @@ export function ConfigureView() {
   const active = data.datasets.find((d) => d.active) ?? null;
   const shown = data.datasets.find((d) => d.id === picked) ?? active ?? data.datasets[0] ?? null;
   const sorted = [...data.datasets].sort((a, b) => Number(b.active) - Number(a.active));
+  onShow.current = shown?.id ?? null;
+  const settle = () => {
+    setChecking(null);
+    setArrived(false);
+  };
+  const choose = (id: number) => {
+    if (arrived && id !== checking) settle();
+    setPicked(id);
+  };
   // The one on show is always listed, also when the list is cut short
   const listed = all ? sorted : sorted.filter((d, i) => i < FEW || d.id === shown?.id);
   const warehouse = link(status?.warehouse);
@@ -161,11 +184,16 @@ export function ConfigureView() {
   };
   const check = (id: number) => {
     setChecking(id);
+    setArrived(false);
     setCheckError(null);
     void api<Quality>(`/studio/datasets/${id}/quality`, "POST")
       .then(load)
-      .catch((e: unknown) => setCheckError({ id, text: say(e) }))
-      .finally(() => setChecking(null));
+      // Nobody is looking at its steps: there is nothing to show one by one
+      .then(() => (onShow.current === id ? setArrived(true) : settle()))
+      .catch((e: unknown) => {
+        setCheckError({ id, text: say(e) });
+        settle();
+      });
   };
   const added = (id: number) => {
     setAdding(null);
@@ -177,8 +205,9 @@ export function ConfigureView() {
   };
 
   const fitOf = (q: Quality | null): { tone: Tone; label: string } => (q ? FIT[q.verdict.status] : { tone: "neutral", label: "Not checked" });
+  const choice = (d: SetupDataset) => ({ value: String(d.id), label: shortName(d.name), description: `${d.active ? "Active · " : ""}${fitOf(d.quality).label} · as of ${d.asOf}` });
   const box = (id: string, number: number, icon: IconData, title: string, tone: Tone, state: string, line: string) => (
-    <button type="button" className="cfg-jump" onClick={() => jump(id)}>
+    <button type="button" className="cfg-jump" aria-current={here === id ? "step" : undefined} onClick={() => jump(id)}>
       <span className="cfg-jump__top"><TileIcon icon={icon} active /><Badge tone={tone} dot>{state}</Badge></span>
       <span className="cfg-jump__title">{`${number}. ${title}`}</span>
       <span className="muted small">{line}</span>
@@ -186,7 +215,7 @@ export function ConfigureView() {
   );
 
   return (
-    <ScrollArea className="view" fade>
+    <ScrollArea className="view" onScroll={follow}>
       <div className="view__inner cfgp" ref={page}>
         <header className="view__head">
           <div className="view__title">
@@ -197,8 +226,13 @@ export function ConfigureView() {
 
         <nav className="cfg-jumps" aria-label="The way the data goes">
           {box("cfg-datasets", 1, DatabaseIcon, "Datasets", active ? "success" : "warning", active ? "Active" : "None active", active ? `${shortName(active.name)} is in use · ${data.datasets.length} available` : "Choose one to run on")}
-          {box("cfg-quality", 2, ShieldCheckIcon, "Data quality", fitOf(active?.quality ?? null).tone, fitOf(active?.quality ?? null).label, active?.quality ? `${active.quality.passed} of ${active.quality.checks.length} checks passed on the active dataset` : "The active dataset has not been checked")}
-          {box("cfg-source", 3, WorkflowIcon, "Data source", warehouse.tone, warehouse.label, "Raw, clean and KPI tables, and how they link")}
+          {box(
+            "cfg-quality", 2, ShieldCheckIcon, "Data quality",
+            checking !== null && checking === active?.id ? "neutral" : fitOf(active?.quality ?? null).tone,
+            checking !== null && checking === active?.id ? "Checking…" : fitOf(active?.quality ?? null).label,
+            checking !== null && checking === active?.id ? "The active dataset is being checked" : active?.quality ? `${active.quality.passed} of ${active.quality.checks.length} checks passed on the active dataset` : "The active dataset has not been checked",
+          )}
+          {box("cfg-source", 3, WorkflowIcon, "Data source", warehouse.tone, warehouse.label, "From the files to the reports")}
         </nav>
 
         <Step
@@ -243,7 +277,7 @@ export function ConfigureView() {
                     return (
                       <tr key={d.id} data-picked={d.id === shown?.id || undefined}>
                         <td>
-                          <button type="button" className="cfg-sets__pick" title={d.name} aria-pressed={d.id === shown?.id} onClick={() => setPicked(d.id)}>{shortName(d.name)}</button>
+                          <button type="button" className="cfg-sets__pick" title={d.name} aria-pressed={d.id === shown?.id} onClick={() => choose(d.id)}>{shortName(d.name)}</button>
                         </td>
                         <td><Badge tone={source.tone}>{source.label}</Badge></td>
                         <td>{d.asOf}</td>
@@ -251,7 +285,7 @@ export function ConfigureView() {
                         <td data-num>{n(d.rows.visits ?? 0)}</td>
                         <td data-num>{n(d.rows.agreements ?? 0)}</td>
                         <td data-num>{d.limit ? rupees(d.limit) : "-"}</td>
-                        <td><Badge tone={fit.tone} dot>{checking === d.id ? "Checking…" : fit.label}</Badge></td>
+                        <td><Badge tone={checking === d.id ? "neutral" : fit.tone} dot>{checking === d.id ? "Checking…" : fit.label}</Badge></td>
                         <td>
                           {d.active ? (
                             <Badge tone="success" dot>Active</Badge>
@@ -271,15 +305,31 @@ export function ConfigureView() {
           {sorted.length > FEW && <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${sorted.length}`}</Button>}
         </Step>
 
-        <Step id="cfg-quality" number={2} title="Data quality" text={shown ? `Basic checks on ${shortName(shown.name)}: the same row rules a run applies, so there are no surprises later.` : "Pick a dataset to check it."}>
-          {shown && <DataQuality name={shortName(shown.name)} quality={shown.quality} busy={checking === shown.id} error={checkError?.id === shown.id ? checkError.text : ""} canRun={canCheck && checking === null} onRun={() => check(shown.id)} />}
+        <Step id="cfg-quality" number={2} title="Data quality" text="Choose a dataset and check it before a run uses it. The row checks are the same ones a run makes.">
+          {shown && (
+            <DataQuality
+              key={shown.id}
+              choices={sorted.map(choice)}
+              chosen={choice(shown)}
+              onChoose={(id) => choose(Number(id))}
+              plan={data.qualityPlan}
+              quality={shown.quality}
+              busy={checking === shown.id}
+              ready={arrived}
+              onSettled={settle}
+              error={checkError?.id === shown.id ? checkError.text : ""}
+              canRun={canCheck && checking === null}
+              onRun={() => check(shown.id)}
+              onUse={isAdmin && !shown.active ? () => use(shown.id) : undefined}
+            />
+          )}
         </Step>
 
         <Step
           id="cfg-source"
           number={3}
           title="Data source"
-          text="How the data travels in a run. Pick a step to list its tables, and a table to read it in full."
+          text="How the data travels, from the files to the reports. Pick a step to see what it holds."
           action={
             <>
               <Badge tone={warehouse.tone} dot>{`Warehouse: ${warehouse.label}`}</Badge>
@@ -289,11 +339,7 @@ export function ConfigureView() {
         >
           {warehouse.tone === "danger" && <p className="muted small">{`Warehouse: ${warehouse.detail}`}</p>}
           {graph.tone === "danger" && <p className="muted small">{`Neo4j: ${graph.detail}`}</p>}
-          <DataSourceView dataset={active} onQuality={() => jump("cfg-quality")} />
-          <section className="ds-graph" aria-label="How the tables link">
-            <h3>How the data links</h3>
-            <GraphsView />
-          </section>
+          <DataSourceView dataset={active} canvasDataset={status?.dataset && active && status.dataset !== active.name ? status.dataset : undefined} onQuality={() => jump("cfg-quality")} />
         </Step>
       </div>
     </ScrollArea>

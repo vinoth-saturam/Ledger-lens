@@ -27,6 +27,7 @@ from service import (
     canvas_flow,
     catalog,
     draft,
+    lineage,
     notify,
     quality,
     readiness,
@@ -330,21 +331,6 @@ def _current(db: Session, use_case_id: int | None) -> int | None:
 
 
 # The step each report reads: a run offers the report only when its canvas took that step
-REPORT_STEP = {
-    "retailers": "match",
-    "queue": "route",
-    "ledger": "file",
-    "compliance": "kpis",
-    "agreements": "agreements",
-    "sales": "kpis",
-    "forecast": "forecast",
-    "roi": "roi",
-    "reorder": "reorder",
-    "opportunities": "opportunities",
-    # The statement's own report: the run's results and the checks behind the pass test
-    "results": "route",
-    "validation": "verify",
-}
 STATEMENT_REPORTS = ("results", "validation")
 
 
@@ -405,7 +391,7 @@ def available_reports(
     source = studio.SUBJECT_REPORTS.get(copied_from)
     available = []
     for name in reports.REPORTS:
-        step = REPORT_STEP.get(name)
+        step = lineage.REPORT_STEP.get(name)
         if step not in plan:
             continue
         if source is not None:  # copied from a subject area: exactly that one's reports

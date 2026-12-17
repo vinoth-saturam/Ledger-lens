@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import delete, select, text  # noqa: E402
 
 from contract.model import FakeModel, ModelError  # noqa: E402
+from contract.store import Store  # noqa: E402
 from service import (
     canvas_flow,
     notify,
@@ -2699,7 +2700,8 @@ def test_a_dataset_is_checked_before_it_is_used(world: dict[str, Any]) -> None:
     assert world["account_manager"].post(url).status_code == 403
     found = ok(analyst.post(url))
     assert found["verdict"]["status"] == "fit"
-    assert found["passed"] == len(found["checks"]) == 8
+    assert found["passed"] == len(found["checks"]) == 11
+    assert [f["ok"] for f in found["files"]] == [True] * 8
     assert found["deductions"] == {"total": 600, "usable": 600}
     assert setup()["out"]["quality"] == found  # kept for the next visit
     assert admin.post("/api/studio/datasets/999999/quality").status_code == 404
@@ -2720,7 +2722,7 @@ def test_a_dataset_is_checked_before_it_is_used(world: dict[str, Any]) -> None:
             "timeliness",
         ):
             assert states[check] == "warn", check
-        assert states["layout"] == states["documents"] == "pass"
+        assert states["required"] == states["format"] == states["documents"] == "pass"
         assert got["verdict"]["status"] == "review"
         assert got["deductions"] == {"total": 601, "usable": 596}
         assert "do not reach the analyst queue" in got["verdict"]["text"]
@@ -2741,8 +2743,11 @@ def test_a_dataset_no_run_could_use_is_not_fit(tmp_path: Path) -> None:
     """Missing files stop the checks; rows that all break one rule are a blocker, with the reason."""
     found = quality.examine(tmp_path)
     assert found["verdict"]["status"] == "not_fit"
-    assert [c["state"] for c in found["checks"]] == ["fail"] + ["skipped"] * 7
-    assert "Missing required files" in found["checks"][0]["detail"]
+    states = {c["id"]: c["state"] for c in found["checks"]}
+    assert states["required"] == "fail"
+    assert states["completeness"] == states["documents"] == "skipped"
+    assert not any(f["ok"] for f in found["files"])
+    assert "Add the missing ones" in found["verdict"]["text"]
 
     folder = tmp_path / "d"
     subprocess.run(
@@ -2763,3 +2768,127 @@ def test_a_dataset_no_run_could_use_is_not_fit(tmp_path: Path) -> None:
     validity = next(c for c in found["checks"] if c["id"] == "validity")
     assert validity["state"] == "fail"
     assert validity["examples"][0]["column"] == "deduction_id"
+
+
+def _small_dataset(tmp_path: Path) -> Path:
+    folder = tmp_path / "d"
+    subprocess.run(
+        [sys.executable, "data/generate.py", "--seed", "5", "--out", str(folder)],
+        cwd=ROOT, check=True, capture_output=True,
+    )  # fmt: skip
+    return folder
+
+
+def test_the_files_themselves_are_checked(tmp_path: Path) -> None:
+    """Wrong names, copies, gaps in the numbering and broken rows, each under its own check."""
+    folder = _small_dataset(tmp_path)
+
+    def checks() -> dict[str, dict[str, Any]]:
+        return {c["id"]: c for c in quality.examine(folder)["checks"]}
+
+    assert {c["state"] for c in checks().values()} == {"pass"}
+
+    shutil.copy(folder / "stores.csv", folder / "Stores (1).csv")
+    (folder / "agreements" / "agreement-7.md").write_text("draft", "utf-8")
+    (folder / "price_notes.csv").write_text("a\n1\n", "utf-8")  # an extra: allowed
+    found = checks()
+    assert found["names"]["state"] == found["duplicates"]["state"] == "warn"
+    assert {e["table"] for e in found["names"]["examples"]} == {
+        "Stores (1).csv",
+        "agreements/agreement-7.md",
+    }
+    assert found["duplicates"]["detail"] == "Stores (1).csv: the same as stores.csv"
+    (folder / "Stores (1).csv").unlink()
+    (folder / "agreements" / "agreement-7.md").unlink()
+
+    with (folder / "visits.csv").open("a", encoding="utf-8") as handle:
+        handle.write("V99999,S0001\n")
+    found = checks()
+    assert found["format"]["state"] == "fail"
+    assert found["format"]["examples"][0]["table"] == "visits.csv"
+    assert found["completeness"]["state"] == "skipped"
+
+    for path in (folder / "agreements").glob("A004*.md"):
+        path.unlink()
+    found = checks()
+    assert found["names"]["state"] == "fail"
+    assert "no gaps" in found["names"]["examples"][0]["problem"]
+    if len(list((folder / "agreements").glob("A???.md"))) < 120:
+        assert found["required"]["state"] == "fail"
+
+
+def _finished(store: Store, limit: float | None = 200000.0) -> dict[str, Any]:
+    tables = []
+    for name in store.tables():
+        layer, _, table = name.partition(".")
+        columns = [
+            {"name": c["column_name"]} for c in store.query(f"DESCRIBE {name}")
+        ]  # fmt: skip
+        rows = store.query(f"SELECT count(*) AS n FROM {name}")[0]["n"]
+        tables.append(
+            {"layer": layer, "table": table, "rows": rows, "columns": columns}
+        )
+    return quality.finished(store.query, tables, limit)
+
+
+def test_the_tables_a_run_built_are_checked_before_a_report(tmp_path: Path) -> None:
+    """Each check on the finished tables passes on good ones and names what is wrong on bad ones."""
+
+    def raw(rows: str) -> Store:
+        (tmp_path / "deductions.csv").write_text(f"deduction_id,amount\n{rows}", "utf-8")  # fmt: skip
+        made = Store()
+        made.load_dir(tmp_path)
+        return made
+
+    deduction = {"deduction_id": "D1", "retailer_id": "R1", "amount": 300000.0}
+    store = raw("D1,300000\n")
+    store.write("clean.deductions", [deduction])
+    store.write("clean.stores", [{"store_id": "S1"}])
+    month = {"agreement_id": "A001", "compliance_rate": 0.5, "stores_complying": 1, "stores_visited": 2}  # fmt: skip
+    store.write("kpi.agreement_month_compliance", [month])
+    store.write("kpi.store_month_compliance", [{"store_id": "S1"}])
+    filed = {"deduction_id": "D1", "finding": "invalid", "amount": 1000.0, "route": "auto_filed"}  # fmt: skip
+    store.write("kpi.dispute_ledger", [filed])
+    good = _finished(store)
+    assert good["passed"] == len(good["checks"]) == 5
+
+    store = raw("D1,300000\nD2,10\n")
+    store.write("clean.deductions", [deduction])
+    store.write("clean.stores", [{"store_id": "S1"}])
+    store.write("kpi.agreement_month_compliance", [{**month, "compliance_rate": 1.5}])
+    store.write("kpi.store_month_compliance", [{"store_id": "S9"}])
+    store.write("kpi.dispute_ledger", [{**filed, "amount": 250000.0}])
+    bad = {c["id"]: c for c in _finished(store)["checks"]}
+    assert bad["carried"]["state"] == "warn"
+    assert "1 row of 2 left out" in bad["carried"]["detail"]
+    for ident, said in (
+        ("linked", "clean.stores"),
+        ("ranges", "outside 0 to 1"),
+        ("ledger", "over the limit"),
+    ):
+        assert bad[ident]["state"] == "fail", ident
+        assert said in bad[ident]["detail"]
+
+    # Nothing built yet: said, and not called a failure
+    assert {c["state"] for c in _finished(Store())["checks"]} == {"skipped"}
+
+
+def test_each_report_names_the_tables_behind_it(world: dict[str, Any]) -> None:
+    """The picture of one report holds its own tables and what those are built from, and nothing loose."""
+    admin = world["admin"]
+    reports = {
+        r["id"]: r for r in ok(admin.get("/api/insights/report-sources"))["reports"]
+    }
+    roi = reports["commercial-finance/promotion-roi/roi"]
+    ledger = reports["commercial-finance/dispute-recovery/ledger"]
+    assert "kpi.promo_roi" in roi["direct"]
+    assert "kpi.dispute_ledger" in ledger["direct"]
+    assert not any("promo_roi" in link["to"] for link in ledger["links"])
+    for r in reports.values():
+        ends = {link["to"] for link in r["links"]}
+        starts = {link["from"] for link in r["links"]}
+        # Every table in the picture leads to the report, and every path starts at a raw table or the agreements
+        assert ends <= starts | set(r["direct"]), r["id"]
+        assert all(t in ends for t in starts | set(r["direct"]) if not t.startswith("raw.")), r["id"]  # fmt: skip
+    # With no warehouse the screen is told so, instead of getting an error
+    assert ok(admin.get("/api/insights/warehouse/quality"))["connected"] is False

@@ -18,6 +18,8 @@ from service import (
     audit,
     catalog,
     insights,
+    lineage,
+    quality,
     readiness,
     studio,
     studio_api,
@@ -470,6 +472,36 @@ def warehouse_tables(
         raise HTTPException(
             503, f"The warehouse could not be read: {type(exc).__name__}"
         ) from exc
+
+
+@router.get("/warehouse/quality")
+def warehouse_quality(
+    request: Request, db: Db, user: Me, useCase: int | None = None
+) -> dict[str, Any]:
+    """The checks on the tables the last run built, before a report reads them. Reads only."""
+    dataset = studio.dataset_for_use_case(db, useCase)
+    warehouse = _warehouse(request)
+    if dataset is None or not warehouse.configured:
+        return {"connected": False, "checks": [], "passed": 0}
+    try:
+        tables = warehouse.catalog(dataset.name)
+        limit = None if dataset.filing_limit is None else float(dataset.filing_limit)
+        found = quality.finished(
+            lambda sql: warehouse.query(dataset.name, sql), tables, limit
+        )
+    except Exception as exc:
+        raise HTTPException(
+            503, f"The warehouse could not be checked: {type(exc).__name__}"
+        ) from exc
+    return {"connected": True, **found}
+
+
+@router.get("/report-sources")
+def report_sources(
+    db: Db, user: Me, config: Cfg, useCase: int | None = None
+) -> dict[str, Any]:
+    """Every report, whether it has been run on this dataset, and the tables behind it."""
+    return lineage.report_sources(db, config, studio.dataset_for_use_case(db, useCase))
 
 
 @router.get("/warehouse/preview")

@@ -2,6 +2,7 @@
  * The insight layer as the Studio uses it: KPI suggestions the semantic layer's agent proposes (approved on the
  * canvas), business/subject areas, and what each step does. Everything goes through /api/insights.
  */
+import type { Check } from "@/components/studio/DataQuality";
 import { api } from "@/lib/backend";
 import { useCaseId } from "@/lib/spec";
 
@@ -71,6 +72,8 @@ export type GraphLineage = { connected: boolean; nodes: GraphNode[]; edges: Grap
 
 export type WarehouseTable = { layer: "raw" | "clean" | "kpi" | "semantic"; table: string; schema: string; rows: number; columns: { name: string; type: string }[] };
 export type WarehouseCatalog = { connected: boolean; schemaPrefix?: string; tables: WarehouseTable[] };
+/** A report, the tables it reads (`direct`) and how those are built (`links`), from the pipeline itself */
+export type ReportSource = { id: string; title: string; area: string; areaKey: string; subject: string; lastRun: { id: number; at: string | null } | null; direct: string[]; links: { from: string; to: string; label: string }[] };
 export type TablePage = { table: string; offset: number; total: number; rows: Record<string, unknown>[] };
 export type GraphOverview = {
   connected: boolean;
@@ -105,6 +108,8 @@ const canvasParam = () => useCaseId() ? `&useCase=${useCaseId()}` : "";
 export const insightsApi = {
   status: () => api<InsightStatus>(`/insights/status${canvasQuery()}`),
   kpis: () => api<{ kpis: Kpi[] }>(`/insights/kpis${canvasQuery()}`),
+  /** Configure shows the active dataset. The open canvas may read another one, through its Upload file card */
+  activeKpis: () => api<{ kpis: Kpi[] }>("/insights/kpis"),
   kpi: (id: string) => api<KpiDetail>(`/insights/kpis/${encodeURIComponent(id)}${canvasQuery()}`),
   decide: (id: string, action: "approve" | "reject" | "reopen", note: string) =>
     api<Kpi>(`/insights/kpis/${encodeURIComponent(id)}/decision${canvasQuery()}`, "POST", { action, note }),
@@ -122,9 +127,12 @@ export const insightsApi = {
   deleteSubject: (area: string, subject: string) =>
     api<{ deleted: boolean; useCasesUpdated: number[] }>(`/insights/areas/${encodeURIComponent(area)}/subjects/${encodeURIComponent(subject)}`, "DELETE"),
   lineage: (useCase?: number) => api<GraphLineage>(`/insights/graph/lineage${useCase ? `?useCase=${useCase}` : ""}`),
-  warehouse: () => api<WarehouseCatalog>(`/insights/warehouse/tables${canvasQuery()}`),
-  tablePage: (table: string, offset: number, limit: number) => api<TablePage>(`/insights/warehouse/preview?table=${encodeURIComponent(table)}&offset=${offset}&limit=${limit}${canvasParam()}`),
-  graphOverview: () => api<GraphOverview>(`/insights/graph${canvasQuery()}`),
+  warehouse: () => api<WarehouseCatalog>("/insights/warehouse/tables"),
+  warehouseQuality: () => api<{ connected: boolean; passed: number; checks: Check[] }>("/insights/warehouse/quality"),
+  reportSources: () => api<{ reports: ReportSource[] }>("/insights/report-sources"),
+  /** `active`: of the active dataset, whatever the open canvas reads */
+  tablePage: (table: string, offset: number, limit: number, active = false) => api<TablePage>(`/insights/warehouse/preview?table=${encodeURIComponent(table)}&offset=${offset}&limit=${limit}${active ? "" : canvasParam()}`),
+  graphOverview: () => api<GraphOverview>("/insights/graph"),
   why: (useCase?: number) => api<Why>(`/insights/why${useCase ? `?useCase=${useCase}` : ""}`),
   explain: (step: string, useCase?: number) => api<StepExplanation>(`/insights/explain/${encodeURIComponent(step)}${useCase ? `?useCase=${useCase}` : ""}`),
 };
