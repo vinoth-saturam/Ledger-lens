@@ -28,9 +28,9 @@ import { KpiBoard, KpiSkeleton } from "./ApprovedKpis";
 import { TileIcon } from "./Dashboard";
 import { Icon } from "./Icon";
 
-function Page({ icon, title, text, action, children }: { icon: IconData; title: string; text: string; action?: ReactNode; children: ReactNode }) {
+function Page({ icon, title, text, action, pinned, children }: { icon: IconData; title: string; text: string; action?: ReactNode; /** Boxes stay on top while the page scrolls: no fade over them */ pinned?: boolean; children: ReactNode }) {
   return (
-    <ScrollArea className="view" fade>
+    <ScrollArea className="view" fade={!pinned}>
       <div className="view__inner">
         <header className="view__head">
           <div className="view__title">
@@ -512,6 +512,7 @@ export function MonitorView() {
 export function KpisView({ onReport }: { onReport: () => void }) {
   return (
     <Page
+      pinned
       icon={GaugeIcon}
       title="KPIs"
       text="Every KPI across Business and Subject Areas: approved ones with their latest value, and suggestions to approve or turn down. Pick a box to choose what shows below."

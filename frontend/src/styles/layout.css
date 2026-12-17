@@ -1355,6 +1355,9 @@ h1, h2, h3, h4 { margin: 0; }
 .kpi-suggest__definition { font-size: 12px; line-height: 1.5; color: var(--page-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .kpi-suggest__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
 
+/* The three boxes, the search and the areas stay on top while the KPIs scroll under them, as on Configure */
+.kpi-top .mon__tiles { margin: 0; }
+.kpi-top { position: sticky; top: 0; z-index: 4; display: grid; gap: 12px; margin: -10px 0; padding: 10px 0; background: var(--page-surface); box-shadow: 0 1px 0 var(--page-line); }
 .kpi-board { display: grid; gap: 16px; }
 .kpi-board__bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .kpi-board__bar .ui-tf { flex: 1 1 260px; max-width: 360px; }
@@ -1588,6 +1591,9 @@ h1, h2, h3, h4 { margin: 0; }
 @media (max-width: 860px) {
   .cfgs__add { grid-template-columns: minmax(0, 1fr); }
   .cfg-jumps { gap: 8px; }
+  .kpi-top .mon__tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .kpi-top .mon__tile { padding: 10px; gap: 2px; align-content: space-between; }
+  .kpi-top .mon__tile > .muted, .kpi-top .overview__stat-head > :first-child { display: none; }
   .cfg-jump { padding: 10px; }
   .cfg-jump__top { justify-content: flex-start; margin: 0; }
   .cfg-jump__top > :first-child, .cfg-jump > .muted { display: none; }
